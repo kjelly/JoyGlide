@@ -1,0 +1,15 @@
+# Build folders
+**/bin/
+**/obj/
+
+# User-specific files
+*.user
+*.userosscache
+*.sln.docstates
+
+# Visual Studio / VS Code cache
+.vs/
+.vscode/
+
+# GHelper / local app configs that might be generated in testing
+**/config.json
