@@ -74,10 +74,15 @@ namespace JoyGlide
         private static byte _currentLtVal = 0;
         private static byte _currentRtVal = 0;
 
-        // Layer 2 (held by LB) ??switches button lookup to Layer2Mappings / AppSpecificLayer2Mappings.
+        // Layer 2 (held by LB) — switches button lookup to Layer2Mappings / AppSpecificLayer2Mappings.
+        // Layer 2 activates after a 300 ms hold; a quicker tap triggers ShowQuickActions instead.
         private static bool _layer2Active = false;
         private static DateTime _lbPressStart = DateTime.MinValue;
         private static bool _lbComboTriggered = false;
+        private static System.Threading.Timer? _lbHoldTimer = null;
+
+        // Track modifier VKs held by Layer 2 combos so they stay down until LB is released
+        private static readonly HashSet<ushort> _layer2HeldModifiers = new();
 
         private static readonly HashSet<string> _layer2Eligible = new()
         {
@@ -455,6 +460,10 @@ namespace JoyGlide
             }
 
             // Release active keys and buttons
+            _lbHoldTimer?.Dispose();
+            _lbHoldTimer = null;
+            _layer2Active = false;
+            ReleaseLayer2Modifiers();
             TransitionTo(Direction.None);
             ReleaseAllButtons();
         }
@@ -784,7 +793,10 @@ namespace JoyGlide
                             // no residual effects carry over into the game.
                             if (prevMappingActive && !_mappingActive)
                             {
+                                _lbHoldTimer?.Dispose();
+                                _lbHoldTimer = null;
                                 _layer2Active = false;
+                                ReleaseLayer2Modifiers();
                                 // Close the quick-action overlay if it happens to be open
                                 _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
                                 HideL2HintOverlay();
@@ -868,11 +880,24 @@ namespace JoyGlide
                                         double targetDelay = _config.RepeatDelayMs * freqScale;
                                         double targetInterval = _config.RepeatIntervalMs * freqScale;
 
+                                        bool isComboRepeat = mapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase)
+                                                             && mapping.ParsedVirtualKeys.Count > 0;
+
                                         if (!_buttonIsRepeating)
                                         {
                                             if (elapsed >= targetDelay)
                                             {
-                                                ExecuteButtonAction(mapping, true);
+                                                if (isComboRepeat)
+                                                {
+                                                    // Tap only the last key so modifiers (Alt/Ctrl/Shift) stay held
+                                                    var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
+                                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                }
+                                                else
+                                                {
+                                                    ExecuteButtonAction(mapping, true);
+                                                }
                                                 _buttonLastEventTime = DateTime.UtcNow;
                                                 _buttonIsRepeating = true;
                                             }
@@ -881,7 +906,16 @@ namespace JoyGlide
                                         {
                                             if (elapsed >= targetInterval)
                                             {
-                                                ExecuteButtonAction(mapping, true);
+                                                if (isComboRepeat)
+                                                {
+                                                    var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
+                                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                }
+                                                else
+                                                {
+                                                    ExecuteButtonAction(mapping, true);
+                                                }
                                                 _buttonLastEventTime = DateTime.UtcNow;
                                             }
                                         }
@@ -1434,11 +1468,10 @@ namespace JoyGlide
                 return;
             }
 
-            if (_lbPressStart != DateTime.MinValue)
-            {
-                _lbComboTriggered = true;
-            }
+            // (Removed stick-based _lbComboTriggered to prevent stick drift from
+            //  blocking LB quick-tap → ShowQuickActions)
 
+            // 5. Deadzone
             // Scaled Deadzone mapping (0.0 to 1.0)
             double scaledMagnitude = (magnitudeVal - _config.Deadzone) / (32767.0 - _config.Deadzone);
             if (scaledMagnitude < 0.0) scaledMagnitude = 0.0;
@@ -1751,10 +1784,8 @@ namespace JoyGlide
                 }
             }
 
-            if (!isInsideDeadzone && _lbPressStart != DateTime.MinValue)
-            {
-                _lbComboTriggered = true;
-            }
+            // (Removed stick-based _lbComboTriggered to prevent right-stick drift from
+            //  blocking LB quick-tap → ShowQuickActions)
 
             if (isInsideDeadzone)
             {
@@ -2131,19 +2162,40 @@ namespace JoyGlide
                 {
                     _lbPressStart = DateTime.UtcNow;
                     _lbComboTriggered = false;
-                    Log("[Buttons] LB Shift Hold -> activating Layer 2");
-                    _layer2Active = true;
-                    ShowL2HintOverlay();
+
+                    // Start a 300 ms hold timer; if it fires, activate Layer 2.
+                    // If LB is released before it fires, it's a quick tap → ShowQuickActions.
+                    _lbHoldTimer?.Dispose();
+                    _lbHoldTimer = new System.Threading.Timer(_ =>
+                    {
+                        if (!_layer2Active)
+                        {
+                            _layer2Active = true;
+                            Log("[Buttons] LB Hold 300ms -> activating Layer 2");
+                            ShowL2HintOverlay();
+                        }
+                    }, null, 300, Timeout.Infinite);
                 }
                 else
                 {
-                    Log("[Buttons] LB Shift Release -> deactivating Layer 2");
+                    // Cancel the hold timer
+                    _lbHoldTimer?.Dispose();
+                    _lbHoldTimer = null;
+
+                    bool wasLayer2 = _layer2Active;
                     _layer2Active = false;
+                    ReleaseLayer2Modifiers();
                     HideL2HintOverlay();
-                    if (!_lbComboTriggered && _lbPressStart != DateTime.MinValue && (DateTime.UtcNow - _lbPressStart).TotalMilliseconds < 400)
+
+                    if (!wasLayer2 && !_lbComboTriggered && _lbPressStart != DateTime.MinValue)
                     {
-                        Log("[Buttons] LB Quick Tap -> triggering ShowQuickActions");
+                        double heldMs = (DateTime.UtcNow - _lbPressStart).TotalMilliseconds;
+                        Log($"[Buttons] LB Quick Tap ({heldMs:F0}ms) -> triggering ShowQuickActions");
                         ExecuteButtonAction(new ButtonAction { Action = "ShowQuickActions" }, true);
+                    }
+                    else if (wasLayer2)
+                    {
+                        Log("[Buttons] LB Release -> deactivating Layer 2");
                     }
                     _lbPressStart = DateTime.MinValue;
                 }
@@ -2255,6 +2307,28 @@ namespace JoyGlide
                 {
                     if (isPressed)
                     {
+                        // In Layer 2, release stale modifiers from previous combos BEFORE
+                        // sending the new keys, so only the correct modifiers are active.
+                        if (_layer2Active && mapping.ParsedVirtualKeys.Count > 1)
+                        {
+                            var newModifiers = new HashSet<ushort>();
+                            for (int i = 0; i < mapping.ParsedVirtualKeys.Count - 1; i++)
+                                newModifiers.Add(mapping.ParsedVirtualKeys[i]);
+
+                            var stale = new List<ushort>();
+                            foreach (var held in _layer2HeldModifiers)
+                                if (!newModifiers.Contains(held))
+                                    stale.Add(held);
+                            foreach (var vk in stale)
+                            {
+                                InputSimulator.SendKeyUp(vk, IsKeyExtended(vk));
+                                _layer2HeldModifiers.Remove(vk);
+                            }
+
+                            foreach (var vk in newModifiers)
+                                _layer2HeldModifiers.Add(vk);
+                        }
+
                         for (int i = 0; i < mapping.ParsedVirtualKeys.Count; i++)
                         {
                             InputSimulator.SendKeyDown(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
@@ -2262,9 +2336,18 @@ namespace JoyGlide
                     }
                     else
                     {
-                        for (int i = mapping.ParsedVirtualKeys.Count - 1; i >= 0; i--)
+                        if (_layer2Active && mapping.ParsedVirtualKeys.Count > 1)
                         {
-                            InputSimulator.SendKeyUp(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
+                            // Only release the action key (last); modifiers stay held until LB release
+                            var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
+                            InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                        }
+                        else
+                        {
+                            for (int i = mapping.ParsedVirtualKeys.Count - 1; i >= 0; i--)
+                            {
+                                InputSimulator.SendKeyUp(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
+                            }
                         }
                     }
                 }
@@ -2554,6 +2637,18 @@ namespace JoyGlide
             }
         }
 
+        /// <summary>
+        /// Release all modifier keys that were held by Layer 2 combos (so LB acts as the modifier).
+        /// </summary>
+        private static void ReleaseLayer2Modifiers()
+        {
+            foreach (var vk in _layer2HeldModifiers)
+            {
+                InputSimulator.SendKeyUp(vk, IsKeyExtended(vk));
+            }
+            _layer2HeldModifiers.Clear();
+        }
+
         internal static void ReleaseAllButtons()
         {
             foreach (var key in _prevButtonStates.Keys)
@@ -2749,12 +2844,13 @@ namespace JoyGlide
 
             _config.QuickActions = new List<ButtonAction>
             {
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "A" }, Label = "?�選 (Ctrl+A)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "X" }, Label = "?��? (Ctrl+X)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "A" }, Label = "全選 (Ctrl+A)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "X" }, Label = "剪下 (Ctrl+X)" },
                 new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "C" }, Label = "複製 (Ctrl+C)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "V" }, Label = "貼�? (Ctrl+V)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Z" }, Label = "復�? (Ctrl+Z)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "?��? (Ctrl+R)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "V" }, Label = "貼上 (Ctrl+V)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Z" }, Label = "復原 (Ctrl+Z)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "重做 (Ctrl+R)" },
+                new() { Action = "CalibrateStick", Label = "校正搖桿" },
             };
             _config.AppSpecificQuickActions = new();
             _config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵?�單" };
@@ -3067,6 +3163,49 @@ namespace JoyGlide
                 File.WriteAllText(ConfigFilePath, json);
             }
             catch { }
+        }
+
+        internal static void RestartAsAdmin()
+        {
+            try
+            {
+                var exePath = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exePath)) return;
+
+                var startInfo = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true,
+                    Verb = "runas" // triggers UAC elevation
+                };
+                System.Diagnostics.Process.Start(startInfo);
+
+                // Shutdown this instance so the admin one takes over
+                _running = false;
+                Application.Exit();
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // User declined the UAC prompt — do nothing
+            }
+            catch (Exception ex)
+            {
+                Log($"[RestartAsAdmin] Error: {ex.Message}");
+            }
+        }
+
+        internal static bool IsRunningAsAdmin()
+        {
+            try
+            {
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                var principal = new System.Security.Principal.WindowsPrincipal(identity);
+                return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         internal static void ApplyModeMappings(AppConfig config)
@@ -3563,6 +3702,17 @@ namespace JoyGlide
                                 else if (mode.Equals("HoldToPause", StringComparison.OrdinalIgnoreCase))
                                 {
                                     isGyroActive = !buttonPressed;
+                                }
+                                else if (mode.Equals("LTwithRStick", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    // Activate gyro only when LT is held AND right stick is being moved (outside deadzone)
+                                    bool ltHeld = ltVal >= _config.TriggerLightThreshold;
+                                    double rStickMag = Math.Sqrt((double)sThumbRX * sThumbRX + (double)sThumbRY * sThumbRY);
+                                    double rDeadX = _config.RStickDeadzoneX > 0 ? _config.RStickDeadzoneX : _config.Deadzone;
+                                    double rDeadY = _config.RStickDeadzoneY > 0 ? _config.RStickDeadzoneY : _config.Deadzone;
+                                    double rDeadAvg = (rDeadX + rDeadY) / 2.0;
+                                    bool rStickActive = rStickMag > rDeadAvg;
+                                    isGyroActive = ltHeld && rStickActive;
                                 }
 
                                 if (isGyroActive)

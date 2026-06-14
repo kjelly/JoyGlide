@@ -183,6 +183,28 @@ namespace JoyGlide
             _btnSaveApply.Click += (_, _) => { Program.SaveConfiguration(); };
             _btnSaveClose = new Button { Text = "儲存並關閉", Width = 110, Height = 30, Dock = DockStyle.Right };
             _btnSaveClose.Click += (_, _) => Close();
+
+            // Restart as admin button (visible only when NOT already running as admin)
+            if (!Program.IsRunningAsAdmin())
+            {
+                var btnAdmin = new Button
+                {
+                    Text = "以系統管理員身分重新啟動",
+                    Width = 220,
+                    Height = 30,
+                    Dock = DockStyle.Right,
+                    Margin = new Padding(0, 0, 8, 0),
+                    BackColor = System.Drawing.Color.FromArgb(220, 180, 60),
+                    UseVisualStyleBackColor = false
+                };
+                btnAdmin.Click += (_, _) =>
+                {
+                    Program.SaveConfiguration();
+                    Program.RestartAsAdmin();
+                };
+                bottom.Controls.Add(btnAdmin);
+            }
+
             bottom.Controls.Add(_btnDiscard);
             bottom.Controls.Add(_btnSaveApply);
             bottom.Controls.Add(_btnSaveClose);

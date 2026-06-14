@@ -56,6 +56,16 @@ namespace JoyGlide
                 form.ShowDialog();
             }));
 
+            // Restart as admin (only shown when not already elevated)
+            if (!Program.IsRunningAsAdmin())
+            {
+                _contextMenu.Items.Add(new ToolStripMenuItem("以系統管理員身分重新啟動", null, (s, e) =>
+                {
+                    Program.SaveConfiguration();
+                    Program.RestartAsAdmin();
+                }));
+            }
+
             _contextMenu.Items.Add(new ToolStripSeparator());
 
             _contextMenu.Items.Add(new ToolStripMenuItem("結束程式", null, ExitApp));
