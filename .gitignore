@@ -13,3 +13,8 @@
 
 # GHelper / local app configs that might be generated in testing
 **/config.json
+
+# Local log files and diff artifacts
+*.txt
+helper_log.txt
+wmi_log.txt

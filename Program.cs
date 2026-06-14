@@ -13,505 +13,11 @@ using HidSharp.Reports;
 
 namespace JoyGlide
 {
-    #region P/Invoke Definitions
-
-    public static class XInputNative
-    {
-        [StructLayout(LayoutKind.Sequential)]
-        public struct XINPUT_GAMEPAD
-        {
-            public ushort wButtons;
-            public byte bLeftTrigger;
-            public byte bRightTrigger;
-            public short sThumbLX;
-            public short sThumbLY;
-            public short sThumbRX;
-            public short sThumbRY;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct XINPUT_STATE
-        {
-            public uint dwPacketNumber;
-            public XINPUT_GAMEPAD Gamepad;
-        }
-
-        [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
-        public static extern uint XInputGetState(uint dwUserIndex, out XINPUT_STATE pState);
-    }
-
-    public static class InputSimulator
-    {
-        [StructLayout(LayoutKind.Sequential)]
-        public struct INPUT
-        {
-            public uint type;
-            public UINPUT u;
-        }
-
-        [StructLayout(LayoutKind.Explicit)]
-        public struct UINPUT
-        {
-            [FieldOffset(0)]
-            public MOUSEINPUT mi;
-            [FieldOffset(0)]
-            public KEYBDINPUT ki;
-            [FieldOffset(0)]
-            public HARDWAREINPUT hi;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct KEYBDINPUT
-        {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public UIntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct MOUSEINPUT
-        {
-            public int dx;
-            public int dy;
-            public uint mouseData;
-            public uint dwFlags;
-            public uint time;
-            public UIntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct HARDWAREINPUT
-        {
-            public uint uMsg;
-            public ushort wParamL;
-            public ushort wParamH;
-        }
-
-        public const uint INPUT_MOUSE = 0;
-        public const uint INPUT_KEYBOARD = 1;
-        
-        public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
-        public const uint KEYEVENTF_KEYUP = 0x0002;
-        
-        public const uint MOUSEEVENTF_MOVE = 0x0001;
-        public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-        public const uint MOUSEEVENTF_LEFTUP = 0x0004;
-        public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
-        public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
-        public const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
-        public const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
-        public const uint MOUSEEVENTF_WHEEL = 0x0800;
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-
-        [DllImport("user32.dll")]
-        public static extern uint MapVirtualKey(uint uCode, uint uMapType);
-
-        public static void SendKeyDown(ushort vk, bool isExtended)
-        {
-            ushort scan = (ushort)MapVirtualKey(vk, 0);
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_KEYBOARD,
-                u = new UINPUT
-                {
-                    ki = new KEYBDINPUT
-                    {
-                        wVk = vk,
-                        wScan = scan,
-                        dwFlags = isExtended ? KEYEVENTF_EXTENDEDKEY : 0,
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public static void SendKeyUp(ushort vk, bool isExtended)
-        {
-            ushort scan = (ushort)MapVirtualKey(vk, 0);
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_KEYBOARD,
-                u = new UINPUT
-                {
-                    ki = new KEYBDINPUT
-                    {
-                        wVk = vk,
-                        wScan = scan,
-                        dwFlags = KEYEVENTF_KEYUP | (isExtended ? KEYEVENTF_EXTENDEDKEY : 0),
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public static void MoveMouse(int deltaX, int deltaY)
-        {
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_MOUSE,
-                u = new UINPUT
-                {
-                    mi = new MOUSEINPUT
-                    {
-                        dx = deltaX,
-                        dy = deltaY,
-                        mouseData = 0,
-                        dwFlags = MOUSEEVENTF_MOVE,
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public static void SendMouseButton(uint mouseFlags)
-        {
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_MOUSE,
-                u = new UINPUT
-                {
-                    mi = new MOUSEINPUT
-                    {
-                        dx = 0,
-                        dy = 0,
-                        mouseData = 0,
-                        dwFlags = mouseFlags,
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public static void SendMouseScroll(int scrollAmount)
-        {
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_MOUSE,
-                u = new UINPUT
-                {
-                    mi = new MOUSEINPUT
-                    {
-                        dx = 0,
-                        dy = 0,
-                        mouseData = unchecked((uint)scrollAmount),
-                        dwFlags = MOUSEEVENTF_WHEEL,
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public const uint MOUSEEVENTF_HWHEEL = 0x1000;
-        public static void SendMouseScrollH(int scrollAmount)
-        {
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT { type = INPUT_MOUSE, u = new UINPUT { mi = new MOUSEINPUT {
-                mouseData = unchecked((uint)scrollAmount), dwFlags = MOUSEEVENTF_HWHEEL,
-                dwExtraInfo = UIntPtr.Zero } } };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-    }
-
-    [ComImport, Guid("4ce576fa-83dc-4F88-951c-9d0782b4e376")]
-    public class UIHostNoLaunch
-    {
-    }
-
-    [ComImport, Guid("37c994e7-432b-4834-a2f7-dce1f13b834b")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    public interface ITipInvocation
-    {
-        void Toggle(IntPtr hwnd);
-    }
-
-    #endregion
-
-    #region Configuration Data Models
-
-    public enum Direction
-    {
-        None,
-        Up,
-        Down,
-        Left,
-        Right
-    }
-
-    public enum AxisPreference
-    {
-        None,
-        Horizontal,
-        Vertical
-    }
-
-    public enum HelperMode
-    {
-        Mouse,
-        Gamepad,
-        Auto
-    }
-
-    public class KeyMapping
-    {
-        public ushort VirtualKey { get; set; }
-        public bool IsExtended { get; set; }
-        public string Label { get; set; } = "";
-    }
-
-    public class ButtonAction
-    {
-        public string Action { get; set; } = "None"; // KeyPress, ComboPress, MouseLeftClick, MouseRightClick, MouseMiddleClick, MouseScrollDown, MouseScrollUp, ShowOSK, RunProcess, None
-        
-        // Human-readable key names in JSON config
-        [JsonConverter(typeof(StringOrIntConverter))]
-        public string VirtualKey { get; set; } = "";
-
-        [JsonConverter(typeof(StringOrIntListConverter))]
-        public List<string> VirtualKeys { get; set; } = new();
-        
-        public bool IsExtended { get; set; }
-        public bool Turbo { get; set; } = false; // Key repeat enabled
-        public string Label { get; set; } = "";
-        
-        // Executable running support
-        public string Path { get; set; } = "";
-        public string Arguments { get; set; } = "";
-
-        // Optional action triggered when this button is double-tapped (< 400 ms between presses).
-        // If null, double-tap behaves the same as single press.
-        public ButtonAction? DoubleTapAction { get; set; } = null;
-
-        // Runtime parsed values (ignored during JSON serialization)
-        [JsonIgnore]
-        public ushort ParsedVirtualKey { get; set; }
-
-        [JsonIgnore]
-        public List<ushort> ParsedVirtualKeys { get; set; } = new();
-    }
-
-    public class StringOrIntConverter : JsonConverter<string>
-    {
-        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            if (reader.TokenType == JsonTokenType.Number)
-            {
-                return reader.GetInt32().ToString();
-            }
-            if (reader.TokenType == JsonTokenType.String)
-            {
-                return reader.GetString() ?? "";
-            }
-            return "";
-        }
-
-        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
-        {
-            writer.WriteStringValue(value);
-        }
-    }
-
-    public class StringOrIntListConverter : JsonConverter<List<string>>
-    {
-        public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var list = new List<string>();
-            if (reader.TokenType == JsonTokenType.StartArray)
-            {
-                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-                {
-                    if (reader.TokenType == JsonTokenType.Number)
-                    {
-                        list.Add(reader.GetInt32().ToString());
-                    }
-                    else if (reader.TokenType == JsonTokenType.String)
-                    {
-                        list.Add(reader.GetString() ?? "");
-                    }
-                }
-            }
-            else if (reader.TokenType == JsonTokenType.Number)
-            {
-                list.Add(reader.GetInt32().ToString());
-            }
-            else if (reader.TokenType == JsonTokenType.String)
-            {
-                list.Add(reader.GetString() ?? "");
-            }
-            return list;
-        }
-
-        public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options)
-        {
-            writer.WriteStartArray();
-            foreach (var item in value)
-            {
-                writer.WriteStringValue(item);
-            }
-            writer.WriteEndArray();
-        }
-    }
-
-    public class GameModeComboMapping
-    {
-        public List<string> TriggerButtons { get; set; } = new();
-        public ButtonAction Action { get; set; } = new ButtonAction();
-
-        [JsonIgnore]
-        public ushort ParsedTriggerMask { get; set; }
-    }
-
-    public class AppConfig
-    {
-        public int Deadzone { get; set; } = 8000;
-        // Trigger analog zones: LT/RT light press fires between Light and Hard thresholds,
-        // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.
-        public byte TriggerLightThreshold { get; set; } = 30;
-        public byte TriggerHardThreshold  { get; set; } = 180;
-        public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
-        public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
-        public int RepeatDelayMs { get; set; } = 200;
-        public int RepeatIntervalMs { get; set; } = 60;
-        public bool EnableLStickDynamicRepeat { get; set; } = true;
-        public int LStickRepeatIntervalMaxMs { get; set; } = 400;
-        public int LStickRepeatDelayMaxMs { get; set; } = 400;
-        public bool EnableTerminalStrictMode { get; set; } = true;
-        public double TerminalStartAngleThresholdDegrees { get; set; } = 15.0;
-        public double TerminalKeepAngleThresholdDegrees { get; set; } = 45.0;
-        public List<string> TerminalProcesses { get; set; } = new() { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
-        public int TerminalRepeatDelayMinMs { get; set; } = 300;
-        public int TerminalRepeatDelayMaxMs { get; set; } = 400;
-        public int TerminalRepeatIntervalMinMs { get; set; } = 120;
-        public int TerminalRepeatIntervalMaxMs { get; set; } = 400;
-        public double LStickAxisSnapRangeDegrees { get; set; } = 15.0;
-        public bool EnableLStickAxisLock { get; set; } = false;
-        public bool EnableTerminalAxisLock { get; set; } = true;
-        public double VerticalSectorAngleDegrees { get; set; } = 110.0;
-        public double MouseSpeed { get; set; } = 20.0;
-        // Exponent for the stick-to-speed curve.
-        // 1.0 = linear, 2.0 = quadratic (default), 3.0 = cubic (larger = slower at small deflections, faster at full push)
-        public double MouseSpeedExponent { get; set; } = 2.5;
-        public double PrecisionMouseMultiplier { get; set; } = 0.3;
-        public double MouseAccelerationTime { get; set; } = 0.0;
-        public double MouseMaxAccelerationMultiplier { get; set; } = 1.0;
-        public double MouseSmoothingFactor { get; set; } = 0.2;
-        public double MouseYAxisRatio { get; set; } = 0.65;
-        public double MouseEdgeBoostThreshold { get; set; } = 0.95;
-        public double MouseEdgeBoostMultiplier { get; set; } = 1.5;
-
-        // Linearity Optimizations
-        public bool EnableDynamicMouseSmoothing { get; set; } = true;
-        public double MinMouseSmoothingFactor { get; set; } = 0.05;
-        public double MaxMouseSmoothingFactor { get; set; } = 0.85;
-        public bool EnablePiecewiseMouseCurve { get; set; } = false;
-        public double PiecewiseMouseThreshold { get; set; } = 0.60;
-        public double PiecewiseMouseLowSpeedMax { get; set; } = 0.30;
-        public bool EnableAmplitudeDependentAcceleration { get; set; } = true;
-        public double MouseAccelerationMagnitudeThreshold { get; set; } = 0.50;
-        public bool AutoDetectMouseYAxisRatio { get; set; } = true;
-
-        public bool EnableEllipticalDeadzone { get; set; } = true;
-        public int RStickDeadzoneX { get; set; } = 0;
-        public int RStickDeadzoneY { get; set; } = 0;
-        public bool EnableMouseInertia { get; set; } = false;
-        public double MouseInertiaDeceleration { get; set; } = 300.0;
-        public double MouseInertiaThreshold { get; set; } = 5.0;
-
-        public bool EnableDualStickPrecision { get; set; } = true;
-        public double DualStickPrecisionReductionLimit { get; set; } = 0.70;
-
-        public bool EnableDualStickDirectionalSpeed { get; set; } = true;
-        public double DualStickSameDirectionBoostLimit { get; set; } = 0.50;
-        public double DualStickOppositeDirectionReductionLimit { get; set; } = 0.70;
-
-        public bool EnableLtFrequencyScaling { get; set; } = true;
-        public double LtFrequencyBoostLimit { get; set; } = 0.80;
-        public bool EnableLtMouseSpeedTransition { get; set; } = false;
-        public double LtMouseDecelFactor { get; set; } = 1.00;
-        public double LtMouseAccelFactor { get; set; } = 2.00;
-
-        public bool EnableRtMouseSpeedTransition { get; set; } = false;
-        public double RtMouseDecelFactor { get; set; } = 1.00;
-        public double RtMouseAccelFactor { get; set; } = 2.00;
-
-        public bool EnableLtSmoothingControl { get; set; } = true;
-        public double LtExtremeSmoothingTarget { get; set; } = 0.03;
-
-        public Dictionary<string, double> AppSpecificMouseSpeed { get; set; } = new();
-
-        // Stick drift calibration offsets
-        public int RStickDriftOffsetX { get; set; } = 0;
-        public int RStickDriftOffsetY { get; set; } = 0;
-        public int LStickDriftOffsetX { get; set; } = 0;
-        public int LStickDriftOffsetY { get; set; } = 0;
-
-        // Modular mapping toggles
-        public bool EnableLeftStickMapping { get; set; } = true;   // Snap locking Left Stick to Arrows
-        public bool EnableRightStickMouse { get; set; } = true;    // Map Right Stick to Mouse Cursor (enabled for Joyxoff migration)
-        public bool EnableButtonMappings { get; set; } = true;     // Map buttons to mouse clicks (enabled for Joyxoff migration)
-
-        public bool AutoSuspendWithGHelper { get; set; } = true;  // Set true to cooperate with GHelper
-        public bool EnableStartBackToggle { get; set; } = true;    // Press Start+Back to toggle active/inactive mapping
-        public string KeyMode { get; set; } = "ArrowKeys";        // ArrowKeys, WASD, Custom
-        
-        public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto
-        public bool ControlHardwareMode { get; set; } = true;
-        public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox" };
-        public Dictionary<string, string> AppSpecificModes { get; set; } = new();
-
-        public Dictionary<string, ButtonAction> ButtonMappings { get; set; } = new();
-        public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificMappings { get; set; } = new();
-
-        // Layer 2 mappings — active while LT (scroll/precision) is held.
-        // Only A/B/X/Y and DPad are eligible; unset buttons fall back to normal mappings.
-        public Dictionary<string, ButtonAction> Layer2Mappings { get; set; } = new();
-        public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificLayer2Mappings { get; set; } = new();
-
-        // Quick action overlay (shown when LB / ShowQuickActions button fires)
-        public List<ButtonAction> QuickActions { get; set; } = new();
-        public Dictionary<string, List<ButtonAction>> AppSpecificQuickActions { get; set; } = new();
-
-        // VK codes for Library / Command Center buttons (decimal).
-        // Set to 0 to leave in diagnostic-only mode (look for [KeyboardHook] lines in helper_log.txt).
-        public uint LibraryButtonVK { get; set; } = 0;
-        public uint CommandCenterButtonVK { get; set; } = 0;
-
-        // Custom physical button actions for Library & Command Center
-        // Long press fires after holding 800 ms. Set Action = "None" to leave the original ASUS driver behaviour untouched.
-        public ButtonAction LongPressLibraryAction { get; set; } = new() { Action = "ShowOSK", Label = "Virtual Keyboard" };
-        public ButtonAction LongPressControlCenterAction { get; set; } = new() { Action = "None" };
-
-        public List<GameModeComboMapping> GameModeMappings { get; set; } = new();
-
-        [JsonIgnore]
-        public Dictionary<Direction, KeyMapping> ActiveKeys { get; set; } = new();
-    }
-
-    #endregion
-
     class Program
     {
         public const string ConfigFileName = "config.json";
         private static readonly string ConfigFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ConfigFileName);
-        private static AppConfig _config = new AppConfig();
+        internal static AppConfig _config = new AppConfig();
         
         // Snapping state (Left Stick)
         private static Direction _currentDir = Direction.None;
@@ -519,13 +25,13 @@ namespace JoyGlide
         private static DateTime _lastEventTime = DateTime.MinValue;
         private static bool _isRepeating = false;
         
-        private static bool _running = true;
-        private static bool _mappingActive = true; 
-        private static HelperMode _baseMode = HelperMode.Auto;
-        private static HelperMode _lastResolvedMode = HelperMode.Auto;
+        internal static bool _running = true;
+        internal static bool _mappingActive = true; 
+        internal static HelperMode _baseMode = HelperMode.Auto;
+        internal static HelperMode _lastResolvedMode = HelperMode.Auto;
         private static string _lastActiveProcess = "";
         
-        private static bool _manualSuspend = false;
+        internal static bool _manualSuspend = false;
 
         // Hotkey trigger variables
         private static int _hotkeyHoldTicks = 0;
@@ -546,8 +52,8 @@ namespace JoyGlide
         private static bool _buttonIsRepeating = false;
 
         // UI Synchronization
-        private static SynchronizationContext? _uiSyncContext;
-        private static TrayApplicationContext? _trayContext;
+        internal static SynchronizationContext? _uiSyncContext;
+        internal static TrayApplicationContext? _trayContext;
         private static Thread? _pollingThread;
         private static System.Management.ManagementEventWatcher? _wmiWatcher;
 
@@ -593,13 +99,13 @@ namespace JoyGlide
         private static long _calibrateSumLX = 0, _calibrateSumLY = 0;
 
         // Quick Action Overlay state
-        private static QuickActionOverlay? _quickActionOverlay;
-        private static Layer2HintOverlay? _l2HintOverlay = null;
-        private static volatile bool _quickActionOverlayVisible = false;
+        internal static QuickActionOverlay? _quickActionOverlay;
+        internal static Layer2HintOverlay? _l2HintOverlay = null;
+        internal static volatile bool _quickActionOverlayVisible = false;
         private static bool _ovPrevUp, _ovPrevDown, _ovPrevA, _ovPrevB;
 
         private static readonly object _logLock = new object();
-        private static void Log(string message)
+        internal static void Log(string message)
         {
             string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
             Console.WriteLine(formatted);
@@ -616,7 +122,7 @@ namespace JoyGlide
         // Low-Level Keyboard Hook
         private delegate IntPtr LowLevelKeyboardProcDelegate(int nCode, IntPtr wParam, IntPtr lParam);
         private static LowLevelKeyboardProcDelegate? _keyboardProcDelegate;
-        private static IntPtr _keyboardHook = IntPtr.Zero;
+        internal static IntPtr _keyboardHook = IntPtr.Zero;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProcDelegate lpfn, IntPtr hMod, uint dwThreadId);
@@ -650,8 +156,6 @@ namespace JoyGlide
         // 0 = not yet identified
         private static uint _libraryVK = 0;
         private static uint _ccVK      = 0;
-
-
 
         private static void InstallKeyboardHook()
         {
@@ -791,7 +295,7 @@ namespace JoyGlide
             return false;
         }
 
-        private static readonly Dictionary<string, ushort> XInputButtons = new()
+        internal static readonly Dictionary<string, ushort> XInputButtons = new()
         {
             { "DPadUp", 0x0001 },
             { "DPadDown", 0x0002 },
@@ -891,7 +395,7 @@ namespace JoyGlide
             Application.Run(context);
         }
 
-        private static void Shutdown()
+        internal static void Shutdown()
         {
             if (!_running) return;
             _running = false;
@@ -924,8 +428,6 @@ namespace JoyGlide
                 uint controllerIndex = 99;
                 DateTime lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
-
-                // Handled dynamically on keyboard show/hide to avoid GHelper conflicts
 
             while (_running)
             {
@@ -1302,7 +804,7 @@ namespace JoyGlide
             return isD1Horizontal != isD2Horizontal;
         }
 
-        private static string GetActiveProcessName()
+        internal static string GetActiveProcessName()
         {
             try
             {
@@ -1542,74 +1044,6 @@ namespace JoyGlide
 
         #endregion
 
-        #region ASUS Hardware Controller Control
-
-        public static class AsusHardwareController
-        {
-            private const int ASUS_VID = 0x0B05;
-            private const byte INPUT_REPORT_ID = 0x5A;
-            private static readonly int[] GamepadPIDs = { 0x1ABE, 0x1B4C }; // Original Ally and Ally X
-
-            public static void SetMode(byte mode)
-            {
-                try
-                {
-                    Log($"[HardwareController] Attempting to set hardware mode to: {mode} (1=Gamepad, 3=Desktop)");
-                    var devices = DeviceList.Local.GetHidDevices(ASUS_VID);
-                    int count = 0;
-                    foreach (var device in devices)
-                    {
-                        if (Array.IndexOf(GamepadPIDs, device.ProductID) >= 0)
-                        {
-                            count++;
-                            int featLen = 0;
-                            try { featLen = device.GetMaxFeatureReportLength(); } catch { }
-                            Log($"[HardwareController] Found ASUS device PID: 0x{device.ProductID:X4}, MaxFeatureReportLen: {featLen}");
-                            if (featLen <= 0) continue;
-
-                            bool hasReport = false;
-                            try
-                            {
-                                hasReport = device.GetReportDescriptor().TryGetReport(ReportType.Feature, INPUT_REPORT_ID, out _);
-                            }
-                            catch (Exception ex)
-                            {
-                                Log($"[HardwareController] Error checking report descriptor: {ex.Message}");
-                            }
-
-                            Log($"[HardwareController] Has feature report ID 0x5A: {hasReport}");
-
-                            if (hasReport)
-                            {
-                                using (var stream = device.Open())
-                                {
-                                    byte[] payload = new byte[featLen];
-                                    payload[0] = INPUT_REPORT_ID;
-                                    payload[1] = 0xD1;
-                                    payload[2] = 0x01;
-                                    payload[3] = 0x01;
-                                    payload[4] = mode; // 1 = Gamepad, 3 = Desktop (Mouse)
-                                    
-                                    stream.SetFeature(payload);
-                                    Log($"[HardwareController] Successfully sent feature report to set mode to {mode}");
-                                }
-                            }
-                        }
-                    }
-                    if (count == 0)
-                    {
-                        Log("[HardwareController] No matching ASUS PID (0x1ABE or 0x1B4C) devices found!");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log($"[HardwareController] Exception setting mode: {ex.ToString()}");
-                }
-            }
-        }
-
-        #endregion
-
         #region Key Parsing Engine (Human-Readable Key Names Support)
 
         private static ushort ParseKeyName(string keyName)
@@ -1766,7 +1200,7 @@ namespace JoyGlide
             }
         }
 
-        private static void ParseButtonAction(ButtonAction action)
+        internal static void ParseButtonAction(ButtonAction action)
         {
             // Parse Key string to VirtualKey
             if (!string.IsNullOrEmpty(action.VirtualKey))
@@ -1971,7 +1405,7 @@ namespace JoyGlide
             return diff;
         }
 
-        private static void TransitionTo(Direction newDir)
+        internal static void TransitionTo(Direction newDir)
         {
             if (_currentDir == newDir) return;
 
@@ -2619,7 +2053,7 @@ namespace JoyGlide
             }
         }
 
-        private static void ExecuteButtonAction(ButtonAction mapping, bool isPressed)
+        internal static void ExecuteButtonAction(ButtonAction mapping, bool isPressed)
         {
             if (mapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase))
             {
@@ -2926,7 +2360,7 @@ namespace JoyGlide
             }
         }
 
-        private static void ReleaseAllButtons()
+        internal static void ReleaseAllButtons()
         {
             foreach (var key in _prevButtonStates.Keys)
             {
@@ -3342,7 +2776,7 @@ namespace JoyGlide
             }
         }
 
-        private static void LoadConfiguration()
+        internal static void LoadConfiguration()
         {
             // Initialize default values first
             InitializeDefaultConfiguration();
@@ -3383,7 +2817,7 @@ namespace JoyGlide
             SaveConfiguration();
         }
 
-        private static void SaveConfiguration()
+        internal static void SaveConfiguration()
         {
             try
             {
@@ -3395,7 +2829,7 @@ namespace JoyGlide
             catch { }
         }
 
-        private static void ApplyModeMappings(AppConfig config)
+        internal static void ApplyModeMappings(AppConfig config)
         {
             config.ActiveKeys.Clear();
             if (config.KeyMode.Equals("WASD", StringComparison.OrdinalIgnoreCase))
@@ -3662,471 +3096,6 @@ namespace JoyGlide
                         // If heldMs <= 200 (pulse), leave the timer running so it fires at 800 ms.
                     }
                 }
-            }
-        }
-
-        #endregion
-
-        #region Quick Action Overlay
-
-        public class QuickActionOverlay : Form
-        {
-            private readonly List<ButtonAction> _actions;
-            private readonly Action<ButtonAction> _onConfirm;
-            private int _selectedIndex = 0;
-
-            private const int ITEM_H    = 36;
-            private const int TITLE_H   = 40;
-            private const int FOOTER_H  = 34;
-            private const int PAD       = 14;
-            private const int FORM_W    = 300;
-
-            [DllImport("user32.dll")]
-            private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-                int X, int Y, int cx, int cy, uint uFlags);
-            private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-            private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
-
-            public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm)
-            {
-                _actions  = actions;
-                _onConfirm = onConfirm;
-
-                FormBorderStyle = FormBorderStyle.None;
-                BackColor       = Color.FromArgb(20, 20, 28);
-                TopMost         = true;
-                ShowInTaskbar   = false;
-                StartPosition   = FormStartPosition.Manual;
-
-                int h = TITLE_H + Math.Min(actions.Count, 12) * ITEM_H + FOOTER_H;
-                Size = new Size(FORM_W, h);
-
-                var screen = Screen.FromPoint(Cursor.Position);
-                Location = new Point(
-                    screen.Bounds.X + (screen.Bounds.Width  - FORM_W) / 2,
-                    screen.Bounds.Y + (screen.Bounds.Height - h)      / 2);
-
-                SetStyle(ControlStyles.UserPaint |
-                         ControlStyles.AllPaintingInWmPaint |
-                         ControlStyles.DoubleBuffer, true);
-
-                KeyPreview = true;
-                KeyDown   += OnKeyDown;
-            }
-
-            protected override bool ShowWithoutActivation => true;
-
-            protected override void OnShown(EventArgs e)
-            {
-                base.OnShown(e);
-                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            }
-
-            private void OnKeyDown(object? sender, KeyEventArgs e)
-            {
-                switch (e.KeyCode)
-                {
-                    case Keys.Up:     MoveSelection(-1); e.Handled = true; break;
-                    case Keys.Down:   MoveSelection(1);  e.Handled = true; break;
-                    case Keys.Enter:  Confirm();          e.Handled = true; break;
-                    case Keys.Escape: Close();            e.Handled = true; break;
-                }
-            }
-
-            public void MoveSelection(int delta)
-            {
-                if (_actions.Count == 0) return;
-                _selectedIndex = (_selectedIndex + delta + _actions.Count) % _actions.Count;
-                Invalidate();
-            }
-
-            public void Confirm()
-            {
-                if (_selectedIndex >= 0 && _selectedIndex < _actions.Count)
-                    _onConfirm(_actions[_selectedIndex]);
-                Close();
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-                // Title
-                using var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold);
-                using var titleBrush = new SolidBrush(Color.FromArgb(210, 210, 240));
-                g.DrawString("⚡ 快速鍵", titleFont, titleBrush, PAD, 10);
-
-                // Title separator
-                using var sepPen = new Pen(Color.FromArgb(55, 55, 80));
-                g.DrawLine(sepPen, PAD, TITLE_H - 5, Width - PAD, TITLE_H - 5);
-
-                // Items
-                int visible = Math.Min(_actions.Count, 12);
-                using var itemFont   = new Font("Segoe UI", 11F);
-                using var selBgBrush = new SolidBrush(Color.FromArgb(0, 90, 190));
-                using var normBrush  = new SolidBrush(Color.FromArgb(200, 200, 225));
-                using var selBrush   = new SolidBrush(Color.White);
-
-                for (int i = 0; i < visible; i++)
-                {
-                    int y        = TITLE_H + i * ITEM_H;
-                    bool selected = i == _selectedIndex;
-
-                    if (selected)
-                        g.FillRectangle(selBgBrush,
-                            PAD - 4, y + 2, Width - (PAD - 4) * 2, ITEM_H - 4);
-
-                    string prefix = selected ? "▶ " : "  ";
-                    g.DrawString(prefix + _actions[i].Label, itemFont,
-                        selected ? selBrush : normBrush,
-                        PAD, y + (ITEM_H - itemFont.Height) / 2 + 1);
-                }
-
-                // Footer separator
-                int footerY = Height - FOOTER_H;
-                g.DrawLine(sepPen, PAD, footerY, Width - PAD, footerY);
-
-                // Footer hint
-                using var hintFont  = new Font("Segoe UI", 9F);
-                using var hintBrush = new SolidBrush(Color.FromArgb(130, 130, 160));
-                g.DrawString("[A/Enter] 執行    [B/Esc] 取消", hintFont, hintBrush, PAD, footerY + 9);
-
-                // Outer border
-                using var borderPen = new Pen(Color.FromArgb(65, 65, 95));
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-            }
-        }
-
-        public class Layer2HintOverlay : Form
-        {
-            private struct HintItem
-            {
-                public string Button { get; set; }
-                public string Label { get; set; }
-            }
-            private readonly List<HintItem> _leftCol = new();
-            private readonly List<HintItem> _rightCol = new();
-
-            [DllImport("user32.dll")]
-            private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-                int X, int Y, int cx, int cy, uint uFlags);
-            private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-            private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
-
-            public Layer2HintOverlay()
-            {
-                FormBorderStyle = FormBorderStyle.None;
-                BackColor       = Color.FromArgb(20, 20, 30);
-                TopMost         = true;
-                ShowInTaskbar   = false;
-                StartPosition   = FormStartPosition.Manual;
-
-                // Load active Layer 2 mappings
-                string activeProcess = GetActiveProcessName().ToLower();
-                var faceButtons = new[] { "A", "B", "X", "Y" };
-                var dpadButtons = new[] { "DPadUp", "DPadDown", "DPadLeft", "DPadRight", "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown" };
-
-                foreach (var btn in faceButtons)
-                {
-                    var map = GetLayer2Mapping(btn, activeProcess);
-                    if (map != null && !string.IsNullOrEmpty(map.Label))
-                    {
-                        _leftCol.Add(new HintItem { Button = btn, Label = map.Label });
-                    }
-                }
-
-                foreach (var btn in dpadButtons)
-                {
-                    var map = GetLayer2Mapping(btn, activeProcess);
-                    if (map != null && !string.IsNullOrEmpty(map.Label))
-                    {
-                        _rightCol.Add(new HintItem { Button = GetDPadCleanName(btn), Label = map.Label });
-                    }
-                }
-
-                // Layout math
-                int rows = Math.Max(_leftCol.Count, _rightCol.Count);
-                if (rows == 0) rows = 1; // Default min height
-                
-                int itemHeight = 28;
-                int titleHeight = 40;
-                int padding = 15;
-                int colWidth = 240;
-                int formWidth = colWidth * 2 + padding * 3;
-                int formHeight = titleHeight + rows * itemHeight + padding * 2;
-
-                Size = new Size(formWidth, formHeight);
-
-                // Position at the bottom-center of the screen
-                var screen = Screen.FromPoint(Cursor.Position);
-                Location = new Point(
-                    screen.Bounds.X + (screen.Bounds.Width - formWidth) / 2,
-                    screen.Bounds.Y + screen.Bounds.Height - formHeight - 120
-                );
-
-                SetStyle(ControlStyles.UserPaint |
-                         ControlStyles.AllPaintingInWmPaint |
-                         ControlStyles.DoubleBuffer, true);
-            }
-
-            private static ButtonAction? GetLayer2Mapping(string btnName, string activeProcess)
-            {
-                // 1. App-specific Layer 2
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    _config.AppSpecificLayer2Mappings.TryGetValue(activeProcess, out var appL2) &&
-                    appL2.TryGetValue(btnName, out var appL2Mapping))
-                    return appL2Mapping;
-
-                // 2. Global Layer 2
-                if (_config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
-                    return l2Mapping;
-
-                return null;
-            }
-
-            private static string GetDPadCleanName(string name)
-            {
-                return name switch
-                {
-                    "DPadUp" => "DPad ↑",
-                    "DPadDown" => "DPad ↓",
-                    "DPadLeft" => "DPad ←",
-                    "DPadRight" => "DPad →",
-                    "DPadLeftUp" => "DPad ↖",
-                    "DPadRightUp" => "DPad ↗",
-                    "DPadLeftDown" => "DPad ↙",
-                    "DPadRightDown" => "DPad ↘",
-                    _ => name
-                };
-            }
-
-            protected override bool ShowWithoutActivation => true;
-
-            protected override CreateParams CreateParams
-            {
-                get
-                {
-                    CreateParams cp = base.CreateParams;
-                    cp.ExStyle |= 0x08000000 | 0x00000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
-                    return cp;
-                }
-            }
-
-            protected override void OnShown(EventArgs e)
-            {
-                base.OnShown(e);
-                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g = e.Graphics;
-                g.Clear(Color.FromArgb(20, 20, 30));
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-                // Draw background border
-                using var borderPen = new Pen(Color.FromArgb(70, 70, 95), 1.5f);
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-
-                // Draw Title
-                using var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold);
-                using var titleBrush = new SolidBrush(Color.FromArgb(180, 180, 240));
-                g.DrawString("🎮 Layer 2 組合鍵提示", titleFont, titleBrush, 15, 10);
-
-                // Draw separator
-                using var sepPen = new Pen(Color.FromArgb(50, 50, 75));
-                g.DrawLine(sepPen, 15, 32, Width - 15, 32);
-
-                using var btnFont = new Font("Segoe UI", 10F, FontStyle.Bold);
-                using var valFont = new Font("Segoe UI", 10F);
-                using var btnBrush = new SolidBrush(Color.FromArgb(0, 160, 255));
-                using var valBrush = new SolidBrush(Color.FromArgb(210, 210, 230));
-
-                int itemHeight = 28;
-                int startY = 42;
-                int padding = 15;
-                int colWidth = 240;
-
-                // Draw Left Column (Face buttons)
-                for (int i = 0; i < _leftCol.Count; i++)
-                {
-                    int y = startY + i * itemHeight;
-                    g.DrawString(_leftCol[i].Button + " :", btnFont, btnBrush, padding, y);
-                    g.DrawString(_leftCol[i].Label, valFont, valBrush, padding + 35, y);
-                }
-
-                // Draw Right Column (DPad buttons)
-                int rightColX = padding + colWidth + padding;
-                for (int i = 0; i < _rightCol.Count; i++)
-                {
-                    int y = startY + i * itemHeight;
-                    g.DrawString(_rightCol[i].Button + " :", btnFont, btnBrush, rightColX, y);
-                    g.DrawString(_rightCol[i].Label, valFont, valBrush, rightColX + 75, y);
-                }
-            }
-        }
-
-        #endregion
-
-        #region Windows Forms System Tray Application Context
-
-        public class TrayApplicationContext : ApplicationContext
-        {
-            private NotifyIcon _trayIcon;
-            private ContextMenuStrip _contextMenu;
-            
-            private ToolStripMenuItem _modeItem;
-
-            [DllImport("user32.dll", CharSet = CharSet.Auto)]
-            private static extern bool DestroyIcon(IntPtr handle);
-
-            public TrayApplicationContext()
-            {
-                _trayContext = this;
-                _uiSyncContext = SynchronizationContext.Current;
-
-                // Create Context Menu
-                _contextMenu = new ContextMenuStrip();
-                
-                _modeItem = new ToolStripMenuItem("按壓鍵: 方向鍵 (ArrowKeys)", null, ToggleMode);
-                _contextMenu.Items.Add(_modeItem);
-                
-                _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) => {
-                    LoadConfiguration();
-                    UpdateTrayUI();
-                }));
-                _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
-                
-                _contextMenu.Items.Add(new ToolStripSeparator());
-                
-                _contextMenu.Items.Add(new ToolStripMenuItem("結束程式", null, ExitApp));
-
-                // Create Tray Icon
-                _trayIcon = new NotifyIcon
-                {
-                    ContextMenuStrip = _contextMenu,
-                    Text = "ROG Ally X Stick Snap Helper",
-                    Visible = true
-                };
-                
-                UpdateTrayUI();
-                _trayIcon.DoubleClick += ToggleMappingStatus;
-            }
-
-            private void ToggleMappingStatus(object? sender, EventArgs e)
-            {
-                _manualSuspend = !_manualSuspend;
-                
-                // Release all simulated inputs immediately when suspending
-                TransitionTo(Direction.None);
-                ReleaseAllButtons();
-                
-                UpdateTrayUI();
-                
-                try
-                {
-                    Console.Beep(_manualSuspend ? 800 : 1200, 200);
-                }
-                catch { }
-            }
-
-            public void SetBaseMode(HelperMode mode)
-            {
-                _baseMode = mode;
-                SaveConfiguration();
-                TransitionTo(Direction.None);
-                ReleaseAllButtons();
-                UpdateTrayUI();
-                
-                try
-                {
-                    Console.Beep(1000, 150);
-                }
-                catch { }
-            }
-
-            public void UpdateTrayUI()
-            {
-                var oldIcon = _trayIcon.Icon;
-                _trayIcon.Icon = CreateDynamicIcon(_mappingActive, _baseMode, _lastResolvedMode);
-                oldIcon?.Dispose();
-
-                _modeItem.Text = $"按壓鍵: {_config.KeyMode}";
-
-                // Set tooltip text
-                string modeText = _baseMode switch
-                {
-                    HelperMode.Mouse => "滑鼠 (Mouse)",
-                    HelperMode.Gamepad => "手把 (Gamepad)",
-                    HelperMode.Auto => "自動 (Auto)",
-                    _ => "未知"
-                };
-
-                string activeStateText = _mappingActive ? "映射中 (Active)" : (_manualSuspend ? "手動暫停 (Paused)" : "暫停映射 (Suspended)");
-                string activeProc = GetActiveProcessName();
-                if (string.IsNullOrEmpty(activeProc)) activeProc = "無";
-
-                _trayIcon.Text = $"Stick Snap Helper\n模式: {modeText}\n狀態: {activeStateText}\n前景: {activeProc}";
-            }
-
-            private Icon CreateDynamicIcon(bool active, HelperMode baseMode, HelperMode resolvedMode)
-            {
-                using (Bitmap bmp = new Bitmap(16, 16))
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.Clear(Color.Transparent);
-                    
-                    Brush brush = active ? Brushes.DeepSkyBlue : Brushes.Gray;
-                    g.FillEllipse(brush, 1, 1, 14, 14);
-                    g.DrawEllipse(active ? Pens.White : Pens.DarkGray, 1, 1, 14, 14);
-
-                    string modeChar = baseMode switch
-                    {
-                        HelperMode.Mouse => "M",
-                        HelperMode.Gamepad => "G",
-                        HelperMode.Auto => "A",
-                        _ => "?"
-                    };
-
-                    using (Font font = new Font("Segoe UI", 8, FontStyle.Bold))
-                    {
-                        g.DrawString(modeChar, font, Brushes.White, 2.5f, 0.5f);
-                    }
-
-                    IntPtr hIcon = bmp.GetHicon();
-                    using (Icon tempIcon = Icon.FromHandle(hIcon))
-                    {
-                        Icon result = (Icon)tempIcon.Clone();
-                        DestroyIcon(hIcon);
-                        return result;
-                    }
-                }
-            }
-
-            private void ToggleMode(object? sender, EventArgs e)
-            {
-                _config.KeyMode = _config.KeyMode.Equals("ArrowKeys", StringComparison.OrdinalIgnoreCase) ? "WASD" : "ArrowKeys";
-                ApplyModeMappings(_config);
-                SaveConfiguration();
-                UpdateTrayUI();
-            }
-
-            private void OpenConfigFile(object? sender, EventArgs e)
-            {
-                try
-                {
-                    System.Diagnostics.Process.Start("notepad.exe", ConfigFilePath);
-                }
-                catch { }
-            }
-
-            private void ExitApp(object? sender, EventArgs e)
-            {
-                Shutdown();
-                _trayIcon.Visible = false;
-                _trayIcon.Dispose();
-                Application.Exit();
             }
         }
 

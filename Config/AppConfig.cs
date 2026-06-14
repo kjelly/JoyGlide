@@ -1,0 +1,131 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace JoyGlide
+{
+    public class AppConfig
+    {
+        public int Deadzone { get; set; } = 8000;
+        // Trigger analog zones: LT/RT light press fires between Light and Hard thresholds,
+        // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.
+        public byte TriggerLightThreshold { get; set; } = 30;
+        public byte TriggerHardThreshold  { get; set; } = 180;
+        public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
+        public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
+        public int RepeatDelayMs { get; set; } = 200;
+        public int RepeatIntervalMs { get; set; } = 60;
+        public bool EnableLStickDynamicRepeat { get; set; } = true;
+        public int LStickRepeatIntervalMaxMs { get; set; } = 400;
+        public int LStickRepeatDelayMaxMs { get; set; } = 400;
+        public bool EnableTerminalStrictMode { get; set; } = true;
+        public double TerminalStartAngleThresholdDegrees { get; set; } = 15.0;
+        public double TerminalKeepAngleThresholdDegrees { get; set; } = 45.0;
+        public List<string> TerminalProcesses { get; set; } = new() { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
+        public int TerminalRepeatDelayMinMs { get; set; } = 300;
+        public int TerminalRepeatDelayMaxMs { get; set; } = 400;
+        public int TerminalRepeatIntervalMinMs { get; set; } = 120;
+        public int TerminalRepeatIntervalMaxMs { get; set; } = 400;
+        public double LStickAxisSnapRangeDegrees { get; set; } = 15.0;
+        public bool EnableLStickAxisLock { get; set; } = false;
+        public bool EnableTerminalAxisLock { get; set; } = true;
+        public double VerticalSectorAngleDegrees { get; set; } = 110.0;
+        public double MouseSpeed { get; set; } = 20.0;
+        // Exponent for the stick-to-speed curve.
+        // 1.0 = linear, 2.0 = quadratic (default), 3.0 = cubic (larger = slower at small deflections, faster at full push)
+        public double MouseSpeedExponent { get; set; } = 2.5;
+        public double PrecisionMouseMultiplier { get; set; } = 0.3;
+        public double MouseAccelerationTime { get; set; } = 0.0;
+        public double MouseMaxAccelerationMultiplier { get; set; } = 1.0;
+        public double MouseSmoothingFactor { get; set; } = 0.2;
+        public double MouseYAxisRatio { get; set; } = 0.65;
+        public double MouseEdgeBoostThreshold { get; set; } = 0.95;
+        public double MouseEdgeBoostMultiplier { get; set; } = 1.5;
+
+        // Linearity Optimizations
+        public bool EnableDynamicMouseSmoothing { get; set; } = true;
+        public double MinMouseSmoothingFactor { get; set; } = 0.05;
+        public double MaxMouseSmoothingFactor { get; set; } = 0.85;
+        public bool EnablePiecewiseMouseCurve { get; set; } = false;
+        public double PiecewiseMouseThreshold { get; set; } = 0.60;
+        public double PiecewiseMouseLowSpeedMax { get; set; } = 0.30;
+        public bool EnableAmplitudeDependentAcceleration { get; set; } = true;
+        public double MouseAccelerationMagnitudeThreshold { get; set; } = 0.50;
+        public bool AutoDetectMouseYAxisRatio { get; set; } = true;
+
+        public bool EnableEllipticalDeadzone { get; set; } = true;
+        public int RStickDeadzoneX { get; set; } = 0;
+        public int RStickDeadzoneY { get; set; } = 0;
+        public bool EnableMouseInertia { get; set; } = false;
+        public double MouseInertiaDeceleration { get; set; } = 300.0;
+        public double MouseInertiaThreshold { get; set; } = 5.0;
+
+        public bool EnableDualStickPrecision { get; set; } = true;
+        public double DualStickPrecisionReductionLimit { get; set; } = 0.70;
+
+        public bool EnableDualStickDirectionalSpeed { get; set; } = true;
+        public double DualStickSameDirectionBoostLimit { get; set; } = 0.50;
+        public double DualStickOppositeDirectionReductionLimit { get; set; } = 0.70;
+
+        public bool EnableLtFrequencyScaling { get; set; } = true;
+        public double LtFrequencyBoostLimit { get; set; } = 0.80;
+        public bool EnableLtMouseSpeedTransition { get; set; } = false;
+        public double LtMouseDecelFactor { get; set; } = 1.00;
+        public double LtMouseAccelFactor { get; set; } = 2.00;
+
+        public bool EnableRtMouseSpeedTransition { get; set; } = false;
+        public double RtMouseDecelFactor { get; set; } = 1.00;
+        public double RtMouseAccelFactor { get; set; } = 2.00;
+
+        public bool EnableLtSmoothingControl { get; set; } = true;
+        public double LtExtremeSmoothingTarget { get; set; } = 0.03;
+
+        public Dictionary<string, double> AppSpecificMouseSpeed { get; set; } = new();
+
+        // Stick drift calibration offsets
+        public int RStickDriftOffsetX { get; set; } = 0;
+        public int RStickDriftOffsetY { get; set; } = 0;
+        public int LStickDriftOffsetX { get; set; } = 0;
+        public int LStickDriftOffsetY { get; set; } = 0;
+
+        // Modular mapping toggles
+        public bool EnableLeftStickMapping { get; set; } = true;   // Snap locking Left Stick to Arrows
+        public bool EnableRightStickMouse { get; set; } = true;    // Map Right Stick to Mouse Cursor (enabled for Joyxoff migration)
+        public bool EnableButtonMappings { get; set; } = true;     // Map buttons to mouse clicks (enabled for Joyxoff migration)
+
+        public bool AutoSuspendWithGHelper { get; set; } = true;  // Set true to cooperate with GHelper
+        public bool EnableStartBackToggle { get; set; } = true;    // Press Start+Back to toggle active/inactive mapping
+        public string KeyMode { get; set; } = "ArrowKeys";        // ArrowKeys, WASD, Custom
+        
+        public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto
+        public bool ControlHardwareMode { get; set; } = true;
+        public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox" };
+        public Dictionary<string, string> AppSpecificModes { get; set; } = new();
+
+        public Dictionary<string, ButtonAction> ButtonMappings { get; set; } = new();
+        public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificMappings { get; set; } = new();
+
+        // Layer 2 mappings — active while LT (scroll/precision) is held.
+        // Only A/B/X/Y and DPad are eligible; unset buttons fall back to normal mappings.
+        public Dictionary<string, ButtonAction> Layer2Mappings { get; set; } = new();
+        public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificLayer2Mappings { get; set; } = new();
+
+        // Quick action overlay (shown when LB / ShowQuickActions button fires)
+        public List<ButtonAction> QuickActions { get; set; } = new();
+        public Dictionary<string, List<ButtonAction>> AppSpecificQuickActions { get; set; } = new();
+
+        // VK codes for Library / Command Center buttons (decimal).
+        // Set to 0 to leave in diagnostic-only mode (look for [KeyboardHook] lines in helper_log.txt).
+        public uint LibraryButtonVK { get; set; } = 0;
+        public uint CommandCenterButtonVK { get; set; } = 0;
+
+        // Custom physical button actions for Library & Command Center
+        // Long press fires after holding 800 ms. Set Action = "None" to leave the original ASUS driver behaviour untouched.
+        public ButtonAction LongPressLibraryAction { get; set; } = new() { Action = "ShowOSK", Label = "Virtual Keyboard" };
+        public ButtonAction LongPressControlCenterAction { get; set; } = new() { Action = "None" };
+
+        public List<GameModeComboMapping> GameModeMappings { get; set; } = new();
+
+        [JsonIgnore]
+        public Dictionary<Direction, KeyMapping> ActiveKeys { get; set; } = new();
+    }
+}

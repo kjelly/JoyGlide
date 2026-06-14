@@ -1,0 +1,169 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace JoyGlide
+{
+    public class TrayApplicationContext : ApplicationContext
+    {
+        private NotifyIcon _trayIcon;
+        private ContextMenuStrip _contextMenu;
+        
+        private ToolStripMenuItem _modeItem;
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool DestroyIcon(IntPtr handle);
+
+        public TrayApplicationContext()
+        {
+            Program._trayContext = this;
+            Program._uiSyncContext = SynchronizationContext.Current;
+
+            // Create Context Menu
+            _contextMenu = new ContextMenuStrip();
+            
+            _modeItem = new ToolStripMenuItem("按壓鍵: 方向鍵 (ArrowKeys)", null, ToggleMode);
+            _contextMenu.Items.Add(_modeItem);
+            
+            _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) => {
+                Program.LoadConfiguration();
+                UpdateTrayUI();
+            }));
+            _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
+            
+            _contextMenu.Items.Add(new ToolStripSeparator());
+            
+            _contextMenu.Items.Add(new ToolStripMenuItem("結束程式", null, ExitApp));
+
+            // Create Tray Icon
+            _trayIcon = new NotifyIcon
+            {
+                ContextMenuStrip = _contextMenu,
+                Text = "ROG Ally X Stick Snap Helper",
+                Visible = true
+            };
+            
+            UpdateTrayUI();
+            _trayIcon.DoubleClick += ToggleMappingStatus;
+        }
+
+        private void ToggleMappingStatus(object? sender, EventArgs e)
+        {
+            Program._manualSuspend = !Program._manualSuspend;
+            
+            // Release all simulated inputs immediately when suspending
+            Program.TransitionTo(Direction.None);
+            Program.ReleaseAllButtons();
+            
+            UpdateTrayUI();
+            
+            try
+            {
+                Console.Beep(Program._manualSuspend ? 800 : 1200, 200);
+            }
+            catch { }
+        }
+
+        public void SetBaseMode(HelperMode mode)
+        {
+            Program._baseMode = mode;
+            Program.SaveConfiguration();
+            Program.TransitionTo(Direction.None);
+            Program.ReleaseAllButtons();
+            UpdateTrayUI();
+            
+            try
+            {
+                Console.Beep(1000, 150);
+            }
+            catch { }
+        }
+
+        public void UpdateTrayUI()
+        {
+            var oldIcon = _trayIcon.Icon;
+            _trayIcon.Icon = CreateDynamicIcon(Program._mappingActive, Program._baseMode, Program._lastResolvedMode);
+            oldIcon?.Dispose();
+
+            _modeItem.Text = $"按壓鍵: {Program._config.KeyMode}";
+
+            // Set tooltip text
+            string modeText = Program._baseMode switch
+            {
+                HelperMode.Mouse => "滑鼠 (Mouse)",
+                HelperMode.Gamepad => "手把 (Gamepad)",
+                HelperMode.Auto => "自動 (Auto)",
+                _ => "未知"
+            };
+
+            string activeStateText = Program._mappingActive ? "映射中 (Active)" : (Program._manualSuspend ? "手動暫停 (Paused)" : "暫停映射 (Suspended)");
+            string activeProc = Program.GetActiveProcessName();
+            if (string.IsNullOrEmpty(activeProc)) activeProc = "無";
+
+            _trayIcon.Text = $"Stick Snap Helper\n模式: {modeText}\n狀態: {activeStateText}\n前景: {activeProc}";
+        }
+
+        private Icon CreateDynamicIcon(bool active, HelperMode baseMode, HelperMode resolvedMode)
+        {
+            using (Bitmap bmp = new Bitmap(16, 16))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                
+                Brush brush = active ? Brushes.DeepSkyBlue : Brushes.Gray;
+                g.FillEllipse(brush, 1, 1, 14, 14);
+                g.DrawEllipse(active ? Pens.White : Pens.DarkGray, 1, 1, 14, 14);
+
+                string modeChar = baseMode switch
+                {
+                    HelperMode.Mouse => "M",
+                    HelperMode.Gamepad => "G",
+                    HelperMode.Auto => "A",
+                    _ => "?"
+                };
+
+                using (Font font = new Font("Segoe UI", 8, FontStyle.Bold))
+                {
+                    g.DrawString(modeChar, font, Brushes.White, 2.5f, 0.5f);
+                }
+
+                IntPtr hIcon = bmp.GetHicon();
+                using (Icon tempIcon = Icon.FromHandle(hIcon))
+                {
+                    Icon result = (Icon)tempIcon.Clone();
+                    DestroyIcon(hIcon);
+                    return result;
+                }
+            }
+        }
+
+        private void ToggleMode(object? sender, EventArgs e)
+        {
+            Program._config.KeyMode = Program._config.KeyMode.Equals("ArrowKeys", StringComparison.OrdinalIgnoreCase) ? "WASD" : "ArrowKeys";
+            Program.ApplyModeMappings(Program._config);
+            Program.SaveConfiguration();
+            UpdateTrayUI();
+        }
+
+        private void OpenConfigFile(object? sender, EventArgs e)
+        {
+            try
+            {
+                string configFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Program.ConfigFileName);
+                System.Diagnostics.Process.Start("notepad.exe", configFilePath);
+            }
+            catch { }
+        }
+
+        private void ExitApp(object? sender, EventArgs e)
+        {
+            Program.Shutdown();
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            Application.Exit();
+        }
+    }
+}
