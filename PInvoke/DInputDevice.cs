@@ -197,6 +197,39 @@ namespace JoyGlide
             public IntPtr rgodf;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DIPROPHEADER
+        {
+            public uint dwSize;
+            public uint dwHeaderSize;
+            public uint dwObj;
+            public uint dwHow;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DIPROPRANGE
+        {
+            public DIPROPHEADER diph;
+            public int lMin;
+            public int lMax;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DIDEVCAPS
+        {
+            public uint dwSize;
+            public uint dwFlags;
+            public uint dwDevType;
+            public uint dwAxes;
+            public uint dwButtons;
+            public uint dwPOVs;
+            public uint dwFFSamplePeriod;
+            public uint dwFFMinTimeResolution;
+            public uint dwFirmwareRevision;
+            public uint dwHardwareRevision;
+            public uint dwFFDriverVersion;
+        }
+
         // --- COM vtable wrappers ---
         // We use lightweight manual wrappers so we don't need a full interop
         // assembly.  Only the methods we actually call are listed.
@@ -335,6 +368,18 @@ namespace JoyGlide
                 return CallVTableGetDeviceState(_pUnk, 9, cbData, ref data);
             }
 
+            // GetCapabilities is at vtable index 3
+            public int GetCapabilities(ref DIDEVCAPS caps)
+            {
+                return CallVTableGetCapabilities(_pUnk, 3, ref caps);
+            }
+
+            // GetProperty is at vtable index 5
+            public int GetProperty(IntPtr rguidProp, IntPtr pdiph)
+            {
+                return CallVTableGetProperty(_pUnk, 5, rguidProp, pdiph);
+            }
+
             public void ReleaseComRef()
             {
                 if (_pUnk != IntPtr.Zero)
@@ -385,6 +430,28 @@ namespace JoyGlide
 
             [UnmanagedFunctionPointer(CallingConvention.StdCall)]
             private delegate int GetDeviceStateDelegate(IntPtr pThis, int cbData, ref DIJOYSTATE2 data);
+
+            private static int CallVTableGetProperty(IntPtr pUnk, int slot, IntPtr rguid, IntPtr pdiph)
+            {
+                IntPtr vtbl = Marshal.ReadIntPtr(pUnk);
+                IntPtr func = Marshal.ReadIntPtr(vtbl + slot * IntPtr.Size);
+                var del = Marshal.GetDelegateForFunctionPointer<GetPropertyDelegate>(func);
+                return del(pUnk, rguid, pdiph);
+            }
+
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+            private delegate int GetPropertyDelegate(IntPtr pThis, IntPtr rguidProp, IntPtr pdiph);
+
+            private static int CallVTableGetCapabilities(IntPtr pUnk, int slot, ref DIDEVCAPS caps)
+            {
+                IntPtr vtbl = Marshal.ReadIntPtr(pUnk);
+                IntPtr func = Marshal.ReadIntPtr(vtbl + slot * IntPtr.Size);
+                var del = Marshal.GetDelegateForFunctionPointer<GetCapabilitiesDelegate>(func);
+                return del(pUnk, ref caps);
+            }
+
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+            private delegate int GetCapabilitiesDelegate(IntPtr pThis, ref DIDEVCAPS lpDIDevCaps);
         }
 
         #endregion
@@ -424,6 +491,9 @@ namespace JoyGlide
         // DirectInput default axis range is always 0 to 65535
         private const int DI_RANGE_MIN = 0;
         private const int DI_RANGE_MAX = 65535;
+
+        private bool _hasX, _hasY, _hasZ, _hasRx, _hasRy, _hasRz, _hasSlider0, _hasSlider1;
+        private int _numButtons;
 
         public bool IsConnected => _device != null;
 
@@ -526,6 +596,43 @@ namespace JoyGlide
                 _deviceGuid = guid;
                 _productName = productName;
                 _acquired = false;
+
+                // Query device capabilities
+                _numButtons = 12; // default fallback
+                var caps = new DIDEVCAPS();
+                caps.dwSize = (uint)Marshal.SizeOf<DIDEVCAPS>();
+                int capsHr = dev.GetCapabilities(ref caps);
+                if (capsHr >= 0)
+                {
+                    _numButtons = (int)caps.dwButtons;
+                    Program.Log($"[DInput] Device \"{productName}\" capabilities: Axes={caps.dwAxes}, Buttons={caps.dwButtons}, POVs={caps.dwPOVs}");
+                }
+                else
+                {
+                    Program.Log($"[DInput] GetCapabilities failed: hr=0x{capsHr:X8}");
+                }
+
+                // Query supported axes
+                _hasX = IsAxisSupported(AxisSource.X);
+                _hasY = IsAxisSupported(AxisSource.Y);
+                _hasZ = IsAxisSupported(AxisSource.Z);
+                _hasRx = IsAxisSupported(AxisSource.Rx);
+                _hasRy = IsAxisSupported(AxisSource.Ry);
+                _hasRz = IsAxisSupported(AxisSource.Rz);
+                _hasSlider0 = IsAxisSupported(AxisSource.Slider0);
+                _hasSlider1 = IsAxisSupported(AxisSource.Slider1);
+
+                var supportedAxes = new List<string>();
+                if (_hasX) supportedAxes.Add("X");
+                if (_hasY) supportedAxes.Add("Y");
+                if (_hasZ) supportedAxes.Add("Z");
+                if (_hasRx) supportedAxes.Add("Rx");
+                if (_hasRy) supportedAxes.Add("Ry");
+                if (_hasRz) supportedAxes.Add("Rz");
+                if (_hasSlider0) supportedAxes.Add("Slider0");
+                if (_hasSlider1) supportedAxes.Add("Slider1");
+                Program.Log($"[DInput] Supported axes for \"{productName}\": {string.Join(", ", supportedAxes)}");
+
                 return true;
             }
             catch (Exception ex)
@@ -594,6 +701,7 @@ namespace JoyGlide
                 result.Connected = true;
 
                 // --- Map axes ---
+                AutoDetectRightStick(ref mapRX, ref mapRY);
                 result.sThumbLX = MapAxis(js, mapLX, deadzone);
                 result.sThumbLY = MapAxis(js, mapLY, deadzone);
                 result.sThumbRX = MapAxis(js, mapRX, deadzone);
@@ -627,13 +735,44 @@ namespace JoyGlide
                 ushort wButtons = 0;
                 if (js.rgbButtons != null)
                 {
+                    bool isModernLayout = _numButtons >= 11;
                     for (int i = 0; i < Math.Min(js.rgbButtons.Length, 32); i++)
                     {
                         if (js.rgbButtons[i] != 0)
                         {
-                            if (DefaultButtonMap.TryGetValue(i, out ushort mask))
+                            if (isModernLayout)
+                            {
+                                ushort mask = i switch
+                                {
+                                    0 => 0x1000, // A
+                                    1 => 0x2000, // B
+                                    2 => 0x4000, // X
+                                    3 => 0x8000, // Y
+                                    4 => 0x0100, // LB
+                                    5 => 0x0200, // RB
+                                    8 => 0x0020, // Back / Select
+                                    9 => 0x0010, // Start
+                                    10 => 0x0040, // LStickClick
+                                    11 => 0x0080, // RStickClick
+                                    _ => 0
+                                };
                                 wButtons |= mask;
+                            }
+                            else
+                            {
+                                if (DefaultButtonMap.TryGetValue(i, out ushort mask))
+                                    wButtons |= mask;
+                            }
                         }
+                    }
+
+                    // Digital trigger support for modern controllers (ZL/ZR or L2/R2)
+                    if (isModernLayout)
+                    {
+                        if (js.rgbButtons.Length > 6 && js.rgbButtons[6] != 0)
+                            result.bLeftTrigger = 255;
+                        if (js.rgbButtons.Length > 7 && js.rgbButtons[7] != 0)
+                            result.bRightTrigger = 255;
                     }
                 }
 
@@ -680,18 +819,103 @@ namespace JoyGlide
 
         #region Normalization helpers
 
-        private static int GetAxisRaw(in DIJOYSTATE2 js, AxisSource src) => src switch
+        private bool IsAxisPresent(AxisSource src) => src switch
         {
-            AxisSource.X => js.lX,
-            AxisSource.Y => js.lY,
-            AxisSource.Z => js.lZ,
-            AxisSource.Rx => js.lRx,
-            AxisSource.Ry => js.lRy,
-            AxisSource.Rz => js.lRz,
-            AxisSource.Slider0 => js.rglSlider != null && js.rglSlider.Length > 0 ? js.rglSlider[0] : 0,
-            AxisSource.Slider1 => js.rglSlider != null && js.rglSlider.Length > 1 ? js.rglSlider[1] : 0,
-            _ => 0,
+            AxisSource.X => _hasX,
+            AxisSource.Y => _hasY,
+            AxisSource.Z => _hasZ,
+            AxisSource.Rx => _hasRx,
+            AxisSource.Ry => _hasRy,
+            AxisSource.Rz => _hasRz,
+            AxisSource.Slider0 => _hasSlider0,
+            AxisSource.Slider1 => _hasSlider1,
+            _ => false
         };
+
+        private bool IsAxisSupported(AxisSource src)
+        {
+            if (src == AxisSource.None) return false;
+            if (_device == null) return false;
+
+            uint offset = src switch
+            {
+                AxisSource.X => 0,
+                AxisSource.Y => 4,
+                AxisSource.Z => 8,
+                AxisSource.Rx => 12,
+                AxisSource.Ry => 16,
+                AxisSource.Rz => 20,
+                AxisSource.Slider0 => 24,
+                AxisSource.Slider1 => 28,
+                _ => uint.MaxValue
+            };
+
+            if (offset == uint.MaxValue) return false;
+
+            var pr = new DIPROPRANGE
+            {
+                diph = new DIPROPHEADER
+                {
+                    dwSize = (uint)Marshal.SizeOf<DIPROPRANGE>(),
+                    dwHeaderSize = (uint)Marshal.SizeOf<DIPROPHEADER>(),
+                    dwObj = offset,
+                    dwHow = 1 // DIPH_BYOFFSET
+                }
+            };
+
+            IntPtr ptr = Marshal.AllocHGlobal(Marshal.SizeOf<DIPROPRANGE>());
+            Marshal.StructureToPtr(pr, ptr, false);
+
+            int hr = _device.GetProperty(new IntPtr(4), ptr); // DIPROP_RANGE = 4
+            Marshal.FreeHGlobal(ptr);
+
+            return hr >= 0;
+        }
+
+        private void AutoDetectRightStick(ref AxisSource mapRX, ref AxisSource mapRY)
+        {
+            if (IsAxisPresent(mapRX) && IsAxisPresent(mapRY))
+                return;
+
+            if (_hasZ && _hasRz)
+            {
+                mapRX = AxisSource.Z;
+                mapRY = AxisSource.Rz;
+            }
+            else if (_hasRx && _hasRy)
+            {
+                mapRX = AxisSource.Rx;
+                mapRY = AxisSource.Ry;
+            }
+            else if (_hasZ && _hasRx)
+            {
+                mapRX = AxisSource.Z;
+                mapRY = AxisSource.Rx;
+            }
+            else if (_hasRx && _hasRz)
+            {
+                mapRX = AxisSource.Rx;
+                mapRY = AxisSource.Rz;
+            }
+        }
+
+        private int GetAxisRaw(in DIJOYSTATE2 js, AxisSource src)
+        {
+            if (!IsAxisPresent(src)) return 32767; // Return center value if the axis doesn't exist on the controller!
+
+            return src switch
+            {
+                AxisSource.X => js.lX,
+                AxisSource.Y => js.lY,
+                AxisSource.Z => js.lZ,
+                AxisSource.Rx => js.lRx,
+                AxisSource.Ry => js.lRy,
+                AxisSource.Rz => js.lRz,
+                AxisSource.Slider0 => js.rglSlider != null && js.rglSlider.Length > 0 ? js.rglSlider[0] : 32767,
+                AxisSource.Slider1 => js.rglSlider != null && js.rglSlider.Length > 1 ? js.rglSlider[1] : 32767,
+                _ => 32767,
+            };
+        }
 
         private short MapAxis(in DIJOYSTATE2 js, AxisSource src, int deadzone)
         {

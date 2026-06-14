@@ -57,6 +57,14 @@ namespace JoyGlide
         private static Thread? _pollingThread;
         private static System.Management.ManagementEventWatcher? _wmiWatcher;
 
+        // Switch Pro Controller Native HID State
+        private static Thread? _switchListenerThread;
+        private static readonly object _switchStateLock = new();
+        private static XInputNative.XINPUT_STATE _switchState = default;
+        private static bool _switchStateConnected = false;
+        private static DateTime _lastSwitchActiveTime = DateTime.MinValue;
+        private static byte _switchPacketNumber = 0;
+
         private static DateTime _lastOskLogTime = DateTime.MinValue;
         private static bool _lastLoggedOskState = false;
         private static bool _keyboardOverrideActive = false;
@@ -404,6 +412,12 @@ namespace JoyGlide
             _hidListenerThread.Start();
             Log("ASUS HID listener thread started.");
 
+            // Start the background Switch Pro HID listener thread
+            _switchListenerThread = new Thread(ListenSwitchProHidLoop);
+            _switchListenerThread.IsBackground = true;
+            _switchListenerThread.Start();
+            Log("Switch Pro HID listener thread started.");
+
             Application.Run(context);
         }
 
@@ -547,6 +561,15 @@ namespace JoyGlide
                                     continue;
                                 }
 
+                                // Skip Switch Pro Controller if native HID is active
+                                if (_switchStateConnected && 
+                                    (info.Name.Contains("Wireless Gamepad", StringComparison.OrdinalIgnoreCase) || 
+                                     info.Name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
+                                     info.Name.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    continue;
+                                }
+
                                 var newDev = new DInputDevice();
                                 if (newDev.Initialize(info.Guid, info.Name))
                                 {
@@ -567,6 +590,19 @@ namespace JoyGlide
                         for (int d = _diDevices.Count - 1; d >= 0; d--)
                         {
                             var dev = _diDevices[d];
+
+                            // Skip and remove DInput representation of Switch Pro Controller if native HID is active
+                            if (_switchStateConnected && 
+                                (dev.ProductName.Contains("Wireless Gamepad", StringComparison.OrdinalIgnoreCase) ||
+                                 dev.ProductName.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
+                                 dev.ProductName.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                Log($"[DInput] Skipping and removing DInput device \"{dev.ProductName}\" ({dev.Guid}) because native Switch Pro HID is active.");
+                                dev.Dispose();
+                                _diDevices.RemoveAt(d);
+                                continue;
+                            }
+
                             var diState = dev.GetState(
                                 _dinputDeadzone,
                                 _diMapLX, _diMapLY,
@@ -602,6 +638,26 @@ namespace JoyGlide
                                 _diDevices.RemoveAt(d);
                                 _lastDInputScanTime = DateTime.UtcNow; // force scan sooner
                             }
+                        }
+                    }
+
+                    // --- Read from Switch Pro Native HID ---
+                    if (_switchStateConnected)
+                    {
+                        XInputNative.XINPUT_STATE switchStateCopy;
+                        lock (_switchStateLock)
+                        {
+                            switchStateCopy = _switchState;
+                        }
+
+                        if (!connected)
+                        {
+                            state = switchStateCopy;
+                            connected = true;
+                        }
+                        else
+                        {
+                            MergeState(ref state, switchStateCopy);
                         }
                     }
 
@@ -3256,6 +3312,217 @@ namespace JoyGlide
                     }
                 }
             }
+        }
+
+        private static void SendSwitchProSubcommand(HidStream stream, byte subcommand, byte[] arguments)
+        {
+            int outputLen = 64;
+            try
+            {
+                outputLen = stream.Device.GetMaxOutputReportLength();
+                if (outputLen <= 0) outputLen = 64;
+            }
+            catch { }
+
+            byte[] packet = new byte[outputLen];
+            packet[0] = 0x01; // Output report ID
+            packet[1] = _switchPacketNumber++; // Packet number (0-15)
+            _switchPacketNumber &= 0x0F;
+
+            // Rumble data (neutral rumble)
+            if (packet.Length > 9)
+            {
+                packet[2] = 0x00; packet[3] = 0x01; packet[4] = 0x40; packet[5] = 0x40;
+                packet[6] = 0x00; packet[7] = 0x01; packet[8] = 0x40; packet[9] = 0x40;
+            }
+
+            if (packet.Length > 10)
+            {
+                packet[10] = subcommand;
+            }
+            if (arguments != null && arguments.Length > 0 && packet.Length > 11)
+            {
+                Array.Copy(arguments, 0, packet, 11, Math.Min(arguments.Length, packet.Length - 11));
+            }
+
+            stream.Write(packet, 0, packet.Length);
+        }
+
+        private static short ScaleSwitchAxis(int raw, int center)
+        {
+            int centered = raw - center;
+            int halfRange = centered >= 0 ? (4095 - center) : center;
+            if (halfRange <= 0) return 0;
+            int scaled = centered * 32767 / halfRange;
+            return (short)Math.Clamp(scaled, -32768, 32767);
+        }
+
+        private static void ListenSwitchProHidLoop()
+        {
+            Log("[SwitchPro HID] Thread started.");
+            while (_running)
+            {
+                HidDevice? targetDevice = null;
+                try
+                {
+                    var devices = DeviceList.Local.GetHidDevices(0x057E);
+                    foreach (var device in devices)
+                    {
+                        if (device.ProductID == 0x2009) // Switch Pro Controller
+                        {
+                            targetDevice = device;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[SwitchPro HID] Error enumerating devices: {ex.Message}");
+                }
+
+                if (targetDevice == null)
+                {
+                    Thread.Sleep(3000);
+                    continue;
+                }
+
+                Log($"[SwitchPro HID] Found Nintendo Switch Pro Controller (0x2009). Attempting to open...");
+
+                HidStream? readStream = null;
+                try
+                {
+                    readStream = targetDevice.Open();
+                    Log("[SwitchPro HID] Read stream opened successfully.");
+
+                    // Initialize the controller
+                    // 1. Enable IMU (Optional, but helps wake up the sensors)
+                    SendSwitchProSubcommand(readStream, 0x40, new byte[] { 0x01 });
+                    Thread.Sleep(20);
+                    
+                    // 2. Set input report mode to 0x30 (Full mode)
+                    SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
+                    Thread.Sleep(20);
+
+                    bool calibrated = false;
+                    int centerLX = 2048, centerLY = 2048;
+                    int centerRX = 2048, centerRY = 2048;
+                    int calSamples = 0;
+                    long sumLX = 0, sumLY = 0, sumRX = 0, sumRY = 0;
+
+                    while (_running)
+                    {
+                        readStream.ReadTimeout = 1000;
+                        byte[] data;
+                        try
+                        {
+                            data = readStream.Read();
+                        }
+                        catch (TimeoutException)
+                        {
+                            // Send heartbeat to keep the controller in reporting mode
+                            try
+                            {
+                                SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
+                            }
+                            catch { }
+                            continue;
+                        }
+
+                        if (data.Length >= 12 && data[0] == 0x30)
+                        {
+                            // Decode buttons
+                            byte b3 = data[3];
+                            byte b4 = data[4];
+                            byte b5 = data[5];
+
+                            ushort wButtons = 0;
+                            if ((b3 & 0x08) != 0) wButtons |= 0x1000; // A
+                            if ((b3 & 0x04) != 0) wButtons |= 0x2000; // B
+                            if ((b3 & 0x02) != 0) wButtons |= 0x4000; // X
+                            if ((b3 & 0x01) != 0) wButtons |= 0x8000; // Y
+                            if ((b3 & 0x40) != 0) wButtons |= 0x0200; // RB
+                            byte rtVal = (byte)((b3 & 0x80) != 0 ? 255 : 0); // ZR
+
+                            if ((b4 & 0x01) != 0) wButtons |= 0x0020; // Back (Minus)
+                            if ((b4 & 0x02) != 0) wButtons |= 0x0010; // Start (Plus)
+                            if ((b4 & 0x08) != 0) wButtons |= 0x0040; // LStickClick
+                            if ((b4 & 0x04) != 0) wButtons |= 0x0080; // RStickClick
+
+                            if ((b5 & 0x02) != 0) wButtons |= 0x0001; // DPad Up
+                            if ((b5 & 0x01) != 0) wButtons |= 0x0002; // DPad Down
+                            if ((b5 & 0x08) != 0) wButtons |= 0x0004; // DPad Left
+                            if ((b5 & 0x04) != 0) wButtons |= 0x0008; // DPad Right
+                            if ((b5 & 0x40) != 0) wButtons |= 0x0100; // LB
+                            byte ltVal = (byte)((b5 & 0x80) != 0 ? 255 : 0); // ZL
+
+                            // Decode sticks (12-bit)
+                            int rawLX = data[6] | ((data[7] & 0x0F) << 8);
+                            int rawLY = (data[7] >> 4) | (data[8] << 4);
+                            int rawRX = data[9] | ((data[10] & 0x0F) << 8);
+                            int rawRY = (data[10] >> 4) | (data[11] << 4);
+
+                            // Simple auto-calibration
+                            if (!calibrated)
+                            {
+                                sumLX += rawLX;
+                                sumLY += rawLY;
+                                sumRX += rawRX;
+                                sumRY += rawRY;
+                                calSamples++;
+                                if (calSamples >= 20)
+                                {
+                                    centerLX = (int)(sumLX / 20);
+                                    centerLY = (int)(sumLY / 20);
+                                    centerRX = (int)(sumRX / 20);
+                                    centerRY = (int)(sumRY / 20);
+                                    calibrated = true;
+                                    Log($"[SwitchPro HID] Simple calibration complete: CenterLX={centerLX}, CenterLY={centerLY}, CenterRX={centerRX}, CenterRY={centerRY}");
+                                }
+                            }
+
+                            // Scale and normalize (Switch native Y axis is bottom-low, top-high, matching standard XInput Y polarity)
+                            short sThumbLX = ScaleSwitchAxis(rawLX, centerLX);
+                            short sThumbLY = ScaleSwitchAxis(rawLY, centerLY);
+                            short sThumbRX = ScaleSwitchAxis(rawRX, centerRX);
+                            short sThumbRY = ScaleSwitchAxis(rawRY, centerRY);
+
+                            lock (_switchStateLock)
+                            {
+                                _switchState.Gamepad.wButtons = wButtons;
+                                _switchState.Gamepad.sThumbLX = sThumbLX;
+                                _switchState.Gamepad.sThumbLY = sThumbLY;
+                                _switchState.Gamepad.sThumbRX = sThumbRX;
+                                _switchState.Gamepad.sThumbRY = sThumbRY;
+                                _switchState.Gamepad.bLeftTrigger = ltVal;
+                                _switchState.Gamepad.bRightTrigger = rtVal;
+                                _switchStateConnected = true;
+                                _lastSwitchActiveTime = DateTime.UtcNow;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[SwitchPro HID] Loop error: {ex.Message}");
+                }
+                finally
+                {
+                    if (readStream != null)
+                    {
+                        try { readStream.Dispose(); } catch { }
+                    }
+                    lock (_switchStateLock)
+                    {
+                        _switchStateConnected = false;
+                    }
+                }
+
+                if (_running)
+                {
+                    Thread.Sleep(3000);
+                }
+            }
+            Log("[SwitchPro HID] Thread finished.");
         }
 
         #endregion
