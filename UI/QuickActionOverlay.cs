@@ -12,12 +12,16 @@ namespace JoyGlide
         private readonly Action<ButtonAction> _onConfirm;
         private int _selectedIndex = 0;
 
-        private const int ITEM_H = 36;
+        // Grid layout
+        private readonly int _columns;
+        private readonly int _rows;
+
+        private const int ITEM_W = 110;
+        private const int ITEM_H = 44;
+        private const int GAP = 6;
         private const int TITLE_H = 40;
         private const int FOOTER_H = 34;
         private const int PAD = 14;
-        private const int FORM_W = 300;
-        private const int MAX_VISIBLE_ITEMS = 16;
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
@@ -30,19 +34,24 @@ namespace JoyGlide
             _actions = actions;
             _onConfirm = onConfirm;
 
+            // Compute optimal grid: roughly square, between 2 and 5 columns
+            _columns = Math.Max(2, Math.Min(5, (int)Math.Ceiling(Math.Sqrt(actions.Count))));
+            _rows = (int)Math.Ceiling((double)actions.Count / _columns);
+
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Color.FromArgb(20, 20, 28);
             TopMost = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
 
-            int h = TITLE_H + Math.Min(actions.Count, MAX_VISIBLE_ITEMS) * ITEM_H + FOOTER_H;
-            Size = new Size(FORM_W, h);
+            int formW = PAD * 2 + _columns * ITEM_W + (_columns - 1) * GAP;
+            int formH = TITLE_H + _rows * ITEM_H + (_rows - 1) * GAP + FOOTER_H + 10;
+            Size = new Size(formW, formH);
 
             var screen = Screen.FromPoint(Cursor.Position);
             Location = new Point(
-                screen.Bounds.X + (screen.Bounds.Width - FORM_W) / 2,
-                screen.Bounds.Y + (screen.Bounds.Height - h) / 2);
+                screen.Bounds.X + (screen.Bounds.Width - formW) / 2,
+                screen.Bounds.Y + (screen.Bounds.Height - formH) / 2);
 
             SetStyle(ControlStyles.UserPaint |
                      ControlStyles.AllPaintingInWmPaint |
@@ -64,8 +73,10 @@ namespace JoyGlide
         {
             switch (e.KeyCode)
             {
-                case Keys.Up: MoveSelection(-1); e.Handled = true; break;
-                case Keys.Down: MoveSelection(1); e.Handled = true; break;
+                case Keys.Up: MoveUp(); e.Handled = true; break;
+                case Keys.Down: MoveDown(); e.Handled = true; break;
+                case Keys.Left: MoveLeft(); e.Handled = true; break;
+                case Keys.Right: MoveRight(); e.Handled = true; break;
                 case Keys.Enter: Confirm(); e.Handled = true; break;
                 case Keys.Escape: Close(); e.Handled = true; break;
             }
@@ -77,6 +88,11 @@ namespace JoyGlide
             _selectedIndex = (_selectedIndex + delta + _actions.Count) % _actions.Count;
             Invalidate();
         }
+
+        public void MoveUp() => MoveSelection(-_columns);
+        public void MoveDown() => MoveSelection(_columns);
+        public void MoveLeft() => MoveSelection(-1);
+        public void MoveRight() => MoveSelection(1);
 
         public void Confirm()
         {
@@ -99,26 +115,35 @@ namespace JoyGlide
             using var sepPen = new Pen(Color.FromArgb(55, 55, 80));
             g.DrawLine(sepPen, PAD, TITLE_H - 5, Width - PAD, TITLE_H - 5);
 
-            // Items
-            int visible = Math.Min(_actions.Count, MAX_VISIBLE_ITEMS);
-            using var itemFont = new Font("Segoe UI", 11F);
+            // Items grid
+            using var itemFont = new Font("Segoe UI", 10F);
             using var selBgBrush = new SolidBrush(Color.FromArgb(0, 90, 190));
+            using var normBgBrush = new SolidBrush(Color.FromArgb(35, 35, 48));
+            using var normBorderPen = new Pen(Color.FromArgb(50, 50, 70));
+            using var selBorderPen = new Pen(Color.FromArgb(0, 140, 255));
             using var normBrush = new SolidBrush(Color.FromArgb(200, 200, 225));
             using var selBrush = new SolidBrush(Color.White);
 
-            for (int i = 0; i < visible; i++)
+            for (int i = 0; i < _actions.Count; i++)
             {
-                int y = TITLE_H + i * ITEM_H;
+                int row = i / _columns;
+                int col = i % _columns;
+                int x = PAD + col * (ITEM_W + GAP);
+                int y = TITLE_H + row * (ITEM_H + GAP);
+
                 bool selected = i == _selectedIndex;
 
-                if (selected)
-                    g.FillRectangle(selBgBrush,
-                        PAD - 4, y + 2, Width - (PAD - 4) * 2, ITEM_H - 4);
+                // Card background
+                var bgRect = new Rectangle(x, y, ITEM_W, ITEM_H);
+                g.FillRectangle(selected ? selBgBrush : normBgBrush, bgRect);
+                g.DrawRectangle(selected ? selBorderPen : normBorderPen, bgRect);
 
-                string prefix = selected ? "▶ " : "  ";
-                g.DrawString(prefix + _actions[i].Label, itemFont,
-                    selected ? selBrush : normBrush,
-                    PAD, y + (ITEM_H - itemFont.Height) / 2 + 1);
+                // Label
+                string text = _actions[i].Label;
+                var textSize = g.MeasureString(text, itemFont);
+                float textX = x + (ITEM_W - textSize.Width) / 2;
+                float textY = y + (ITEM_H - textSize.Height) / 2;
+                g.DrawString(text, itemFont, selected ? selBrush : normBrush, textX, textY);
             }
 
             // Footer separator
@@ -128,7 +153,7 @@ namespace JoyGlide
             // Footer hint
             using var hintFont = new Font("Segoe UI", 9F);
             using var hintBrush = new SolidBrush(Color.FromArgb(130, 130, 160));
-            g.DrawString("[A/Enter] 執行    [B/Esc] 取消", hintFont, hintBrush, PAD, footerY + 9);
+            g.DrawString("方向鍵 移動    [A/Enter] 執行    [B/Esc] 取消", hintFont, hintBrush, PAD, footerY + 9);
 
             // Outer border
             using var borderPen = new Pen(Color.FromArgb(65, 65, 95));

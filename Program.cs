@@ -64,6 +64,8 @@ namespace JoyGlide
         private static bool _switchStateConnected = false;
         private static DateTime _lastSwitchActiveTime = DateTime.MinValue;
         private static byte _switchPacketNumber = 0;
+        private static double _gyroRemainderX = 0.0;
+        private static double _gyroRemainderY = 0.0;
 
         private static DateTime _lastOskLogTime = DateTime.MinValue;
         private static bool _lastLoggedOskState = false;
@@ -103,7 +105,7 @@ namespace JoyGlide
         private static DInputDevice.AxisSource _diMapLX = DInputDevice.AxisSource.X;
         private static DInputDevice.AxisSource _diMapLY = DInputDevice.AxisSource.Y;
         private static DInputDevice.AxisSource _diMapRX = DInputDevice.AxisSource.Z;
-        private static DInputDevice.AxisSource            _diMapRY = DInputDevice.AxisSource.Rz;
+        private static DInputDevice.AxisSource _diMapRY = DInputDevice.AxisSource.Rz;
         private static DInputDevice.AxisSource _diMapLT = DInputDevice.AxisSource.None;
         private static DInputDevice.AxisSource _diMapRT = DInputDevice.AxisSource.None;
         private static bool _diTrigCombined = false;
@@ -120,7 +122,7 @@ namespace JoyGlide
         internal static Layer2HintOverlay? _l2HintOverlay = null;
         internal static volatile bool _quickActionOverlayVisible = false;
         public static IntPtr TrayWindowHandle = IntPtr.Zero;
-        private static bool _ovPrevUp, _ovPrevDown, _ovPrevA, _ovPrevB;
+        private static bool _ovPrevUp, _ovPrevDown, _ovPrevLeft, _ovPrevRight, _ovPrevA, _ovPrevB;
 
         private static readonly object _logLock = new object();
         internal static void Log(string message)
@@ -533,7 +535,7 @@ namespace JoyGlide
                     {
                         _lastDInputScanTime = DateTime.UtcNow;
                         var activeDInputDevices = DInputDevice.EnumerateDevices();
-                        
+
                         lock (_diDevices)
                         {
                             // 1. Remove disconnected devices
@@ -555,15 +557,15 @@ namespace JoyGlide
                                     continue;
 
                                 // Skip ROG Ally built-in controller
-                                if (info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) || 
+                                if (info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
                                     info.Name.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase))
                                 {
                                     continue;
                                 }
 
                                 // Skip Switch Pro Controller if native HID is active
-                                if (_switchStateConnected && 
-                                    (info.Name.Contains("Wireless Gamepad", StringComparison.OrdinalIgnoreCase) || 
+                                if (_switchStateConnected &&
+                                    (info.Name.Contains("Wireless Gamepad", StringComparison.OrdinalIgnoreCase) ||
                                      info.Name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
                                      info.Name.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase)))
                                 {
@@ -592,7 +594,7 @@ namespace JoyGlide
                             var dev = _diDevices[d];
 
                             // Skip and remove DInput representation of Switch Pro Controller if native HID is active
-                            if (_switchStateConnected && 
+                            if (_switchStateConnected &&
                                 (dev.ProductName.Contains("Wireless Gamepad", StringComparison.OrdinalIgnoreCase) ||
                                  dev.ProductName.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
                                  dev.ProductName.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase)))
@@ -854,7 +856,7 @@ namespace JoyGlide
                             // Process Buttons mapping
                             if (_config.EnableButtonMappings)
                             {
-                                ProcessButtons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLY);
+                                ProcessButtons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
 
                                 // Handle repeating buttons
                                 if (_repeatingButtonName != null)
@@ -2037,12 +2039,12 @@ namespace JoyGlide
 
         #region Button Remapping Engine
 
-        private static void ProcessButtons(ushort wButtons, byte lt, byte rt, short thumbLY = 0)
+        private static void ProcessButtons(ushort wButtons, byte lt, byte rt, short thumbLX = 0, short thumbLY = 0)
         {
             // If quick action overlay is open, redirect input and skip normal processing
             if (_quickActionOverlayVisible)
             {
-                HandleOverlayInput(wButtons, thumbLY);
+                HandleOverlayInput(wButtons, thumbLX, thumbLY);
                 return;
             }
 
@@ -2469,7 +2471,7 @@ namespace JoyGlide
             // Release all inputs before showing overlay
             TransitionTo(Direction.None);
             ReleaseAllButtons();
-            _ovPrevUp = _ovPrevDown = _ovPrevA = _ovPrevB = false;
+            _ovPrevUp = _ovPrevDown = _ovPrevLeft = _ovPrevRight = _ovPrevA = _ovPrevB = false;
 
             _uiSyncContext?.Post(_ =>
             {
@@ -2494,33 +2496,56 @@ namespace JoyGlide
         private const int OV_STICK_DEADZONE = 8000;
         private const int OV_STICK_REPEAT_MS = 150;
 
-        private static void HandleOverlayInput(ushort wButtons, short thumbLY = 0)
+        private static void HandleOverlayInput(ushort wButtons, short thumbLX = 0, short thumbLY = 0)
         {
             bool dUp = (wButtons & 0x0001) != 0;
             bool dDown = (wButtons & 0x0002) != 0;
+            bool dLeft = (wButtons & 0x0004) != 0;
+            bool dRight = (wButtons & 0x0008) != 0;
             bool a = (wButtons & 0x1000) != 0;
             bool b = (wButtons & 0x2000) != 0;
 
             // DPad edge-trigger navigation
-            if (dUp && !_ovPrevUp) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(-1), null);
-            if (dDown && !_ovPrevDown) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(1), null);
-            if (a && !_ovPrevA) _uiSyncContext?.Post(_ => _quickActionOverlay?.Confirm(), null);
-            if (b && !_ovPrevB) _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+            if (dUp && !_ovPrevUp) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveUp(), null);
+            if (dDown && !_ovPrevDown) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveDown(), null);
+            if (dLeft && !_ovPrevLeft) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveLeft(), null);
+            if (dRight && !_ovPrevRight) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveRight(), null);
+            if (a && !_ovPrevA)
+            {
+                // Prevent A from triggering its normal mapping after overlay closes
+                _prevButtonStates["A"] = true;
+                _uiSyncContext?.Post(_ => _quickActionOverlay?.Confirm(), null);
+            }
+            if (b && !_ovPrevB)
+            {
+                // Prevent B from triggering its normal mapping after overlay closes
+                _prevButtonStates["B"] = true;
+                _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+            }
 
-            _ovPrevUp = dUp; _ovPrevDown = dDown; _ovPrevA = a; _ovPrevB = b;
+            _ovPrevUp = dUp; _ovPrevDown = dDown; _ovPrevLeft = dLeft; _ovPrevRight = dRight;
+            _ovPrevA = a; _ovPrevB = b;
 
             // Left stick navigation with auto-repeat
             bool stickUp = thumbLY > OV_STICK_DEADZONE;
             bool stickDown = thumbLY < -OV_STICK_DEADZONE;
+            bool stickLeft = thumbLX < -OV_STICK_DEADZONE;
+            bool stickRight = thumbLX > OV_STICK_DEADZONE;
 
-            if (stickUp || stickDown)
+            if (stickUp || stickDown || stickLeft || stickRight)
             {
                 double ms = (DateTime.UtcNow - _ovStickLastMove).TotalMilliseconds;
                 if (_ovStickLastMove == DateTime.MinValue || ms >= OV_STICK_REPEAT_MS)
                 {
                     _ovStickLastMove = DateTime.UtcNow;
-                    int delta = stickUp ? -1 : 1;
-                    _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(delta), null);
+                    if (stickUp)
+                        _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveUp(), null);
+                    else if (stickDown)
+                        _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveDown(), null);
+                    else if (stickLeft)
+                        _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveLeft(), null);
+                    else
+                        _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveRight(), null);
                 }
             }
             else
@@ -3398,7 +3423,7 @@ namespace JoyGlide
                     // 1. Enable IMU (Optional, but helps wake up the sensors)
                     SendSwitchProSubcommand(readStream, 0x40, new byte[] { 0x01 });
                     Thread.Sleep(20);
-                    
+
                     // 2. Set input report mode to 0x30 (Full mode)
                     SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
                     Thread.Sleep(20);
@@ -3406,8 +3431,10 @@ namespace JoyGlide
                     bool calibrated = false;
                     int centerLX = 2048, centerLY = 2048;
                     int centerRX = 2048, centerRY = 2048;
+                    double gyroBiasX = 0, gyroBiasY = 0, gyroBiasZ = 0;
                     int calSamples = 0;
                     long sumLX = 0, sumLY = 0, sumRX = 0, sumRY = 0;
+                    double sumGyroX = 0, sumGyroY = 0, sumGyroZ = 0;
 
                     while (_running)
                     {
@@ -3428,7 +3455,7 @@ namespace JoyGlide
                             continue;
                         }
 
-                        if (data.Length >= 12 && data[0] == 0x30)
+                        if (data.Length >= 48 && data[0] == 0x30)
                         {
                             // Decode buttons
                             byte b3 = data[3];
@@ -3461,6 +3488,20 @@ namespace JoyGlide
                             int rawRX = data[9] | ((data[10] & 0x0F) << 8);
                             int rawRY = (data[10] >> 4) | (data[11] << 4);
 
+                            // Decode raw gyroscope samples
+                            double avgGyroX = 0, avgGyroY = 0, avgGyroZ = 0;
+                            double rGyroX = 0, rGyroY = 0, rGyroZ = 0;
+                            for (int f = 0; f < 3; f++)
+                            {
+                                int offset = 12 + f * 12;
+                                rGyroX += (short)(data[offset + 6] | (data[offset + 7] << 8));
+                                rGyroY += (short)(data[offset + 8] | (data[offset + 9] << 8));
+                                rGyroZ += (short)(data[offset + 10] | (data[offset + 11] << 8));
+                            }
+                            avgGyroX = rGyroX / 3.0;
+                            avgGyroY = rGyroY / 3.0;
+                            avgGyroZ = rGyroZ / 3.0;
+
                             // Simple auto-calibration
                             if (!calibrated)
                             {
@@ -3468,6 +3509,10 @@ namespace JoyGlide
                                 sumLY += rawLY;
                                 sumRX += rawRX;
                                 sumRY += rawRY;
+                                sumGyroX += avgGyroX;
+                                sumGyroY += avgGyroY;
+                                sumGyroZ += avgGyroZ;
+
                                 calSamples++;
                                 if (calSamples >= 20)
                                 {
@@ -3475,16 +3520,86 @@ namespace JoyGlide
                                     centerLY = (int)(sumLY / 20);
                                     centerRX = (int)(sumRX / 20);
                                     centerRY = (int)(sumRY / 20);
+                                    gyroBiasX = sumGyroX / 20.0;
+                                    gyroBiasY = sumGyroY / 20.0;
+                                    gyroBiasZ = sumGyroZ / 20.0;
                                     calibrated = true;
-                                    Log($"[SwitchPro HID] Simple calibration complete: CenterLX={centerLX}, CenterLY={centerLY}, CenterRX={centerRX}, CenterRY={centerRY}");
+                                    Log($"[SwitchPro HID] Simple calibration complete: CenterLX={centerLX}, CenterLY={centerLY}, CenterRX={centerRX}, CenterRY={centerRY}, GyroBiasX={gyroBiasX:F2}, GyroBiasY={gyroBiasY:F2}, GyroBiasZ={gyroBiasZ:F2}");
                                 }
                             }
 
-                            // Scale and normalize (Switch native Y axis is bottom-low, top-high, matching standard XInput Y polarity)
+                            // Scale and normalize sticks (Switch native Y axis is bottom-low, top-high, matching standard XInput Y polarity)
                             short sThumbLX = ScaleSwitchAxis(rawLX, centerLX);
                             short sThumbLY = ScaleSwitchAxis(rawLY, centerLY);
                             short sThumbRX = ScaleSwitchAxis(rawRX, centerRX);
                             short sThumbRY = ScaleSwitchAxis(rawRY, centerRY);
+
+                            // Process Gyroscope Mouse Movement
+                            if (calibrated && _mappingActive && _config.EnableGyroMouse)
+                            {
+                                // Determine activation button status
+                                bool buttonPressed = false;
+                                string btn = _config.GyroActivationButton;
+                                if (!string.IsNullOrEmpty(btn))
+                                {
+                                    if (btn.Equals("LT", StringComparison.OrdinalIgnoreCase) || btn.Equals("ZL", StringComparison.OrdinalIgnoreCase))
+                                        buttonPressed = ltVal >= _config.TriggerLightThreshold;
+                                    else if (btn.Equals("RT", StringComparison.OrdinalIgnoreCase) || btn.Equals("ZR", StringComparison.OrdinalIgnoreCase))
+                                        buttonPressed = rtVal >= _config.TriggerLightThreshold;
+                                    else if (XInputButtons.TryGetValue(btn, out ushort mask))
+                                        buttonPressed = (wButtons & mask) != 0;
+                                }
+
+                                bool isGyroActive = false;
+                                string mode = _config.GyroActivationMode;
+                                if (string.IsNullOrEmpty(mode) || mode.Equals("AlwaysOn", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    isGyroActive = true;
+                                }
+                                else if (mode.Equals("HoldToActivate", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    isGyroActive = buttonPressed;
+                                }
+                                else if (mode.Equals("HoldToPause", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    isGyroActive = !buttonPressed;
+                                }
+
+                                if (isGyroActive)
+                                {
+                                    double calGyroX = avgGyroX - gyroBiasX; // Pitch
+                                    double calGyroY = avgGyroY - gyroBiasY; // Roll
+                                    double calGyroZ = avgGyroZ - gyroBiasZ; // Yaw
+
+                                    double deadzone = _config.GyroDeadzone;
+
+                                    if (Math.Abs(calGyroX) < deadzone) calGyroX = 0;
+                                    if (Math.Abs(calGyroY) < deadzone) calGyroY = 0;
+                                    if (Math.Abs(calGyroZ) < deadzone) calGyroZ = 0;
+
+                                    // Choose Horizontal Axis (Yaw or Roll). Roll is Y, Yaw is Z.
+                                    double rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? -calGyroY : -calGyroZ;
+                                    double rawVert = -calGyroX; // Pitch (forward is up, up moves mouse up which is negative Y offset)
+
+                                    // 0.005 is a standard fine-scaling factor for raw gyro velocities
+                                    double moveX = rawHoriz * 0.005 * _config.GyroSensitivityX;
+                                    double moveY = rawVert * 0.005 * _config.GyroSensitivityY;
+
+                                    _gyroRemainderX += moveX;
+                                    _gyroRemainderY += moveY;
+
+                                    int intMoveX = (int)Math.Truncate(_gyroRemainderX);
+                                    int intMoveY = (int)Math.Truncate(_gyroRemainderY);
+
+                                    _gyroRemainderX -= intMoveX;
+                                    _gyroRemainderY -= intMoveY;
+
+                                    if (intMoveX != 0 || intMoveY != 0)
+                                    {
+                                        InputSimulator.MoveMouse(intMoveX, intMoveY);
+                                    }
+                                }
+                            }
 
                             lock (_switchStateLock)
                             {

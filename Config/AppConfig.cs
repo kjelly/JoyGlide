@@ -129,6 +129,15 @@ namespace JoyGlide
 
         public List<GameModeComboMapping> GameModeMappings { get; set; } = new();
 
+        // Gyro Mouse settings
+        public bool EnableGyroMouse { get; set; } = false;
+        public double GyroSensitivityX { get; set; } = 1.0;
+        public double GyroSensitivityY { get; set; } = 1.0;
+        public double GyroDeadzone { get; set; } = 40.0;
+        public string GyroHorizontalAxis { get; set; } = "Yaw"; // Yaw or Roll
+        public string GyroActivationMode { get; set; } = "AlwaysOn"; // AlwaysOn, HoldToActivate, HoldToPause
+        public string GyroActivationButton { get; set; } = "LT"; // LT, RT, LB, RB, etc.
+
         // DInput fallback configuration — maps winmm axes to XInput equivalents
         // for Bluetooth controllers that don't speak XInput.
         public DInputConfig DInput { get; set; } = new();
