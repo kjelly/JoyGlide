@@ -107,8 +107,12 @@ namespace JoyGlide
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
+        [DllImport("user32.dll")]
+        public static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
         public static void SendKeyDown(ushort vk, bool isExtended)
         {
+            ushort scan = (ushort)MapVirtualKey(vk, 0);
             INPUT[] inputs = new INPUT[1];
             inputs[0] = new INPUT
             {
@@ -118,7 +122,7 @@ namespace JoyGlide
                     ki = new KEYBDINPUT
                     {
                         wVk = vk,
-                        wScan = 0,
+                        wScan = scan,
                         dwFlags = isExtended ? KEYEVENTF_EXTENDEDKEY : 0,
                         time = 0,
                         dwExtraInfo = UIntPtr.Zero
@@ -130,6 +134,7 @@ namespace JoyGlide
 
         public static void SendKeyUp(ushort vk, bool isExtended)
         {
+            ushort scan = (ushort)MapVirtualKey(vk, 0);
             INPUT[] inputs = new INPUT[1];
             inputs[0] = new INPUT
             {
@@ -139,7 +144,7 @@ namespace JoyGlide
                     ki = new KEYBDINPUT
                     {
                         wVk = vk,
-                        wScan = 0,
+                        wScan = scan,
                         dwFlags = KEYEVENTF_KEYUP | (isExtended ? KEYEVENTF_EXTENDEDKEY : 0),
                         time = 0,
                         dwExtraInfo = UIntPtr.Zero
@@ -249,6 +254,13 @@ namespace JoyGlide
         Down,
         Left,
         Right
+    }
+
+    public enum AxisPreference
+    {
+        None,
+        Horizontal,
+        Vertical
     }
 
     public enum HelperMode
@@ -376,13 +388,73 @@ namespace JoyGlide
         public byte TriggerHardThreshold  { get; set; } = 180;
         public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
         public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
-        public int RepeatDelayMs { get; set; } = 400;
-        public int RepeatIntervalMs { get; set; } = 50;
+        public int RepeatDelayMs { get; set; } = 200;
+        public int RepeatIntervalMs { get; set; } = 60;
+        public bool EnableLStickDynamicRepeat { get; set; } = true;
+        public int LStickRepeatIntervalMaxMs { get; set; } = 400;
+        public int LStickRepeatDelayMaxMs { get; set; } = 400;
+        public bool EnableTerminalStrictMode { get; set; } = true;
+        public double TerminalStartAngleThresholdDegrees { get; set; } = 15.0;
+        public double TerminalKeepAngleThresholdDegrees { get; set; } = 45.0;
+        public List<string> TerminalProcesses { get; set; } = new() { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
+        public int TerminalRepeatDelayMinMs { get; set; } = 300;
+        public int TerminalRepeatDelayMaxMs { get; set; } = 400;
+        public int TerminalRepeatIntervalMinMs { get; set; } = 120;
+        public int TerminalRepeatIntervalMaxMs { get; set; } = 400;
+        public double LStickAxisSnapRangeDegrees { get; set; } = 15.0;
+        public bool EnableLStickAxisLock { get; set; } = false;
+        public bool EnableTerminalAxisLock { get; set; } = true;
+        public double VerticalSectorAngleDegrees { get; set; } = 110.0;
         public double MouseSpeed { get; set; } = 20.0;
         // Exponent for the stick-to-speed curve.
         // 1.0 = linear, 2.0 = quadratic (default), 3.0 = cubic (larger = slower at small deflections, faster at full push)
         public double MouseSpeedExponent { get; set; } = 2.5;
         public double PrecisionMouseMultiplier { get; set; } = 0.3;
+        public double MouseAccelerationTime { get; set; } = 0.0;
+        public double MouseMaxAccelerationMultiplier { get; set; } = 1.0;
+        public double MouseSmoothingFactor { get; set; } = 0.2;
+        public double MouseYAxisRatio { get; set; } = 0.65;
+        public double MouseEdgeBoostThreshold { get; set; } = 0.95;
+        public double MouseEdgeBoostMultiplier { get; set; } = 1.5;
+
+        // Linearity Optimizations
+        public bool EnableDynamicMouseSmoothing { get; set; } = true;
+        public double MinMouseSmoothingFactor { get; set; } = 0.05;
+        public double MaxMouseSmoothingFactor { get; set; } = 0.85;
+        public bool EnablePiecewiseMouseCurve { get; set; } = false;
+        public double PiecewiseMouseThreshold { get; set; } = 0.60;
+        public double PiecewiseMouseLowSpeedMax { get; set; } = 0.30;
+        public bool EnableAmplitudeDependentAcceleration { get; set; } = true;
+        public double MouseAccelerationMagnitudeThreshold { get; set; } = 0.50;
+        public bool AutoDetectMouseYAxisRatio { get; set; } = true;
+
+        public bool EnableEllipticalDeadzone { get; set; } = true;
+        public int RStickDeadzoneX { get; set; } = 0;
+        public int RStickDeadzoneY { get; set; } = 0;
+        public bool EnableMouseInertia { get; set; } = false;
+        public double MouseInertiaDeceleration { get; set; } = 300.0;
+        public double MouseInertiaThreshold { get; set; } = 5.0;
+
+        public bool EnableDualStickPrecision { get; set; } = true;
+        public double DualStickPrecisionReductionLimit { get; set; } = 0.70;
+
+        public bool EnableDualStickDirectionalSpeed { get; set; } = true;
+        public double DualStickSameDirectionBoostLimit { get; set; } = 0.50;
+        public double DualStickOppositeDirectionReductionLimit { get; set; } = 0.70;
+
+        public bool EnableLtFrequencyScaling { get; set; } = true;
+        public double LtFrequencyBoostLimit { get; set; } = 0.80;
+        public bool EnableLtMouseSpeedTransition { get; set; } = false;
+        public double LtMouseDecelFactor { get; set; } = 1.00;
+        public double LtMouseAccelFactor { get; set; } = 2.00;
+
+        public bool EnableRtMouseSpeedTransition { get; set; } = false;
+        public double RtMouseDecelFactor { get; set; } = 1.00;
+        public double RtMouseAccelFactor { get; set; } = 2.00;
+
+        public bool EnableLtSmoothingControl { get; set; } = true;
+        public double LtExtremeSmoothingTarget { get; set; } = 0.03;
+
         public Dictionary<string, double> AppSpecificMouseSpeed { get; set; } = new();
 
         // Stick drift calibration offsets
@@ -443,6 +515,7 @@ namespace JoyGlide
         
         // Snapping state (Left Stick)
         private static Direction _currentDir = Direction.None;
+        private static AxisPreference _lockedAxis = AxisPreference.None;
         private static DateTime _lastEventTime = DateTime.MinValue;
         private static bool _isRepeating = false;
         
@@ -482,10 +555,14 @@ namespace JoyGlide
         private static bool _lastLoggedOskState = false;
         private static bool _keyboardOverrideActive = false;
         private static byte _modeBeforeKeyboardOverride = 3;
+        private static byte _currentLtVal = 0;
+        private static byte _currentRtVal = 0;
 
         // Precision Mouse Mode
         private static bool _precisionMouseActive = false;
         private static bool _layer2Active         = false;
+        private static DateTime _lbPressStart = DateTime.MinValue;
+        private static bool _lbComboTriggered = false;
 
         private static readonly HashSet<string> _layer2Eligible = new()
         {
@@ -497,6 +574,17 @@ namespace JoyGlide
         // Right Stick Scroll Mode
         private static bool _scrollModeActive = false;
         private static DateTime _scrollLastTime = DateTime.MinValue;
+        private static DateTime _rStickPushStartTime = DateTime.MinValue;
+        private static double _smoothedMoveX = 0.0;
+        private static double _smoothedMoveY = 0.0;
+
+        // Sub-pixel accumulation & Inertia state
+        private static double _remainderX = 0.0;
+        private static double _remainderY = 0.0;
+        private static bool _isInertiaActive = false;
+        private static double _inertiaVelocityX = 0.0;
+        private static double _inertiaVelocityY = 0.0;
+        private static DateTime _inertiaLastTime = DateTime.MinValue;
 
         // Stick calibration
         private static volatile bool _calibrating = false;
@@ -506,6 +594,7 @@ namespace JoyGlide
 
         // Quick Action Overlay state
         private static QuickActionOverlay? _quickActionOverlay;
+        private static Layer2HintOverlay? _l2HintOverlay = null;
         private static volatile bool _quickActionOverlayVisible = false;
         private static bool _ovPrevUp, _ovPrevDown, _ovPrevA, _ovPrevB;
 
@@ -885,6 +974,8 @@ namespace JoyGlide
                     }
                 }
 
+                _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
+                _currentRtVal = connected ? state.Gamepad.bRightTrigger : (byte)0;
 
                 // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
                 if (connected && _config.EnableStartBackToggle)
@@ -1010,6 +1101,7 @@ namespace JoyGlide
                             _scrollLastTime       = DateTime.MinValue;
                             // Close the quick-action overlay if it happens to be open
                             _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+                            HideL2HintOverlay();
                         }
                     }
 
@@ -1072,7 +1164,7 @@ namespace JoyGlide
                         // Process Right Stick -> Mouse movement
                         if (_config.EnableRightStickMouse)
                         {
-                            ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
+                            ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
                         }
 
                         // Process Buttons mapping
@@ -1086,9 +1178,13 @@ namespace JoyGlide
                                 if (_activeButtonMappings.TryGetValue(_repeatingButtonName, out var mapping))
                                 {
                                     double elapsed = (DateTime.UtcNow - _buttonLastEventTime).TotalMilliseconds;
+                                    double freqScale = GetLtFrequencyScale();
+                                    double targetDelay = _config.RepeatDelayMs * freqScale;
+                                    double targetInterval = _config.RepeatIntervalMs * freqScale;
+
                                     if (!_buttonIsRepeating)
                                     {
-                                        if (elapsed >= _config.RepeatDelayMs)
+                                        if (elapsed >= targetDelay)
                                         {
                                             ExecuteButtonAction(mapping, true);
                                             _buttonLastEventTime = DateTime.UtcNow;
@@ -1097,7 +1193,7 @@ namespace JoyGlide
                                     }
                                     else
                                     {
-                                        if (elapsed >= _config.RepeatIntervalMs)
+                                        if (elapsed >= targetInterval)
                                         {
                                             ExecuteButtonAction(mapping, true);
                                             _buttonLastEventTime = DateTime.UtcNow;
@@ -1178,6 +1274,33 @@ namespace JoyGlide
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        private static bool IsTerminalActive()
+        {
+            if (!_config.EnableTerminalStrictMode) return false;
+            string activeProc = GetActiveProcessName();
+            if (string.IsNullOrEmpty(activeProc)) return false;
+
+            if (_config.TerminalProcesses != null)
+            {
+                foreach (var term in _config.TerminalProcesses)
+                {
+                    if (activeProc.Equals(term, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool IsPerpendicular(Direction d1, Direction d2)
+        {
+            if (d1 == Direction.None || d2 == Direction.None) return false;
+            bool isD1Horizontal = d1 == Direction.Left || d1 == Direction.Right;
+            bool isD2Horizontal = d2 == Direction.Left || d2 == Direction.Right;
+            return isD1Horizontal != isD2Horizontal;
+        }
 
         private static string GetActiveProcessName()
         {
@@ -1678,19 +1801,57 @@ namespace JoyGlide
         {
             double x = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
             double y = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
-            double magnitude = Math.Sqrt(x * x + y * y) * 32767.0;
+            double magnitude = Math.Sqrt(x * x + y * y);
+            if (magnitude > 1.0) magnitude = 1.0;
+            double magnitudeVal = magnitude * 32767.0;
 
-            if (magnitude < _config.Deadzone)
+            if (magnitudeVal < _config.Deadzone)
             {
                 TransitionTo(Direction.None);
+                _lockedAxis = AxisPreference.None;
                 return;
             }
+
+            if (_lbPressStart != DateTime.MinValue)
+            {
+                _lbComboTriggered = true;
+            }
+
+            // Scaled Deadzone mapping (0.0 to 1.0)
+            double scaledMagnitude = (magnitudeVal - _config.Deadzone) / (32767.0 - _config.Deadzone);
+            if (scaledMagnitude < 0.0) scaledMagnitude = 0.0;
+            if (scaledMagnitude > 1.0) scaledMagnitude = 1.0;
 
             // Calculate angle in degrees [0, 360)
             double angle = Math.Atan2(y, x) * 180.0 / Math.PI;
             if (angle < 0) angle += 360.0;
 
+            // Apply Axis Snapping
+            angle = ApplyAxisSnapping(angle);
+
             Direction targetDir = EvaluateDirection(angle);
+
+            bool terminalActive = IsTerminalActive();
+            bool axisLockEnabled = _config.EnableLStickAxisLock || (terminalActive && _config.EnableTerminalAxisLock);
+
+            // Filter targetDir based on locked axis if enabled
+            if (axisLockEnabled && _lockedAxis != AxisPreference.None)
+            {
+                if (targetDir != Direction.None)
+                {
+                    AxisPreference targetAxis = (targetDir == Direction.Left || targetDir == Direction.Right)
+                        ? AxisPreference.Horizontal
+                        : AxisPreference.Vertical;
+
+                    if (targetAxis != _lockedAxis)
+                    {
+                        targetDir = Direction.None;
+                    }
+                }
+            }
+
+            double startAngleThreshold = terminalActive ? _config.TerminalStartAngleThresholdDegrees : _config.StartAngleThresholdDegrees;
+            double keepAngleThreshold = terminalActive ? _config.TerminalKeepAngleThresholdDegrees : _config.KeepAngleThresholdDegrees;
 
             // Snapping State Machine with Hysteresis
             if (_currentDir == Direction.None)
@@ -1698,7 +1859,7 @@ namespace JoyGlide
                 if (targetDir != Direction.None)
                 {
                     double diff = GetAngleDifference(angle, GetTargetAngle(targetDir));
-                    if (diff <= _config.StartAngleThresholdDegrees)
+                    if (diff <= startAngleThreshold)
                     {
                         TransitionTo(targetDir);
                     }
@@ -1707,15 +1868,22 @@ namespace JoyGlide
             else
             {
                 double diff = GetAngleDifference(angle, GetTargetAngle(_currentDir));
-                if (diff > _config.KeepAngleThresholdDegrees)
+                if (diff > keepAngleThreshold)
                 {
+                    Direction oldDir = _currentDir;
                     TransitionTo(Direction.None);
 
-                    // Immediately re-evaluate in the same tick
-                    if (targetDir != Direction.None)
+                    // Immediately re-evaluate in the same tick if allowed
+                    bool allowImmediate = true;
+                    if (terminalActive && IsPerpendicular(oldDir, targetDir))
+                    {
+                        allowImmediate = false;
+                    }
+
+                    if (allowImmediate && targetDir != Direction.None)
                     {
                         double newDiff = GetAngleDifference(angle, GetTargetAngle(targetDir));
-                        if (newDiff <= _config.StartAngleThresholdDegrees)
+                        if (newDiff <= startAngleThreshold)
                         {
                             TransitionTo(targetDir);
                         }
@@ -1729,9 +1897,29 @@ namespace JoyGlide
                 var mapping = _config.ActiveKeys[_currentDir];
                 double elapsed = (DateTime.UtcNow - _lastEventTime).TotalMilliseconds;
 
+                double minDelay = terminalActive ? _config.TerminalRepeatDelayMinMs : _config.RepeatDelayMs;
+                double maxDelay = terminalActive ? _config.TerminalRepeatDelayMaxMs : _config.LStickRepeatDelayMaxMs;
+                double currentDelay = minDelay;
+                if (_config.EnableLStickDynamicRepeat && maxDelay > minDelay)
+                {
+                    currentDelay = maxDelay - (maxDelay - minDelay) * scaledMagnitude;
+                }
+
+                double minInterval = terminalActive ? _config.TerminalRepeatIntervalMinMs : _config.RepeatIntervalMs;
+                double maxInterval = terminalActive ? _config.TerminalRepeatIntervalMaxMs : _config.LStickRepeatIntervalMaxMs;
+                double currentInterval = minInterval;
+                if (_config.EnableLStickDynamicRepeat && maxInterval > minInterval)
+                {
+                    currentInterval = maxInterval - (maxInterval - minInterval) * scaledMagnitude;
+                }
+
+                double freqScale = GetLtFrequencyScale();
+                currentDelay *= freqScale;
+                currentInterval *= freqScale;
+
                 if (!_isRepeating)
                 {
-                    if (elapsed >= _config.RepeatDelayMs)
+                    if (elapsed >= currentDelay)
                     {
                         InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
                         _lastEventTime = DateTime.UtcNow;
@@ -1740,7 +1928,7 @@ namespace JoyGlide
                 }
                 else
                 {
-                    if (elapsed >= _config.RepeatIntervalMs)
+                    if (elapsed >= currentInterval)
                     {
                         InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
                         _lastEventTime = DateTime.UtcNow;
@@ -1751,10 +1939,13 @@ namespace JoyGlide
 
         private static Direction EvaluateDirection(double angle)
         {
-            if (GetAngleDifference(angle, 0.0) < 45.0 || GetAngleDifference(angle, 360.0) < 45.0) return Direction.Right;
-            if (GetAngleDifference(angle, 90.0) < 45.0) return Direction.Up;
-            if (GetAngleDifference(angle, 180.0) < 45.0) return Direction.Left;
-            if (GetAngleDifference(angle, 270.0) < 45.0) return Direction.Down;
+            double verticalHalf = _config.VerticalSectorAngleDegrees / 2.0;
+            double horizontalHalf = 90.0 - verticalHalf;
+
+            if (GetAngleDifference(angle, 0.0) < horizontalHalf || GetAngleDifference(angle, 360.0) < horizontalHalf) return Direction.Right;
+            if (GetAngleDifference(angle, 90.0) < verticalHalf) return Direction.Up;
+            if (GetAngleDifference(angle, 180.0) < horizontalHalf) return Direction.Left;
+            if (GetAngleDifference(angle, 270.0) < verticalHalf) return Direction.Down;
             return Direction.None;
         }
 
@@ -1800,6 +1991,13 @@ namespace JoyGlide
 
             if (_currentDir != Direction.None)
             {
+                if (_lockedAxis == AxisPreference.None)
+                {
+                    _lockedAxis = (_currentDir == Direction.Left || _currentDir == Direction.Right)
+                        ? AxisPreference.Horizontal
+                        : AxisPreference.Vertical;
+                }
+
                 if (_config.ActiveKeys.TryGetValue(_currentDir, out var mapping))
                 {
                     InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
@@ -1807,20 +2005,342 @@ namespace JoyGlide
             }
         }
 
+        private static double ApplyAxisSnapping(double angle)
+        {
+            double snapRange = _config.LStickAxisSnapRangeDegrees;
+            if (snapRange <= 0.0) return angle;
+
+            double[] axes = { 0.0, 90.0, 180.0, 270.0, 360.0 };
+            foreach (double axis in axes)
+            {
+                if (GetAngleDifference(angle, axis) <= snapRange)
+                {
+                    return axis == 360.0 ? 0.0 : axis;
+                }
+            }
+            return angle;
+        }
+
         #endregion
 
         #region Mouse Emulation (Right Stick)
 
-        private static void ProcessRightStickInput(short sThumbRX, short sThumbRY)
+        private static double GetLtFactor()
         {
-            double x = Math.Clamp(sThumbRX - _config.RStickDriftOffsetX, -32767, 32767) / 32767.0;
-            double y = Math.Clamp(sThumbRY - _config.RStickDriftOffsetY, -32767, 32767) / 32767.0;
-            double magnitude = Math.Sqrt(x * x + y * y);
+            double threshold = _config.TriggerLightThreshold;
+            if (_currentLtVal < threshold) return 0.0;
+            double factor = (double)(_currentLtVal - threshold) / (255.0 - threshold);
+            return Math.Clamp(factor, 0.0, 1.0);
+        }
 
-            if (magnitude * 32767.0 < _config.Deadzone) return;
+        private static double GetRtFactor()
+        {
+            double threshold = _config.TriggerLightThreshold;
+            if (_currentRtVal < threshold) return 0.0;
+            double factor = (double)(_currentRtVal - threshold) / (255.0 - threshold);
+            return Math.Clamp(factor, 0.0, 1.0);
+        }
 
-            double adjustedMag = (magnitude * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
-            double speed = Math.Pow(adjustedMag, _config.MouseSpeedExponent) * _config.MouseSpeed;
+        private static double GetLtFrequencyScale()
+        {
+            if (!_config.EnableLtFrequencyScaling) return 1.0;
+            double ltFactor = GetLtFactor();
+            return 1.0 - ltFactor * _config.LtFrequencyBoostLimit;
+        }
+
+        private static double GetEffectiveYAxisRatio()
+        {
+            if (_config.AutoDetectMouseYAxisRatio)
+            {
+                try
+                {
+                    var primaryScreen = Screen.PrimaryScreen;
+                    if (primaryScreen != null)
+                    {
+                        int w = primaryScreen.Bounds.Width;
+                        int h = primaryScreen.Bounds.Height;
+                        if (w > 0 && h > 0)
+                        {
+                            return (double)h / w;
+                        }
+                    }
+                }
+                catch { }
+            }
+            return _config.MouseYAxisRatio;
+        }
+
+        private static void ProcessRightStickInput(short sThumbRX, short sThumbRY, short sThumbLX, short sThumbLY)
+        {
+            double rawX = Math.Clamp(sThumbRX - _config.RStickDriftOffsetX, -32767, 32767);
+            double rawY = Math.Clamp(sThumbRY - _config.RStickDriftOffsetY, -32767, 32767);
+            double rawMag = Math.Sqrt(rawX * rawX + rawY * rawY);
+
+            double dx = _config.RStickDeadzoneX > 0 ? _config.RStickDeadzoneX : _config.Deadzone;
+            double dy = _config.RStickDeadzoneY > 0 ? _config.RStickDeadzoneY : _config.Deadzone;
+
+            bool isInsideDeadzone = false;
+            double adjustedMag = 0.0;
+            double x = rawX / 32767.0;
+            double y = rawY / 32767.0;
+            double magnitude = rawMag / 32767.0;
+
+            if (_config.EnableEllipticalDeadzone)
+            {
+                if (rawMag > 0.0)
+                {
+                    double cosT = rawX / rawMag;
+                    double sinT = rawY / rawMag;
+                    double termX = cosT / dx;
+                    double termY = sinT / dy;
+                    double rTheta = 1.0 / Math.Sqrt(termX * termX + termY * termY);
+
+                    if (rawMag < rTheta)
+                    {
+                        isInsideDeadzone = true;
+                    }
+                    else
+                    {
+                        adjustedMag = (rawMag - rTheta) / (32767.0 - rTheta);
+                        if (adjustedMag > 1.0) adjustedMag = 1.0;
+                        if (adjustedMag < 0.0) adjustedMag = 0.0;
+                    }
+                }
+                else
+                {
+                    isInsideDeadzone = true;
+                }
+            }
+            else
+            {
+                double circularDeadzone = _config.Deadzone;
+                if (rawMag < circularDeadzone)
+                {
+                    isInsideDeadzone = true;
+                }
+                else
+                {
+                    adjustedMag = (rawMag - circularDeadzone) / (32767.0 - circularDeadzone);
+                    if (adjustedMag > 1.0) adjustedMag = 1.0;
+                    if (adjustedMag < 0.0) adjustedMag = 0.0;
+                }
+            }
+
+            if (!isInsideDeadzone && _lbPressStart != DateTime.MinValue)
+            {
+                _lbComboTriggered = true;
+            }
+
+            if (isInsideDeadzone)
+            {
+                // Handle inertia decay if active
+                if (_config.EnableMouseInertia)
+                {
+                    double lastSpeed = Math.Sqrt(_smoothedMoveX * _smoothedMoveX + _smoothedMoveY * _smoothedMoveY);
+                    if (!_isInertiaActive && lastSpeed >= _config.MouseInertiaThreshold)
+                    {
+                        _isInertiaActive = true;
+                        _inertiaVelocityX = _smoothedMoveX;
+                        _inertiaVelocityY = _smoothedMoveY;
+                        _inertiaLastTime = DateTime.UtcNow;
+                    }
+
+                    if (_isInertiaActive)
+                    {
+                        double dt = (DateTime.UtcNow - _inertiaLastTime).TotalSeconds;
+                        _inertiaLastTime = DateTime.UtcNow;
+
+                        double inertiaSpeed = Math.Sqrt(_inertiaVelocityX * _inertiaVelocityX + _inertiaVelocityY * _inertiaVelocityY);
+                        double decay = _config.MouseInertiaDeceleration * dt;
+
+                        if (inertiaSpeed <= decay || inertiaSpeed <= 0.0)
+                        {
+                            _isInertiaActive = false;
+                            _smoothedMoveX = 0.0;
+                            _smoothedMoveY = 0.0;
+                            _remainderX = 0.0;
+                            _remainderY = 0.0;
+                            _rStickPushStartTime = DateTime.MinValue;
+                            return;
+                        }
+                        else
+                        {
+                            double scale = (inertiaSpeed - decay) / inertiaSpeed;
+                            _inertiaVelocityX *= scale;
+                            _inertiaVelocityY *= scale;
+
+                            _smoothedMoveX = _inertiaVelocityX;
+                            _smoothedMoveY = _inertiaVelocityY;
+
+                            // Apply inertia movement via sub-pixel accumulator
+                            _remainderX += _smoothedMoveX;
+                            _remainderY += _smoothedMoveY;
+
+                            int inertiaMoveX = (int)Math.Truncate(_remainderX);
+                            int inertiaMoveY = (int)Math.Truncate(_remainderY);
+
+                            _remainderX -= inertiaMoveX;
+                            _remainderY -= inertiaMoveY;
+
+                            if (inertiaMoveX != 0 || inertiaMoveY != 0)
+                            {
+                                InputSimulator.MoveMouse(inertiaMoveX, inertiaMoveY);
+                            }
+                            return;
+                        }
+                    }
+                }
+
+                // Normal deadzone stop
+                _isInertiaActive = false;
+                _rStickPushStartTime = DateTime.MinValue;
+                _smoothedMoveX = 0.0;
+                _smoothedMoveY = 0.0;
+                _remainderX = 0.0;
+                _remainderY = 0.0;
+                return;
+            }
+
+            // Outside deadzone - cancel inertia immediately
+            _isInertiaActive = false;
+
+            if (magnitude > 1.0) magnitude = 1.0;
+
+            if (_rStickPushStartTime == DateTime.MinValue)
+            {
+                _rStickPushStartTime = DateTime.UtcNow;
+            }
+
+            double timeMultiplier = 1.0;
+            if (_config.MouseAccelerationTime > 0 && _config.MouseMaxAccelerationMultiplier > 1.0)
+            {
+                if (_config.EnableAmplitudeDependentAcceleration)
+                {
+                    double accelThreshold = _config.MouseAccelerationMagnitudeThreshold;
+                    if (adjustedMag > accelThreshold)
+                    {
+                        double magWeight = (adjustedMag - accelThreshold) / (1.0 - accelThreshold);
+                        double elapsedSeconds = (DateTime.UtcNow - _rStickPushStartTime).TotalSeconds;
+                        double ratio = Math.Min(elapsedSeconds / _config.MouseAccelerationTime, 1.0);
+                        double maxPossibleBoost = (_config.MouseMaxAccelerationMultiplier - 1.0) * magWeight;
+                        timeMultiplier = 1.0 + ratio * maxPossibleBoost;
+                    }
+                    else
+                    {
+                        _rStickPushStartTime = DateTime.UtcNow;
+                    }
+                }
+                else
+                {
+                    double elapsedSeconds = (DateTime.UtcNow - _rStickPushStartTime).TotalSeconds;
+                    double ratio = Math.Min(elapsedSeconds / _config.MouseAccelerationTime, 1.0);
+                    timeMultiplier = 1.0 + ratio * (_config.MouseMaxAccelerationMultiplier - 1.0);
+                }
+            }
+
+            double speed;
+            if (_config.EnablePiecewiseMouseCurve)
+            {
+                double threshold = _config.PiecewiseMouseThreshold;
+                double lowSpeedMax = _config.PiecewiseMouseLowSpeedMax;
+                double curveMultiplier;
+                if (adjustedMag <= threshold)
+                {
+                    curveMultiplier = (adjustedMag / threshold) * lowSpeedMax;
+                }
+                else
+                {
+                    double t = (adjustedMag - threshold) / (1.0 - threshold);
+                    curveMultiplier = lowSpeedMax + t * (1.0 - lowSpeedMax);
+                }
+                speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
+            }
+            else
+            {
+                speed = Math.Pow(adjustedMag, _config.MouseSpeedExponent) * _config.MouseSpeed * timeMultiplier;
+            }
+
+            // Apply dual-stick directional speed scaling or precision modifier
+            if (_config.EnableDualStickDirectionalSpeed)
+            {
+                double lx = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
+                double ly = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
+                double lMag = Math.Sqrt(lx * lx + ly * ly);
+                if (lMag > 1.0) lMag = 1.0;
+
+                double lAdjustedMag = 0.0;
+                if (lMag * 32767.0 > _config.Deadzone)
+                {
+                    lAdjustedMag = (lMag * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
+                    if (lAdjustedMag < 0.0) lAdjustedMag = 0.0;
+                    if (lAdjustedMag > 1.0) lAdjustedMag = 1.0;
+                }
+
+                if (lAdjustedMag > 0.0 && magnitude > 0.0)
+                {
+                    double rxUnit = x / magnitude;
+                    double ryUnit = y / magnitude;
+
+                    double lxUnit = lx / lMag;
+                    double lyUnit = ly / lMag;
+
+                    // Dot product of physical stick direction vectors (Y is positive up)
+                    double dot = rxUnit * lxUnit + ryUnit * lyUnit;
+                    double factor = dot * lAdjustedMag;
+                    double multiplier = 1.0;
+
+                    if (factor >= 0.0)
+                    {
+                        multiplier = 1.0 + factor * _config.DualStickSameDirectionBoostLimit;
+                    }
+                    else
+                    {
+                        multiplier = 1.0 + factor * _config.DualStickOppositeDirectionReductionLimit;
+                    }
+
+                    speed *= multiplier;
+                }
+            }
+            else if (_config.EnableDualStickPrecision)
+            {
+                double lx = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
+                double ly = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
+                double lMag = Math.Sqrt(lx * lx + ly * ly);
+                if (lMag > 1.0) lMag = 1.0;
+
+                double lAdjustedMag = 0.0;
+                if (lMag * 32767.0 > _config.Deadzone)
+                {
+                    lAdjustedMag = (lMag * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
+                    if (lAdjustedMag < 0.0) lAdjustedMag = 0.0;
+                    if (lAdjustedMag > 1.0) lAdjustedMag = 1.0;
+                }
+
+                double scaleFactor = 1.0 - lAdjustedMag * _config.DualStickPrecisionReductionLimit;
+                speed *= scaleFactor;
+            }
+
+            // Apply LT speed transition (deceleration to acceleration)
+            if (_config.EnableLtMouseSpeedTransition)
+            {
+                double ltFactor = GetLtFactor();
+                double ltSpeedMultiplier = _config.LtMouseDecelFactor + ltFactor * (_config.LtMouseAccelFactor - _config.LtMouseDecelFactor);
+                speed *= ltSpeedMultiplier;
+            }
+
+            // Apply RT speed transition (precision menu navigation when right click dragging)
+            if (_config.EnableRtMouseSpeedTransition && _currentRtVal >= _config.TriggerLightThreshold)
+            {
+                double rtFactor = GetRtFactor();
+                double rtSpeedMultiplier = _config.RtMouseDecelFactor + rtFactor * (_config.RtMouseAccelFactor - _config.RtMouseDecelFactor);
+                speed *= rtSpeedMultiplier;
+            }
+
+            // Edge boost acceleration (if pushed past threshold, e.g. 95% deflection)
+            if (magnitude >= _config.MouseEdgeBoostThreshold)
+            {
+                speed *= _config.MouseEdgeBoostMultiplier;
+            }
 
             // Per-app mouse speed override
             string activeProc = GetActiveProcessName().ToLower();
@@ -1835,12 +2355,43 @@ namespace JoyGlide
             // but we want precision mouse movement, not scrolling)
             if (_scrollModeActive && !_precisionMouseActive)
             {
-                ProcessScrollMode(x, y, magnitude);
+                ProcessScrollMode(x, y, magnitude, timeMultiplier);
                 return;
             }
 
-            int moveX = (int)Math.Round((x / magnitude) * speed);
-            int moveY = (int)Math.Round((-y / magnitude) * speed);
+            // Target coordinates, apply YAxisRatio for widescreen aspect ratio correction (e.g. 1920x1080)
+            double targetMoveX = (x / magnitude) * speed;
+            double targetMoveY = (-y / magnitude) * speed * GetEffectiveYAxisRatio();
+
+            // Apply Exponential Moving Average (EMA) smoothing to eliminate hand jitter/noise
+            double smoothingFactor = _config.MouseSmoothingFactor;
+            if (_config.EnableDynamicMouseSmoothing)
+            {
+                double minSmooth = _config.MinMouseSmoothingFactor;
+                double maxSmooth = _config.MaxMouseSmoothingFactor;
+                smoothingFactor = minSmooth + (maxSmooth - minSmooth) * adjustedMag;
+            }
+
+            if (_config.EnableLtSmoothingControl)
+            {
+                double ltFactor = GetLtFactor();
+                smoothingFactor = smoothingFactor * (1.0 - ltFactor) + _config.LtExtremeSmoothingTarget * ltFactor;
+            }
+
+            if (smoothingFactor <= 0.0 || smoothingFactor > 1.0) smoothingFactor = 1.0;
+
+            _smoothedMoveX = _smoothedMoveX * (1.0 - smoothingFactor) + targetMoveX * smoothingFactor;
+            _smoothedMoveY = _smoothedMoveY * (1.0 - smoothingFactor) + targetMoveY * smoothingFactor;
+
+            // Apply sub-pixel accumulator
+            _remainderX += _smoothedMoveX;
+            _remainderY += _smoothedMoveY;
+
+            int moveX = (int)Math.Truncate(_remainderX);
+            int moveY = (int)Math.Truncate(_remainderY);
+
+            _remainderX -= moveX;
+            _remainderY -= moveY;
 
             if (moveX != 0 || moveY != 0)
             {
@@ -1848,13 +2399,13 @@ namespace JoyGlide
             }
         }
 
-        private static void ProcessScrollMode(double x, double y, double magnitude)
+        private static void ProcessScrollMode(double x, double y, double magnitude, double timeMultiplier)
         {
             double elapsed = (DateTime.UtcNow - _scrollLastTime).TotalMilliseconds;
             if (elapsed < 50) return;
             _scrollLastTime = DateTime.UtcNow;
             double adj = (magnitude * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
-            double speed = Math.Pow(adj, 1.5) * 3.0;
+            double speed = Math.Pow(adj, 1.5) * 3.0 * timeMultiplier;
             int scrollV = (int)Math.Round((-y / magnitude) * speed * 120);
             int scrollH = (int)Math.Round(( x / magnitude) * speed * 120);
             if (scrollV != 0) InputSimulator.SendMouseScroll(scrollV);
@@ -1950,10 +2501,40 @@ namespace JoyGlide
 
             if (isPressed == prevPressed) return; // No change
 
+            if (btnName == "LB")
+            {
+                _prevButtonStates[btnName] = isPressed;
+                if (isPressed)
+                {
+                    _lbPressStart = DateTime.UtcNow;
+                    _lbComboTriggered = false;
+                    Log("[Buttons] LB Shift Hold -> activating Layer 2");
+                    ExecuteButtonAction(new ButtonAction { Action = "ScrollModeHold" }, true);
+                    ShowL2HintOverlay();
+                }
+                else
+                {
+                    Log("[Buttons] LB Shift Release -> deactivating Layer 2");
+                    ExecuteButtonAction(new ButtonAction { Action = "ScrollModeHold" }, false);
+                    HideL2HintOverlay();
+                    if (!_lbComboTriggered && _lbPressStart != DateTime.MinValue && (DateTime.UtcNow - _lbPressStart).TotalMilliseconds < 400)
+                    {
+                        Log("[Buttons] LB Quick Tap -> triggering ShowQuickActions");
+                        ExecuteButtonAction(new ButtonAction { Action = "ShowQuickActions" }, true);
+                    }
+                    _lbPressStart = DateTime.MinValue;
+                }
+                return;
+            }
+
             _prevButtonStates[btnName] = isPressed;
 
             if (isPressed)
             {
+                if (btnName != "LB" && _lbPressStart != DateTime.MinValue)
+                {
+                    _lbComboTriggered = true;
+                }
                 var mapping = GetActiveMapping(btnName);
                 if (mapping != null)
                 {
@@ -1970,13 +2551,16 @@ namespace JoyGlide
                     }
 
                     _activeButtonMappings[btnName] = effectiveMapping;
+                    Log($"[Buttons] Press: {btnName} → {effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
                     ExecuteButtonAction(effectiveMapping, true);
 
                     // Handle repeating trigger (KeyPress with Turbo, or MouseScroll actions)
                     bool isRepeatable = (effectiveMapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) && effectiveMapping.Turbo) ||
                                         (effectiveMapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase) && effectiveMapping.Turbo) ||
                                         effectiveMapping.Action.Equals("MouseScrollDown", StringComparison.OrdinalIgnoreCase) ||
-                                        effectiveMapping.Action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase);
+                                        effectiveMapping.Action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase) ||
+                                        effectiveMapping.Action.Equals("MouseScrollLeft", StringComparison.OrdinalIgnoreCase) ||
+                                        effectiveMapping.Action.Equals("MouseScrollRight", StringComparison.OrdinalIgnoreCase);
 
                     if (isRepeatable)
                     {
@@ -1994,6 +2578,7 @@ namespace JoyGlide
                 // Retrieve the exact mapping that was resolved on press to ensure clean key release
                 if (_activeButtonMappings.TryGetValue(btnName, out var mapping))
                 {
+                    Log($"[Buttons] Release: {btnName} → {mapping.Action} ({mapping.Label})");
                     ExecuteButtonAction(mapping, false);
                     _activeButtonMappings.Remove(btnName);
                 }
@@ -2083,6 +2668,14 @@ namespace JoyGlide
             else if (mapping.Action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase))
             {
                 if (isPressed) InputSimulator.SendMouseScroll(120); // Scroll up (forward)
+            }
+            else if (mapping.Action.Equals("MouseScrollLeft", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed) InputSimulator.SendMouseScrollH(-120); // Scroll left
+            }
+            else if (mapping.Action.Equals("MouseScrollRight", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed) InputSimulator.SendMouseScrollH(120); // Scroll right
             }
             else if (mapping.Action.Equals("ShowQuickActions", StringComparison.OrdinalIgnoreCase))
             {
@@ -2214,6 +2807,45 @@ namespace JoyGlide
                     try { Console.Beep(1200, 300); } catch { }
                 }
             }, null, 2000, System.Threading.Timeout.Infinite);
+        }
+
+        private static void ShowL2HintOverlay()
+        {
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    _l2HintOverlay?.Close();
+                    _l2HintOverlay = new Layer2HintOverlay();
+                    _l2HintOverlay.Show();
+                    Log("[UI] Layer 2 Hint Overlay shown successfully.");
+                }
+                catch (Exception ex)
+                {
+                    Log($"[UI] Error showing Layer 2 Hint Overlay: {ex.Message}");
+                }
+            }, null);
+        }
+
+        private static void HideL2HintOverlay()
+        {
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    if (_l2HintOverlay != null)
+                    {
+                        _l2HintOverlay.Close();
+                        _l2HintOverlay.Dispose();
+                        _l2HintOverlay = null;
+                        Log("[UI] Layer 2 Hint Overlay hidden and disposed.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[UI] Error hiding Layer 2 Hint Overlay: {ex.Message}");
+                }
+            }, null);
         }
 
         private static void ShowQuickActionOverlay()
@@ -2390,6 +3022,59 @@ namespace JoyGlide
             _config.BaseMode = "Auto";
             _config.ControlHardwareMode = true;
             _config.AutoSuspendWithGHelper = true;
+            _config.EnableLStickDynamicRepeat = true;
+            _config.LStickRepeatIntervalMaxMs = 400;
+            _config.LStickRepeatDelayMaxMs = 400;
+            _config.EnableTerminalStrictMode = true;
+            _config.TerminalStartAngleThresholdDegrees = 15.0;
+            _config.TerminalKeepAngleThresholdDegrees = 45.0;
+            _config.TerminalProcesses = new List<string> { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
+            _config.TerminalRepeatDelayMinMs = 300;
+            _config.TerminalRepeatDelayMaxMs = 400;
+            _config.TerminalRepeatIntervalMinMs = 120;
+            _config.TerminalRepeatIntervalMaxMs = 400;
+            _config.LStickAxisSnapRangeDegrees = 15.0;
+            _config.EnableLStickAxisLock = false;
+            _config.EnableTerminalAxisLock = true;
+            _config.VerticalSectorAngleDegrees = 110.0;
+            
+            // Linearity Optimizations
+            _config.EnableDynamicMouseSmoothing = true;
+            _config.MinMouseSmoothingFactor = 0.05;
+            _config.MaxMouseSmoothingFactor = 0.85;
+            _config.EnablePiecewiseMouseCurve = false;
+            _config.PiecewiseMouseThreshold = 0.60;
+            _config.PiecewiseMouseLowSpeedMax = 0.30;
+            _config.EnableAmplitudeDependentAcceleration = true;
+            _config.MouseAccelerationMagnitudeThreshold = 0.50;
+            _config.AutoDetectMouseYAxisRatio = true;
+            
+            _config.EnableEllipticalDeadzone = true;
+            _config.RStickDeadzoneX = 0;
+            _config.RStickDeadzoneY = 0;
+            _config.EnableMouseInertia = false;
+            _config.MouseInertiaDeceleration = 300.0;
+            _config.MouseInertiaThreshold = 5.0;
+            
+            _config.EnableDualStickPrecision = true;
+            _config.DualStickPrecisionReductionLimit = 0.70;
+            
+            _config.EnableDualStickDirectionalSpeed = true;
+            _config.DualStickSameDirectionBoostLimit = 0.50;
+            _config.DualStickOppositeDirectionReductionLimit = 0.70;
+            
+            _config.EnableLtFrequencyScaling = true;
+            _config.LtFrequencyBoostLimit = 0.80;
+            _config.EnableLtMouseSpeedTransition = false;
+            _config.LtMouseDecelFactor = 1.00;
+            _config.LtMouseAccelFactor = 2.00;
+
+            _config.EnableRtMouseSpeedTransition = false;
+            _config.RtMouseDecelFactor = 1.00;
+            _config.RtMouseAccelFactor = 2.00;
+            
+            _config.EnableLtSmoothingControl = true;
+            _config.LtExtremeSmoothingTarget = 0.03;
             
             _config.AppSpecificModes["tabtip"] = "Gamepad";
             _config.AppSpecificModes["textinputhost"] = "Gamepad";
@@ -2403,13 +3088,13 @@ namespace JoyGlide
             _config.ButtonMappings["Y"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Space", Turbo = false, Label = "Space" };
 
             _config.ButtonMappings["LB"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Ctrl", Turbo = false, Label = "Ctrl" };
-            _config.ButtonMappings["LT"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Ctrl", Turbo = false, Label = "Ctrl" };
+            _config.ButtonMappings["LT"] = new ButtonAction { Action = "None", Label = "None" };
 
             _config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
             _config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
 
-            _config.ButtonMappings["DPadLeft"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Left", Turbo = true, Label = "Left Arrow" };
-            _config.ButtonMappings["DPadRight"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Right", Turbo = true, Label = "Right Arrow" };
+            _config.ButtonMappings["DPadLeft"] = new ButtonAction { Action = "MouseScrollLeft", Label = "Scroll Left" };
+            _config.ButtonMappings["DPadRight"] = new ButtonAction { Action = "MouseScrollRight", Label = "Scroll Right" };
             _config.ButtonMappings["DPadUp"] = new ButtonAction { Action = "MouseScrollUp", Label = "Scroll Up" };
             _config.ButtonMappings["DPadDown"] = new ButtonAction { Action = "MouseScrollDown", Label = "Scroll Down" };
 
@@ -2482,10 +3167,68 @@ namespace JoyGlide
             _config.KeepAngleThresholdDegrees = source.KeepAngleThresholdDegrees;
             _config.RepeatDelayMs = source.RepeatDelayMs;
             _config.RepeatIntervalMs = source.RepeatIntervalMs;
+            _config.EnableLStickDynamicRepeat = source.EnableLStickDynamicRepeat;
+            _config.LStickRepeatIntervalMaxMs = source.LStickRepeatIntervalMaxMs;
+            _config.LStickRepeatDelayMaxMs = source.LStickRepeatDelayMaxMs;
+            _config.EnableTerminalStrictMode = source.EnableTerminalStrictMode;
+            _config.TerminalStartAngleThresholdDegrees = source.TerminalStartAngleThresholdDegrees;
+            _config.TerminalKeepAngleThresholdDegrees = source.TerminalKeepAngleThresholdDegrees;
+            _config.TerminalRepeatDelayMinMs = source.TerminalRepeatDelayMinMs;
+            _config.TerminalRepeatDelayMaxMs = source.TerminalRepeatDelayMaxMs;
+            _config.TerminalRepeatIntervalMinMs = source.TerminalRepeatIntervalMinMs;
+            _config.TerminalRepeatIntervalMaxMs = source.TerminalRepeatIntervalMaxMs;
+            _config.LStickAxisSnapRangeDegrees = source.LStickAxisSnapRangeDegrees;
+            _config.EnableLStickAxisLock = source.EnableLStickAxisLock;
+            _config.EnableTerminalAxisLock = source.EnableTerminalAxisLock;
+            _config.VerticalSectorAngleDegrees = source.VerticalSectorAngleDegrees;
             _config.MouseSpeed         = source.MouseSpeed;
             _config.MouseSpeedExponent = source.MouseSpeedExponent;
+            _config.MouseAccelerationTime = source.MouseAccelerationTime;
+            _config.MouseMaxAccelerationMultiplier = source.MouseMaxAccelerationMultiplier;
+            _config.MouseSmoothingFactor = source.MouseSmoothingFactor;
+            _config.MouseYAxisRatio = source.MouseYAxisRatio;
+            _config.MouseEdgeBoostThreshold = source.MouseEdgeBoostThreshold;
+            _config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
             _config.TriggerLightThreshold = source.TriggerLightThreshold;
             _config.TriggerHardThreshold  = source.TriggerHardThreshold;
+
+            // Linearity Optimizations
+            _config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
+            _config.MinMouseSmoothingFactor = source.MinMouseSmoothingFactor;
+            _config.MaxMouseSmoothingFactor = source.MaxMouseSmoothingFactor;
+            _config.EnablePiecewiseMouseCurve = source.EnablePiecewiseMouseCurve;
+            _config.PiecewiseMouseThreshold = source.PiecewiseMouseThreshold;
+            _config.PiecewiseMouseLowSpeedMax = source.PiecewiseMouseLowSpeedMax;
+            _config.EnableAmplitudeDependentAcceleration = source.EnableAmplitudeDependentAcceleration;
+            _config.MouseAccelerationMagnitudeThreshold = source.MouseAccelerationMagnitudeThreshold;
+            _config.AutoDetectMouseYAxisRatio = source.AutoDetectMouseYAxisRatio;
+
+            _config.EnableEllipticalDeadzone = source.EnableEllipticalDeadzone;
+            _config.RStickDeadzoneX = source.RStickDeadzoneX;
+            _config.RStickDeadzoneY = source.RStickDeadzoneY;
+            _config.EnableMouseInertia = source.EnableMouseInertia;
+            _config.MouseInertiaDeceleration = source.MouseInertiaDeceleration;
+            _config.MouseInertiaThreshold = source.MouseInertiaThreshold;
+            
+            _config.EnableDualStickPrecision = source.EnableDualStickPrecision;
+            _config.DualStickPrecisionReductionLimit = source.DualStickPrecisionReductionLimit;
+            
+            _config.EnableDualStickDirectionalSpeed = source.EnableDualStickDirectionalSpeed;
+            _config.DualStickSameDirectionBoostLimit = source.DualStickSameDirectionBoostLimit;
+            _config.DualStickOppositeDirectionReductionLimit = source.DualStickOppositeDirectionReductionLimit;
+
+            _config.EnableLtFrequencyScaling = source.EnableLtFrequencyScaling;
+            _config.LtFrequencyBoostLimit = source.LtFrequencyBoostLimit;
+            _config.EnableLtMouseSpeedTransition = source.EnableLtMouseSpeedTransition;
+            _config.LtMouseDecelFactor = source.LtMouseDecelFactor;
+            _config.LtMouseAccelFactor = source.LtMouseAccelFactor;
+
+            _config.EnableRtMouseSpeedTransition = source.EnableRtMouseSpeedTransition;
+            _config.RtMouseDecelFactor = source.RtMouseDecelFactor;
+            _config.RtMouseAccelFactor = source.RtMouseAccelFactor;
+            
+            _config.EnableLtSmoothingControl = source.EnableLtSmoothingControl;
+            _config.LtExtremeSmoothingTarget = source.LtExtremeSmoothingTarget;
             
             _config.EnableLeftStickMapping = source.EnableLeftStickMapping;
             _config.EnableRightStickMouse = source.EnableRightStickMouse;
@@ -2506,6 +3249,12 @@ namespace JoyGlide
             if (source.FullscreenWhitelist != null)
             {
                 _config.FullscreenWhitelist = new List<string>(source.FullscreenWhitelist);
+            }
+
+            // Merge TerminalProcesses
+            if (source.TerminalProcesses != null)
+            {
+                _config.TerminalProcesses = new List<string>(source.TerminalProcesses);
             }
 
             // Merge AppSpecificModes
@@ -2540,14 +3289,11 @@ namespace JoyGlide
             // Merge AppSpecificMappings
             if (source.AppSpecificMappings != null)
             {
+                _config.AppSpecificMappings.Clear();
                 foreach (var kvp in source.AppSpecificMappings)
                 {
-                    if (!_config.AppSpecificMappings.TryGetValue(kvp.Key, out var destAppMappings))
-                    {
-                        destAppMappings = new Dictionary<string, ButtonAction>();
-                        _config.AppSpecificMappings[kvp.Key] = destAppMappings;
-                    }
-                    
+                    var destAppMappings = new Dictionary<string, ButtonAction>();
+                    _config.AppSpecificMappings[kvp.Key] = destAppMappings;
                     foreach (var btnKvp in kvp.Value)
                     {
                         destAppMappings[btnKvp.Key] = btnKvp.Value;
@@ -2563,13 +3309,11 @@ namespace JoyGlide
             // Merge AppSpecificLayer2Mappings
             if (source.AppSpecificLayer2Mappings != null)
             {
+                _config.AppSpecificLayer2Mappings.Clear();
                 foreach (var kvp in source.AppSpecificLayer2Mappings)
                 {
-                    if (!_config.AppSpecificLayer2Mappings.TryGetValue(kvp.Key, out var dest))
-                    {
-                        dest = new Dictionary<string, ButtonAction>();
-                        _config.AppSpecificLayer2Mappings[kvp.Key] = dest;
-                    }
+                    var dest = new Dictionary<string, ButtonAction>();
+                    _config.AppSpecificLayer2Mappings[kvp.Key] = dest;
                     foreach (var btnKvp in kvp.Value)
                         dest[btnKvp.Key] = btnKvp.Value;
                 }
@@ -2581,8 +3325,11 @@ namespace JoyGlide
             if (source.QuickActions != null && source.QuickActions.Count > 0)
                 _config.QuickActions = new List<ButtonAction>(source.QuickActions);
             if (source.AppSpecificQuickActions != null)
+            {
+                _config.AppSpecificQuickActions.Clear();
                 foreach (var kvp in source.AppSpecificQuickActions)
                     _config.AppSpecificQuickActions[kvp.Key] = new List<ButtonAction>(kvp.Value);
+            }
 
             if (source.LongPressLibraryAction != null)
                 _config.LongPressLibraryAction = source.LongPressLibraryAction;
@@ -3048,6 +3795,175 @@ namespace JoyGlide
                 // Outer border
                 using var borderPen = new Pen(Color.FromArgb(65, 65, 95));
                 g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
+            }
+        }
+
+        public class Layer2HintOverlay : Form
+        {
+            private struct HintItem
+            {
+                public string Button { get; set; }
+                public string Label { get; set; }
+            }
+            private readonly List<HintItem> _leftCol = new();
+            private readonly List<HintItem> _rightCol = new();
+
+            [DllImport("user32.dll")]
+            private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+                int X, int Y, int cx, int cy, uint uFlags);
+            private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+            private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
+
+            public Layer2HintOverlay()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                BackColor       = Color.FromArgb(20, 20, 30);
+                TopMost         = true;
+                ShowInTaskbar   = false;
+                StartPosition   = FormStartPosition.Manual;
+
+                // Load active Layer 2 mappings
+                string activeProcess = GetActiveProcessName().ToLower();
+                var faceButtons = new[] { "A", "B", "X", "Y" };
+                var dpadButtons = new[] { "DPadUp", "DPadDown", "DPadLeft", "DPadRight", "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown" };
+
+                foreach (var btn in faceButtons)
+                {
+                    var map = GetLayer2Mapping(btn, activeProcess);
+                    if (map != null && !string.IsNullOrEmpty(map.Label))
+                    {
+                        _leftCol.Add(new HintItem { Button = btn, Label = map.Label });
+                    }
+                }
+
+                foreach (var btn in dpadButtons)
+                {
+                    var map = GetLayer2Mapping(btn, activeProcess);
+                    if (map != null && !string.IsNullOrEmpty(map.Label))
+                    {
+                        _rightCol.Add(new HintItem { Button = GetDPadCleanName(btn), Label = map.Label });
+                    }
+                }
+
+                // Layout math
+                int rows = Math.Max(_leftCol.Count, _rightCol.Count);
+                if (rows == 0) rows = 1; // Default min height
+                
+                int itemHeight = 28;
+                int titleHeight = 40;
+                int padding = 15;
+                int colWidth = 240;
+                int formWidth = colWidth * 2 + padding * 3;
+                int formHeight = titleHeight + rows * itemHeight + padding * 2;
+
+                Size = new Size(formWidth, formHeight);
+
+                // Position at the bottom-center of the screen
+                var screen = Screen.FromPoint(Cursor.Position);
+                Location = new Point(
+                    screen.Bounds.X + (screen.Bounds.Width - formWidth) / 2,
+                    screen.Bounds.Y + screen.Bounds.Height - formHeight - 120
+                );
+
+                SetStyle(ControlStyles.UserPaint |
+                         ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.DoubleBuffer, true);
+            }
+
+            private static ButtonAction? GetLayer2Mapping(string btnName, string activeProcess)
+            {
+                // 1. App-specific Layer 2
+                if (!string.IsNullOrEmpty(activeProcess) &&
+                    _config.AppSpecificLayer2Mappings.TryGetValue(activeProcess, out var appL2) &&
+                    appL2.TryGetValue(btnName, out var appL2Mapping))
+                    return appL2Mapping;
+
+                // 2. Global Layer 2
+                if (_config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
+                    return l2Mapping;
+
+                return null;
+            }
+
+            private static string GetDPadCleanName(string name)
+            {
+                return name switch
+                {
+                    "DPadUp" => "DPad ↑",
+                    "DPadDown" => "DPad ↓",
+                    "DPadLeft" => "DPad ←",
+                    "DPadRight" => "DPad →",
+                    "DPadLeftUp" => "DPad ↖",
+                    "DPadRightUp" => "DPad ↗",
+                    "DPadLeftDown" => "DPad ↙",
+                    "DPadRightDown" => "DPad ↘",
+                    _ => name
+                };
+            }
+
+            protected override bool ShowWithoutActivation => true;
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams cp = base.CreateParams;
+                    cp.ExStyle |= 0x08000000 | 0x00000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
+                    return cp;
+                }
+            }
+
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.Clear(Color.FromArgb(20, 20, 30));
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+                // Draw background border
+                using var borderPen = new Pen(Color.FromArgb(70, 70, 95), 1.5f);
+                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
+
+                // Draw Title
+                using var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold);
+                using var titleBrush = new SolidBrush(Color.FromArgb(180, 180, 240));
+                g.DrawString("🎮 Layer 2 組合鍵提示", titleFont, titleBrush, 15, 10);
+
+                // Draw separator
+                using var sepPen = new Pen(Color.FromArgb(50, 50, 75));
+                g.DrawLine(sepPen, 15, 32, Width - 15, 32);
+
+                using var btnFont = new Font("Segoe UI", 10F, FontStyle.Bold);
+                using var valFont = new Font("Segoe UI", 10F);
+                using var btnBrush = new SolidBrush(Color.FromArgb(0, 160, 255));
+                using var valBrush = new SolidBrush(Color.FromArgb(210, 210, 230));
+
+                int itemHeight = 28;
+                int startY = 42;
+                int padding = 15;
+                int colWidth = 240;
+
+                // Draw Left Column (Face buttons)
+                for (int i = 0; i < _leftCol.Count; i++)
+                {
+                    int y = startY + i * itemHeight;
+                    g.DrawString(_leftCol[i].Button + " :", btnFont, btnBrush, padding, y);
+                    g.DrawString(_leftCol[i].Label, valFont, valBrush, padding + 35, y);
+                }
+
+                // Draw Right Column (DPad buttons)
+                int rightColX = padding + colWidth + padding;
+                for (int i = 0; i < _rightCol.Count; i++)
+                {
+                    int y = startY + i * itemHeight;
+                    g.DrawString(_rightCol[i].Button + " :", btnFont, btnBrush, rightColX, y);
+                    g.DrawString(_rightCol[i].Label, valFont, valBrush, rightColX + 75, y);
+                }
             }
         }
 
