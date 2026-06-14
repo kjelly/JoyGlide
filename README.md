@@ -35,7 +35,7 @@
 ## 特色
 
 - **左搖桿 → 方向鍵 (或 WASD)**:具備角度磁吸、滯後 (hysteresis)、軸鎖、動態重複延遲,終端機中還會自動切換到更嚴格的 Strict Mode。
-- **右搖桿 → 滑鼠游標**:支援橢圓形死區、動態平滑、振幅依賴加速度、雙搖桿方向加成/精準、LT/RT 動態速度切換、邊緣加速、滾輪模式、慣性滑行等。
+- **右搖桿 → 滑鼠游標**:支援橢圓形死區、動態平滑、振幅依賴加速度、雙搖桿方向加成/精準、LT/RT 動態速度切換、邊緣加速、慣性滑行等。
 - **按鍵完整重映射**:每個按鈕都能映射成按鍵、組合鍵、滑鼠點擊/滾輪、開啟虛擬鍵盤、執行程式等;支援 **雙擊** 觸發第二動作。
 - **Layer 2 (`LB` 長按)**:按住 `LB` 時 `A/B/X/Y/D-Pad` 切換到第二組映射,常用於 Ctrl+C / Ctrl+V / 方向跳字等編輯動作。
 - **快速鍵選單 (`LB` 短按)**:在桌面中央彈出可鍵盤導向的選單,內含虛擬鍵盤、剪貼簿、截圖、Emoji 等預設動作。
@@ -183,14 +183,15 @@ Stick Snap Helper
 | 欄位 | 預設 | 說明 |
 |---|---|---|
 | `MouseSpeed` | `20` | 滑鼠移動的「基礎速度」倍率。 |
-| `MouseSpeedExponent` | `2.5` | `speed = magnitude^exponent * MouseSpeed`。指數越大,小幅推動越細緻、推到底越快。 |
+| `MouseCurveMode` | `"Linear"` | 推桿深度→游標速度的曲線。可選 `Linear` (直線，預設，最直覺) / `Exponential` (用 `MouseSpeedExponent`，大幅推動加速) / `Piecewise` (小幅度低速段 + 大幅度高速段，用 `Piecewise*` 參數) / `SCurve` (平滑兩端、中間近似線性，適合細膩瞄準)。 |
+| `MouseSpeedExponent` | `2.5` | 僅在 `MouseCurveMode = "Exponential"` 時使用:`speed = magnitude^exponent * MouseSpeed`。 |
 | `MouseAccelerationTime` | `0` | 持續按住搖桿從當前速度線性提升到 `MouseMaxAccelerationMultiplier` 所需秒數;`0` 停用。 |
 | `MouseMaxAccelerationMultiplier` | `1.0` | 加速最終乘數。 |
 | `MouseSmoothingFactor` | `0.2` | EMA 平滑係數(0 = 無平滑, 越大越平滑)。 |
 | `EnableDynamicMouseSmoothing` | `true` | 平滑係數隨推桿深度線性變化(淺推細緻,深推響應)。 |
 | `MinMouseSmoothingFactor` / `MaxMouseSmoothingFactor` | `0.05` / `0.85` | 動態平滑範圍。 |
-| `EnablePiecewiseMouseCurve` | `false` | 啟用後改用「小幅度線性 + 線性外插」的兩段曲線,適合需要非常細的精準工作。 |
-| `PiecewiseMouseThreshold` / `PiecewiseMouseLowSpeedMax` | `0.60` / `0.30` | 兩段曲線的門檻與低速段最大速度比例。 |
+| `EnablePiecewiseMouseCurve` | `false` | **已被 `MouseCurveMode = "Piecewise"` 取代，保留是為了不破壊舊 config**。`MouseCurveMode` 優先。 |
+| `PiecewiseMouseThreshold` / `PiecewiseMouseLowSpeedMax` | `0.60` / `0.30` | 兩段曲線的門檻與低速段最大速度比例(僅在 `MouseCurveMode = "Piecewise"` 時使用)。 |
 | `EnableAmplitudeDependentAcceleration` | `true` | 加速度乘以「推桿深度超出門檻」的比例,深推才會吃到完整加速。 |
 | `MouseAccelerationMagnitudeThreshold` | `0.50` | 上述門檻。 |
 | `AutoDetectMouseYAxisRatio` | `true` | 自動用主螢幕解析度計算 Y 軸比例。 |
@@ -215,7 +216,6 @@ Stick Snap Helper
 | `MouseEdgeBoostMultiplier` | `1.5` | 邊緣加速乘數。 |
 | `AppSpecificMouseSpeed` | `{}` | 給特定處理序覆寫 `MouseSpeed`,例如 `{"chrome": 12, "firefox": 12}`。 |
 | `RStickDriftOffsetX` / `RStickDriftOffsetY` | `0` | 右搖桿漂移補償(可透過「校正搖桿偏移」自動填入)。 |
-| `PrecisionMouseMultiplier` | `0.3` | 「精準滑鼠」模式(由 `LT_Hard` 或 `PrecisionMouseToggle` 觸發)套用的速度乘數。 |
 
 ### Trigger 行為
 
@@ -223,8 +223,6 @@ Stick Snap Helper
 |---|---|---|
 | `TriggerLightThreshold` | `30` | 觸發 `LT` / `RT` 動作的最小按壓深度(0–255)。 |
 | `TriggerHardThreshold` | `180` | 觸發 `LT_Hard` / `RT_Hard` 動作的最小按壓深度;`LT` / `LT_Hard` 並非互斥,過門檻會同時觸發。 |
-
-> 預設的 `LT` = 啟用滾輪模式,`LT_Hard` = 啟用精準滑鼠(精準模式優先於滾輪模式)。
 
 ### 按鍵映射 `ButtonMappings`
 
@@ -267,13 +265,13 @@ Stick Snap Helper
 | `X` | `KeyPress(Backspace)` | Backspace |
 | `Y` | `KeyPress(Space)` + 雙擊 `Tab` | Space / Tab |
 | `LB` | `ShowQuickActions` | 快速鍵選單 (按住切換 Layer 2) |
-| `LT` | `None` | 捲動模式(由內部動作啟用) |
+| `LT` | `None` | (無動作;LT 深度仍會驅動「頻率/平滑度/速度過渡」三組獨立開關) |
 | `RB` | `MouseLeftClick` | Mouse L-Click |
 | `RT` | `MouseRightClick` | Mouse R-Click |
 | `DPad*` | 滑鼠滾輪 4 向 | Scroll Up/Down/Left/Right |
 | `LStickClick` | `ShowOSK` | Virtual Keyboard |
 | `RStickClick` | `MouseMiddleClick` | Mouse M-Click |
-| `LT_Hard` | `None`(內部觸發精準滑鼠) | 精準滑鼠 |
+| `LT_Hard` | `None`(保留為佔位按鍵,可改派其他動作) | — |
 
 ### 應用程式專用映射
 
@@ -325,7 +323,7 @@ Stick Snap Helper
 
 ### 快速鍵選單 `QuickActions`
 
-`LB` 短按會開啟中央彈窗,內含 `QuickActions` 陣列(預設 17 項,涵蓋虛擬鍵盤、剪貼簿、截圖、語音輸入、視窗靠左/靠右等)。可用方向鍵選擇、`A/Enter` 確認、`B/Esc` 取消。
+`LB` 短按會開啟中央彈窗,內含 `QuickActions` 陣列(預設 21 項，涵蓋虛擬鍵盤、剪貼簿、截圖、語音輸入、視窗靠左/靠右、顯示桌面、切換視窗、工作管理員、鎖定電腦等)。可用方向鍵選擇、`A/Enter` 確認、`B/Esc` 取消。UI 一次最多顯示 16 項，超過不會隨畫面滾動，請依使用頻率調整陣列順序。
 
 `AppSpecificQuickActions` 可以為特定應用提供另一組選單(預設為空)。
 
@@ -336,8 +334,6 @@ Stick Snap Helper
 | `ShowQuickActions` | 開啟快速鍵選單(永遠啟用,即使在 Gamepad 模式)。 |
 | `ShowOSK` | 透過 `ITipInvocation` COM 或 `TabTip.exe` / `osk.exe` 切換觸控虛擬鍵盤。 |
 | `RunProcess` | 啟動 `Path` 指定的執行檔,並傳入 `Arguments`。 |
-| `PrecisionMouseHold` / `PrecisionMouseToggle` | 啟用/切換精準滑鼠模式(乘 `PrecisionMouseMultiplier`)。 |
-| `ScrollModeHold` / `ScrollModeToggle` | 啟用/切換滾輪模式(右搖桿 → 滾輪上下/左右)。 |
 | `CalibrateStick` | 開始 1.5 秒的搖桿漂移校正,自動寫回 `RStickDriftOffsetX/Y` 與 `LStickDriftOffsetX/Y`。 |
 
 ### 全螢幕白名單與應用專用模式
@@ -405,10 +401,6 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `ShowQuickActions` | — | 開啟快速鍵選單 overlay。 |
 | `ShowOSK` | — | 切換觸控虛擬鍵盤。 |
 | `RunProcess` | `Path`, `Arguments` | 啟動外部程式(使用 `UseShellExecute=true`)。 |
-| `PrecisionMouseHold` | — | 按住期間啟用精準滑鼠;放開還原。 |
-| `PrecisionMouseToggle` | — | 切換精準滑鼠 on/off。 |
-| `ScrollModeHold` | — | 按住期間把右搖桿變滾輪;放開還原(這就是 `LB` 預設行為)。 |
-| `ScrollModeToggle` | — | 切換滾輪模式 on/off。 |
 | `CalibrateStick` | — | 立刻開始 1.5 秒的搖桿漂移校正。 |
 
 ---

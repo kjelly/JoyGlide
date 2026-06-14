@@ -12,11 +12,12 @@ namespace JoyGlide
         private readonly Action<ButtonAction> _onConfirm;
         private int _selectedIndex = 0;
 
-        private const int ITEM_H    = 36;
-        private const int TITLE_H   = 40;
-        private const int FOOTER_H  = 34;
-        private const int PAD       = 14;
-        private const int FORM_W    = 300;
+        private const int ITEM_H = 36;
+        private const int TITLE_H = 40;
+        private const int FOOTER_H = 34;
+        private const int PAD = 14;
+        private const int FORM_W = 300;
+        private const int MAX_VISIBLE_ITEMS = 16;
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
@@ -26,29 +27,29 @@ namespace JoyGlide
 
         public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm)
         {
-            _actions  = actions;
+            _actions = actions;
             _onConfirm = onConfirm;
 
             FormBorderStyle = FormBorderStyle.None;
-            BackColor       = Color.FromArgb(20, 20, 28);
-            TopMost         = true;
-            ShowInTaskbar   = false;
-            StartPosition   = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(20, 20, 28);
+            TopMost = true;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
 
-            int h = TITLE_H + Math.Min(actions.Count, 12) * ITEM_H + FOOTER_H;
+            int h = TITLE_H + Math.Min(actions.Count, MAX_VISIBLE_ITEMS) * ITEM_H + FOOTER_H;
             Size = new Size(FORM_W, h);
 
             var screen = Screen.FromPoint(Cursor.Position);
             Location = new Point(
-                screen.Bounds.X + (screen.Bounds.Width  - FORM_W) / 2,
-                screen.Bounds.Y + (screen.Bounds.Height - h)      / 2);
+                screen.Bounds.X + (screen.Bounds.Width - FORM_W) / 2,
+                screen.Bounds.Y + (screen.Bounds.Height - h) / 2);
 
             SetStyle(ControlStyles.UserPaint |
                      ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.DoubleBuffer, true);
 
             KeyPreview = true;
-            KeyDown   += OnKeyDown;
+            KeyDown += OnKeyDown;
         }
 
         protected override bool ShowWithoutActivation => true;
@@ -63,10 +64,10 @@ namespace JoyGlide
         {
             switch (e.KeyCode)
             {
-                case Keys.Up:     MoveSelection(-1); e.Handled = true; break;
-                case Keys.Down:   MoveSelection(1);  e.Handled = true; break;
-                case Keys.Enter:  Confirm();          e.Handled = true; break;
-                case Keys.Escape: Close();            e.Handled = true; break;
+                case Keys.Up: MoveSelection(-1); e.Handled = true; break;
+                case Keys.Down: MoveSelection(1); e.Handled = true; break;
+                case Keys.Enter: Confirm(); e.Handled = true; break;
+                case Keys.Escape: Close(); e.Handled = true; break;
             }
         }
 
@@ -99,15 +100,15 @@ namespace JoyGlide
             g.DrawLine(sepPen, PAD, TITLE_H - 5, Width - PAD, TITLE_H - 5);
 
             // Items
-            int visible = Math.Min(_actions.Count, 12);
-            using var itemFont   = new Font("Segoe UI", 11F);
+            int visible = Math.Min(_actions.Count, MAX_VISIBLE_ITEMS);
+            using var itemFont = new Font("Segoe UI", 11F);
             using var selBgBrush = new SolidBrush(Color.FromArgb(0, 90, 190));
-            using var normBrush  = new SolidBrush(Color.FromArgb(200, 200, 225));
-            using var selBrush   = new SolidBrush(Color.White);
+            using var normBrush = new SolidBrush(Color.FromArgb(200, 200, 225));
+            using var selBrush = new SolidBrush(Color.White);
 
             for (int i = 0; i < visible; i++)
             {
-                int y        = TITLE_H + i * ITEM_H;
+                int y = TITLE_H + i * ITEM_H;
                 bool selected = i == _selectedIndex;
 
                 if (selected)
@@ -125,7 +126,7 @@ namespace JoyGlide
             g.DrawLine(sepPen, PAD, footerY, Width - PAD, footerY);
 
             // Footer hint
-            using var hintFont  = new Font("Segoe UI", 9F);
+            using var hintFont = new Font("Segoe UI", 9F);
             using var hintBrush = new SolidBrush(Color.FromArgb(130, 130, 160));
             g.DrawString("[A/Enter] 執行    [B/Esc] 取消", hintFont, hintBrush, PAD, footerY + 9);
 

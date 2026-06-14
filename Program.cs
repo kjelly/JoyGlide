@@ -18,19 +18,19 @@ namespace JoyGlide
         public const string ConfigFileName = "config.json";
         private static readonly string ConfigFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ConfigFileName);
         internal static AppConfig _config = new AppConfig();
-        
+
         // Snapping state (Left Stick)
         private static Direction _currentDir = Direction.None;
         private static AxisPreference _lockedAxis = AxisPreference.None;
         private static DateTime _lastEventTime = DateTime.MinValue;
         private static bool _isRepeating = false;
-        
+
         internal static bool _running = true;
-        internal static bool _mappingActive = true; 
+        internal static bool _mappingActive = true;
         internal static HelperMode _baseMode = HelperMode.Auto;
         internal static HelperMode _lastResolvedMode = HelperMode.Auto;
         private static string _lastActiveProcess = "";
-        
+
         internal static bool _manualSuspend = false;
 
         // Hotkey trigger variables
@@ -39,7 +39,7 @@ namespace JoyGlide
 
         // Button tracking
         private static readonly Dictionary<string, bool> _prevButtonStates = new();
-        
+
         // Track which mapping was resolved on press to release it safely
         private static readonly Dictionary<string, ButtonAction> _activeButtonMappings = new();
 
@@ -64,9 +64,8 @@ namespace JoyGlide
         private static byte _currentLtVal = 0;
         private static byte _currentRtVal = 0;
 
-        // Precision Mouse Mode
-        private static bool _precisionMouseActive = false;
-        private static bool _layer2Active         = false;
+        // Layer 2 (held by LB) ??switches button lookup to Layer2Mappings / AppSpecificLayer2Mappings.
+        private static bool _layer2Active = false;
         private static DateTime _lbPressStart = DateTime.MinValue;
         private static bool _lbComboTriggered = false;
 
@@ -77,9 +76,7 @@ namespace JoyGlide
             "DPadLeftUp", "DPadLeftDown", "DPadRightUp", "DPadRightDown"
         };
 
-        // Right Stick Scroll Mode
-        private static bool _scrollModeActive = false;
-        private static DateTime _scrollLastTime = DateTime.MinValue;
+        // Right Stick (Scroll/Precision modes removed ??Layer 2 flag is driven directly by LB hold)
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
         private static double _smoothedMoveX = 0.0;
         private static double _smoothedMoveY = 0.0;
@@ -92,9 +89,21 @@ namespace JoyGlide
         private static double _inertiaVelocityY = 0.0;
         private static DateTime _inertiaLastTime = DateTime.MinValue;
 
+        // DInput fallback for Bluetooth controllers that don't speak XInput
+        private static readonly List<DInputDevice> _diDevices = new();
+        private static int _dinputDeadzone = 4000;
+        private static DInputDevice.AxisSource _diMapLX = DInputDevice.AxisSource.X;
+        private static DInputDevice.AxisSource _diMapLY = DInputDevice.AxisSource.Y;
+        private static DInputDevice.AxisSource _diMapRX = DInputDevice.AxisSource.Z;
+        private static DInputDevice.AxisSource            _diMapRY = DInputDevice.AxisSource.Rz;
+        private static DInputDevice.AxisSource _diMapLT = DInputDevice.AxisSource.None;
+        private static DInputDevice.AxisSource _diMapRT = DInputDevice.AxisSource.None;
+        private static bool _diTrigCombined = false;
+        private static DateTime _lastDInputScanTime = DateTime.MinValue;
+
         // Stick calibration
         private static volatile bool _calibrating = false;
-        private static int  _calibrateCount  = 0;
+        private static int _calibrateCount = 0;
         private static long _calibrateSumRX = 0, _calibrateSumRY = 0;
         private static long _calibrateSumLX = 0, _calibrateSumLY = 0;
 
@@ -102,6 +111,7 @@ namespace JoyGlide
         internal static QuickActionOverlay? _quickActionOverlay;
         internal static Layer2HintOverlay? _l2HintOverlay = null;
         internal static volatile bool _quickActionOverlayVisible = false;
+        public static IntPtr TrayWindowHandle = IntPtr.Zero;
         private static bool _ovPrevUp, _ovPrevDown, _ovPrevA, _ovPrevB;
 
         private static readonly object _logLock = new object();
@@ -147,21 +157,21 @@ namespace JoyGlide
         }
 
         private const int WH_KEYBOARD_LL = 13;
-        private const int WM_KEYDOWN    = 0x0100;
-        private const int WM_KEYUP      = 0x0101;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_KEYUP = 0x0101;
         private const int WM_SYSKEYDOWN = 0x0104;
-        private const int WM_SYSKEYUP   = 0x0105;
+        private const int WM_SYSKEYUP = 0x0105;
 
         // VK codes that map to Library / CC buttons (filled in after first diagnostic run)
         // 0 = not yet identified
         private static uint _libraryVK = 0;
-        private static uint _ccVK      = 0;
+        private static uint _ccVK = 0;
 
         private static void InstallKeyboardHook()
         {
             _keyboardProcDelegate = KeyboardHookProc;
             using var process = System.Diagnostics.Process.GetCurrentProcess();
-            using var module   = process.MainModule!;
+            using var module = process.MainModule!;
             _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProcDelegate,
                 GetModuleHandle(module.ModuleName), 0);
             if (_keyboardHook == IntPtr.Zero)
@@ -174,13 +184,13 @@ namespace JoyGlide
         {
             if (nCode < 0) return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
 
-            var kb    = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            int msg   = wParam.ToInt32();
+            var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+            int msg = wParam.ToInt32();
             bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            uint vk   = kb.vkCode;
+            uint vk = kb.vkCode;
 
             // --- Diagnostic: log every unusual VK so we can identify the Library/CC buttons ---
-            // Special / media / browser / launch keys are 0xA0–0xBF and 0xFF
+            // Special / media / browser / launch keys are 0xA0??xBF and 0xFF
             if (vk >= 0xA0 && vk <= 0xBF || vk == 0xFF)
             {
                 Log($"[KeyboardHook] VK=0x{vk:X2}({vk}) Scan=0x{kb.scanCode:X2} {(down ? "DOWN" : "UP ")}");
@@ -199,7 +209,7 @@ namespace JoyGlide
             // never appears.
             bool isSynthetic = kb.scanCode == 0;
             bool isLibrary = _libraryVK != 0 && vk == _libraryVK && isSynthetic;
-            bool isCC      = _ccVK      != 0 && vk == _ccVK      && isSynthetic;
+            bool isCC = _ccVK != 0 && vk == _ccVK && isSynthetic;
 
             // Library/CC keyboard events are passed through unchanged so GHelper
             // can process them normally (e.g. Alt+Tab on Library single-tap).
@@ -212,7 +222,7 @@ namespace JoyGlide
         private static extern IntPtr GetForegroundWindow();
 
         [DllImport("user32.dll")]
-        private static extern IntPtr GetDesktopWindow();
+        internal static extern IntPtr GetDesktopWindow();
 
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
@@ -321,14 +331,14 @@ namespace JoyGlide
         {
             // Initialize button states
             foreach (var key in XInputButtons.Keys) _prevButtonStates[key] = false;
-            _prevButtonStates["LT"]      = false;
+            _prevButtonStates["LT"] = false;
             _prevButtonStates["LT_Hard"] = false;
-            _prevButtonStates["RT"]      = false;
+            _prevButtonStates["RT"] = false;
             _prevButtonStates["RT_Hard"] = false;
             // Diagonal DPad combinations
-            _prevButtonStates["DPadLeftUp"]    = false;
-            _prevButtonStates["DPadLeftDown"]  = false;
-            _prevButtonStates["DPadRightUp"]   = false;
+            _prevButtonStates["DPadLeftUp"] = false;
+            _prevButtonStates["DPadLeftDown"] = false;
+            _prevButtonStates["DPadRightUp"] = false;
             _prevButtonStates["DPadRightDown"] = false;
         }
 
@@ -378,6 +388,10 @@ namespace JoyGlide
             // Install low-level keyboard hook (must be on the STA/UI thread)
             InstallKeyboardHook();
 
+            // Run Windows Forms Application Context for System Tray
+            var context = new TrayApplicationContext();
+            _trayContext = context;
+
             // Start the background controller polling loop
             _pollingThread = new Thread(PollControllerLoop);
             _pollingThread.IsBackground = true;
@@ -390,8 +404,6 @@ namespace JoyGlide
             _hidListenerThread.Start();
             Log("ASUS HID listener thread started.");
 
-            // Run Windows Forms Application Context for System Tray
-            var context = new TrayApplicationContext();
             Application.Run(context);
         }
 
@@ -416,296 +428,416 @@ namespace JoyGlide
                 catch { }
             }
 
+            // Release DInput devices if active
+            lock (_diDevices)
+            {
+                foreach (var dev in _diDevices)
+                {
+                    try { dev.Dispose(); } catch { }
+                }
+                _diDevices.Clear();
+            }
+
             // Release active keys and buttons
             TransitionTo(Direction.None);
             ReleaseAllButtons();
+        }
+
+        private static short MergeAxis(short val1, short val2)
+        {
+            return Math.Abs((int)val1) >= Math.Abs((int)val2) ? val1 : val2;
+        }
+
+        private static byte MergeTrigger(byte val1, byte val2)
+        {
+            return Math.Max(val1, val2);
+        }
+
+        private static void MergeState(ref XInputNative.XINPUT_STATE target, in XInputNative.XINPUT_STATE source)
+        {
+            target.Gamepad.wButtons |= source.Gamepad.wButtons;
+            target.Gamepad.bLeftTrigger = MergeTrigger(target.Gamepad.bLeftTrigger, source.Gamepad.bLeftTrigger);
+            target.Gamepad.bRightTrigger = MergeTrigger(target.Gamepad.bRightTrigger, source.Gamepad.bRightTrigger);
+            target.Gamepad.sThumbLX = MergeAxis(target.Gamepad.sThumbLX, source.Gamepad.sThumbLX);
+            target.Gamepad.sThumbLY = MergeAxis(target.Gamepad.sThumbLY, source.Gamepad.sThumbLY);
+            target.Gamepad.sThumbRX = MergeAxis(target.Gamepad.sThumbRX, source.Gamepad.sThumbRX);
+            target.Gamepad.sThumbRY = MergeAxis(target.Gamepad.sThumbRY, source.Gamepad.sThumbRY);
         }
 
         private static void PollControllerLoop()
         {
             try
             {
-                uint controllerIndex = 99;
                 DateTime lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
 
-            while (_running)
-            {
-                // 1. Check if config file was modified externally
-                if (File.Exists(ConfigFilePath))
+                while (_running)
                 {
-                    var writeTime = File.GetLastWriteTime(ConfigFilePath);
-                    if (writeTime > lastConfigWriteTime)
+                    // 1. Check if config file was modified externally
+                    if (File.Exists(ConfigFilePath))
                     {
-                        LoadConfiguration();
-                        lastConfigWriteTime = writeTime;
-                        // Notify UI thread to update tray icon status
-                        _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
-                    }
-                }
-
-                // 2. Poll GHelper mode and state (every 200ms)
-                if ((DateTime.UtcNow - lastGHelperCheck).TotalMilliseconds >= 200)
-                {
-                    UpdateGHelperStatus();
-                    lastGHelperCheck = DateTime.UtcNow;
-                }
-
-                // 3. Read Controller State
-                XInputNative.XINPUT_STATE state = default;
-                bool connected = false;
-
-                if (controllerIndex == 99)
-                {
-                    for (uint i = 0; i < 4; i++)
-                    {
-                        if (XInputNative.XInputGetState(i, out state) == 0)
+                        var writeTime = File.GetLastWriteTime(ConfigFilePath);
+                        if (writeTime > lastConfigWriteTime)
                         {
-                            controllerIndex = i;
-                            connected = true;
-                            break;
-                        }
-                    }
-                }
-                else
-                {
-                    connected = (XInputNative.XInputGetState(controllerIndex, out state) == 0);
-                    if (!connected)
-                    {
-                        controllerIndex = 99; // Reset search
-                    }
-                }
-
-                _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
-                _currentRtVal = connected ? state.Gamepad.bRightTrigger : (byte)0;
-
-                // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
-                if (connected && _config.EnableStartBackToggle)
-                {
-                    bool startPressed = (state.Gamepad.wButtons & 0x0010) != 0;
-                    bool backPressed = (state.Gamepad.wButtons & 0x0020) != 0;
-
-                    if (startPressed && backPressed)
-                    {
-                        _hotkeyHoldTicks++;
-                        if (_hotkeyHoldTicks >= 80 && !_hotkeyTriggered) // 800ms (at 10ms poll)
-                        {
-                            _manualSuspend = !_manualSuspend;
-                            _hotkeyTriggered = true;
-                            
-                            // Safe reset
-                            TransitionTo(Direction.None);
-                            ReleaseAllButtons();
-                            
-                            // Sound beep feedback
-                            try
-                            {
-                                Console.Beep(_manualSuspend ? 800 : 1200, 250);
-                            }
-                            catch { }
-                            
-                            // Tell UI thread to update tray icon
+                            LoadConfiguration();
+                            lastConfigWriteTime = writeTime;
+                            // Notify UI thread to update tray icon status
                             _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
                         }
                     }
-                    else
-                    {
-                        _hotkeyHoldTicks = 0;
-                        _hotkeyTriggered = false;
-                    }
-                }
 
-                // Calibration sampling
-                if (connected && _calibrating)
-                {
-                    _calibrateSumRX += state.Gamepad.sThumbRX;
-                    _calibrateSumRY += state.Gamepad.sThumbRY;
-                    _calibrateSumLX += state.Gamepad.sThumbLX;
-                    _calibrateSumLY += state.Gamepad.sThumbLY;
-                    _calibrateCount++;
-                }
-
-                // 5. Update Snapping State & Send Keyboard/Mouse Inputs
-                if (connected)
-                {
-                    bool prevMappingActive = _mappingActive;
-                    HelperMode prevLastResolvedMode = _lastResolvedMode;
-                    string prevActiveProcess = _lastActiveProcess;
-                    
-                    string activeProcess = GetActiveProcessName().ToLower();
-                    _lastActiveProcess = activeProcess;
-                    
-                    HelperMode resolvedMode = _baseMode;
-                    bool isOskVisible = IsTouchKeyboardVisible();
-                    if (isOskVisible)
+                    // 2. Poll GHelper mode and state (every 200ms)
+                    if ((DateTime.UtcNow - lastGHelperCheck).TotalMilliseconds >= 200)
                     {
-                        resolvedMode = HelperMode.Gamepad;
-                        _lastActiveProcess = "tabtip (osk)";
+                        UpdateGHelperStatus();
+                        lastGHelperCheck = DateTime.UtcNow;
                     }
-                    else if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var appModeStr))
+
+                    // 3. Read Controller State from all connected controllers
+                    XInputNative.XINPUT_STATE state = default;
+                    bool connected = false;
+
+                    // --- Read from all XInput controllers ---
+                    for (uint i = 0; i < 4; i++)
                     {
-                        if (Enum.TryParse<HelperMode>(appModeStr, true, out var appMode))
+                        if (XInputNative.XInputGetState(i, out var xiState) == 0)
                         {
-                            resolvedMode = appMode;
-                        }
-                    }
-                    _lastResolvedMode = resolvedMode;
-
-                    // Evaluate actual state of mapping
-                    if (_manualSuspend)
-                    {
-                        _mappingActive = false;
-                    }
-                    else if (resolvedMode == HelperMode.Gamepad)
-                    {
-                        _mappingActive = false;
-                    }
-                    else
-                    {
-                        // Decide whether to send keyboard/mouse signals or directly send gamepad signals
-                        // based on GHelper's auto mode logic and fullscreen detection.
-                        bool isGame = IsForegroundWindowFullscreen();
-                        bool shouldSuspend = isGame;
-
-                        if (_config.AutoSuspendWithGHelper)
-                        {
-                            // If GHelper is in Auto Mode, coordinate with GHelper's decision (Gamepad mode = game)
-                            if (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
+                            if (!connected)
                             {
-                                shouldSuspend = true;
+                                state = xiState;
+                                connected = true;
+                            }
+                            else
+                            {
+                                MergeState(ref state, xiState);
                             }
                         }
-
-                        if (shouldSuspend)
-                        {
-                            _mappingActive = false; // Directly send gamepad signals
-                        }
-                        else
-                        {
-                            _mappingActive = true; // Send corresponding keyboard/mouse signals
-                        }
                     }
 
-                    // If active state, process, or resolved mode changed, notify UI thread to redraw tray icon
-                    if (_mappingActive != prevMappingActive || _lastResolvedMode != prevLastResolvedMode || activeProcess != prevActiveProcess)
+                    // --- Read from DInput controllers ---
+                    if ((DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
                     {
-                        Log($"[PollLoop] State changed: MappingActive={prevMappingActive}->{_mappingActive}, ResolvedMode={prevLastResolvedMode}->{_lastResolvedMode}, ActiveProcess='{prevActiveProcess}'->'{activeProcess}' (OskVisible={isOskVisible})");
-
-                        _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
-
-                        // Transitioning INTO inactive (game/suspended): clear all mode state so
-                        // no residual effects carry over into the game.
-                        if (prevMappingActive && !_mappingActive)
+                        _lastDInputScanTime = DateTime.UtcNow;
+                        var activeDInputDevices = DInputDevice.EnumerateDevices();
+                        
+                        lock (_diDevices)
                         {
-                            _layer2Active         = false;
-                            _precisionMouseActive = false;
-                            _scrollModeActive     = false;
-                            _scrollLastTime       = DateTime.MinValue;
-                            // Close the quick-action overlay if it happens to be open
-                            _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
-                            HideL2HintOverlay();
-                        }
-                    }
-
-                    bool isGamepadOverrideApp = false;
-                    if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var overrideModeStr))
-                    {
-                        if (overrideModeStr.Equals("Gamepad", StringComparison.OrdinalIgnoreCase))
-                        {
-                            isGamepadOverrideApp = true;
-                        }
-                    }
-                    bool keyboardOverrideTriggered = isOskVisible || isGamepadOverrideApp;
-
-                    if (_config.ControlHardwareMode)
-                    {
-                        if (keyboardOverrideTriggered)
-                        {
-                            if (!_keyboardOverrideActive)
+                            // 1. Remove disconnected devices
+                            for (int d = _diDevices.Count - 1; d >= 0; d--)
                             {
-                                _keyboardOverrideActive = true;
-                                _modeBeforeKeyboardOverride = _ghelperPhysicalMode == 1 ? (byte)1 : (byte)3;
-                                
-                                // Only send HID write if controller is not already in Gamepad Mode (1)
-                                if (_ghelperPhysicalMode != 1)
+                                var dev = _diDevices[d];
+                                if (!activeDInputDevices.Any(x => x.Guid == dev.Guid))
                                 {
-                                    Log($"[PollLoop] Keyboard or override app became active (Osk={isOskVisible}, App={activeProcess}). Overriding hardware mode from {_ghelperPhysicalMode} to Gamepad (1). Mode to restore later: {_modeBeforeKeyboardOverride}");
-                                    AsusHardwareController.SetMode(1);
+                                    Log($"[DInput] Device removed: \"{dev.ProductName}\" ({dev.Guid})");
+                                    dev.Dispose();
+                                    _diDevices.RemoveAt(d);
+                                }
+                            }
+
+                            // 2. Add new devices (excluding ROG Ally built-in gamepad to avoid double-processing)
+                            foreach (var info in activeDInputDevices)
+                            {
+                                if (_diDevices.Any(x => x.Guid == info.Guid))
+                                    continue;
+
+                                // Skip ROG Ally built-in controller
+                                if (info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) || 
+                                    info.Name.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    continue;
+                                }
+
+                                var newDev = new DInputDevice();
+                                if (newDev.Initialize(info.Guid, info.Name))
+                                {
+                                    Log($"[DInput] Game controller \"{info.Name}\" successfully initialized.");
+                                    _diDevices.Add(newDev);
                                 }
                                 else
                                 {
-                                    Log($"[PollLoop] Keyboard active, but controller is already in Gamepad Mode (1). Skipping redundant HID write.");
+                                    newDev.Dispose();
                                 }
-                            }
-                        }
-                        else
-                        {
-                            if (_keyboardOverrideActive)
-                            {
-                                _keyboardOverrideActive = false;
-                                Log("[PollLoop] Keyboard or override app closed. Keeping controller in Gamepad Mode (1) per user request.");
                             }
                         }
                     }
 
-                    // Process Game Mode Combination Mappings (Always processed to ensure release is caught)
-                    ProcessGameModeCombos(state.Gamepad.wButtons);
-
-                    if (_mappingActive)
+                    // Poll all active DInput devices and merge their state
+                    lock (_diDevices)
                     {
-                        // Process Left Stick -> Key Snapping
-                        if (_config.EnableLeftStickMapping)
+                        for (int d = _diDevices.Count - 1; d >= 0; d--)
                         {
-                            ProcessLeftStickInput(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                            var dev = _diDevices[d];
+                            var diState = dev.GetState(
+                                _dinputDeadzone,
+                                _diMapLX, _diMapLY,
+                                _diMapRX, _diMapRY,
+                                _diMapLT, _diMapRT,
+                                _diTrigCombined);
+
+                            if (diState.Connected)
+                            {
+                                XInputNative.XINPUT_STATE diStateConverted = default;
+                                diStateConverted.Gamepad.sThumbLX = diState.sThumbLX;
+                                diStateConverted.Gamepad.sThumbLY = diState.sThumbLY;
+                                diStateConverted.Gamepad.sThumbRX = diState.sThumbRX;
+                                diStateConverted.Gamepad.sThumbRY = diState.sThumbRY;
+                                diStateConverted.Gamepad.wButtons = diState.wButtons;
+                                diStateConverted.Gamepad.bLeftTrigger = diState.bLeftTrigger;
+                                diStateConverted.Gamepad.bRightTrigger = diState.bRightTrigger;
+
+                                if (!connected)
+                                {
+                                    state = diStateConverted;
+                                    connected = true;
+                                }
+                                else
+                                {
+                                    MergeState(ref state, diStateConverted);
+                                }
+                            }
+                            else
+                            {
+                                Log($"[DInput] Device disconnected: \"{dev.ProductName}\" ({dev.Guid})");
+                                dev.Dispose();
+                                _diDevices.RemoveAt(d);
+                                _lastDInputScanTime = DateTime.UtcNow; // force scan sooner
+                            }
+                        }
+                    }
+
+                    _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
+                    _currentRtVal = connected ? state.Gamepad.bRightTrigger : (byte)0;
+
+                    // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
+                    if (connected && _config.EnableStartBackToggle)
+                    {
+                        bool startPressed = (state.Gamepad.wButtons & 0x0010) != 0;
+                        bool backPressed = (state.Gamepad.wButtons & 0x0020) != 0;
+
+                        if (startPressed && backPressed)
+                        {
+                            _hotkeyHoldTicks++;
+                            if (_hotkeyHoldTicks >= 80 && !_hotkeyTriggered) // 800ms (at 10ms poll)
+                            {
+                                _manualSuspend = !_manualSuspend;
+                                _hotkeyTriggered = true;
+
+                                // Safe reset
+                                TransitionTo(Direction.None);
+                                ReleaseAllButtons();
+
+                                // Sound beep feedback
+                                try
+                                {
+                                    Console.Beep(_manualSuspend ? 800 : 1200, 250);
+                                }
+                                catch { }
+
+                                // Tell UI thread to update tray icon
+                                _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
+                            }
+                        }
+                        else
+                        {
+                            _hotkeyHoldTicks = 0;
+                            _hotkeyTriggered = false;
+                        }
+                    }
+
+                    // Calibration sampling
+                    if (connected && _calibrating)
+                    {
+                        _calibrateSumRX += state.Gamepad.sThumbRX;
+                        _calibrateSumRY += state.Gamepad.sThumbRY;
+                        _calibrateSumLX += state.Gamepad.sThumbLX;
+                        _calibrateSumLY += state.Gamepad.sThumbLY;
+                        _calibrateCount++;
+                    }
+
+                    // 5. Update Snapping State & Send Keyboard/Mouse Inputs
+                    if (connected)
+                    {
+                        bool prevMappingActive = _mappingActive;
+                        HelperMode prevLastResolvedMode = _lastResolvedMode;
+                        string prevActiveProcess = _lastActiveProcess;
+
+                        string activeProcess = GetActiveProcessName().ToLower();
+                        _lastActiveProcess = activeProcess;
+
+                        HelperMode resolvedMode = _baseMode;
+                        bool isOskVisible = IsTouchKeyboardVisible();
+                        if (isOskVisible)
+                        {
+                            resolvedMode = HelperMode.Gamepad;
+                            _lastActiveProcess = "tabtip (osk)";
+                        }
+                        else if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var appModeStr))
+                        {
+                            if (Enum.TryParse<HelperMode>(appModeStr, true, out var appMode))
+                            {
+                                resolvedMode = appMode;
+                            }
+                        }
+                        _lastResolvedMode = resolvedMode;
+
+                        // Evaluate actual state of mapping
+                        if (_manualSuspend)
+                        {
+                            _mappingActive = false;
+                        }
+                        else if (resolvedMode == HelperMode.Gamepad)
+                        {
+                            _mappingActive = false;
+                        }
+                        else
+                        {
+                            // Decide whether to send keyboard/mouse signals or directly send gamepad signals
+                            // based on GHelper's auto mode logic and fullscreen detection.
+                            bool isGame = IsForegroundWindowFullscreen();
+                            bool shouldSuspend = isGame;
+
+                            if (_config.AutoSuspendWithGHelper)
+                            {
+                                // If GHelper is in Auto Mode, coordinate with GHelper's decision (Gamepad mode = game)
+                                if (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
+                                {
+                                    shouldSuspend = true;
+                                }
+                            }
+
+                            if (shouldSuspend)
+                            {
+                                _mappingActive = false; // Directly send gamepad signals
+                            }
+                            else
+                            {
+                                _mappingActive = true; // Send corresponding keyboard/mouse signals
+                            }
+                        }
+
+                        // If active state, process, or resolved mode changed, notify UI thread to redraw tray icon
+                        if (_mappingActive != prevMappingActive || _lastResolvedMode != prevLastResolvedMode || activeProcess != prevActiveProcess)
+                        {
+                            Log($"[PollLoop] State changed: MappingActive={prevMappingActive}->{_mappingActive}, ResolvedMode={prevLastResolvedMode}->{_lastResolvedMode}, ActiveProcess='{prevActiveProcess}'->'{activeProcess}' (OskVisible={isOskVisible})");
+
+                            _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
+
+                            // Transitioning INTO inactive (game/suspended): clear all mode state so
+                            // no residual effects carry over into the game.
+                            if (prevMappingActive && !_mappingActive)
+                            {
+                                _layer2Active = false;
+                                // Close the quick-action overlay if it happens to be open
+                                _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+                                HideL2HintOverlay();
+                            }
+                        }
+
+                        bool isGamepadOverrideApp = false;
+                        if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var overrideModeStr))
+                        {
+                            if (overrideModeStr.Equals("Gamepad", StringComparison.OrdinalIgnoreCase))
+                            {
+                                isGamepadOverrideApp = true;
+                            }
+                        }
+                        bool keyboardOverrideTriggered = isOskVisible || isGamepadOverrideApp;
+
+                        if (_config.ControlHardwareMode)
+                        {
+                            if (keyboardOverrideTriggered)
+                            {
+                                if (!_keyboardOverrideActive)
+                                {
+                                    _keyboardOverrideActive = true;
+                                    _modeBeforeKeyboardOverride = _ghelperPhysicalMode == 1 ? (byte)1 : (byte)3;
+
+                                    // Only send HID write if controller is not already in Gamepad Mode (1)
+                                    if (_ghelperPhysicalMode != 1)
+                                    {
+                                        Log($"[PollLoop] Keyboard or override app became active (Osk={isOskVisible}, App={activeProcess}). Overriding hardware mode from {_ghelperPhysicalMode} to Gamepad (1). Mode to restore later: {_modeBeforeKeyboardOverride}");
+                                        AsusHardwareController.SetMode(1);
+                                    }
+                                    else
+                                    {
+                                        Log($"[PollLoop] Keyboard active, but controller is already in Gamepad Mode (1). Skipping redundant HID write.");
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                if (_keyboardOverrideActive)
+                                {
+                                    _keyboardOverrideActive = false;
+                                    Log("[PollLoop] Keyboard or override app closed. Keeping controller in Gamepad Mode (1) per user request.");
+                                }
+                            }
+                        }
+
+                        // Process Game Mode Combination Mappings (Always processed to ensure release is caught)
+                        ProcessGameModeCombos(state.Gamepad.wButtons);
+
+                        if (_mappingActive)
+                        {
+                            // Process Left Stick -> Key Snapping
+                            if (_config.EnableLeftStickMapping)
+                            {
+                                ProcessLeftStickInput(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                            }
+                            else
+                            {
+                                TransitionTo(Direction.None);
+                            }
+
+                            // Process Right Stick -> Mouse movement
+                            if (_config.EnableRightStickMouse)
+                            {
+                                ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                            }
+
+                            // Process Buttons mapping
+                            if (_config.EnableButtonMappings)
+                            {
+                                ProcessButtons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLY);
+
+                                // Handle repeating buttons
+                                if (_repeatingButtonName != null)
+                                {
+                                    if (_activeButtonMappings.TryGetValue(_repeatingButtonName, out var mapping))
+                                    {
+                                        double elapsed = (DateTime.UtcNow - _buttonLastEventTime).TotalMilliseconds;
+                                        double freqScale = GetLtFrequencyScale();
+                                        double targetDelay = _config.RepeatDelayMs * freqScale;
+                                        double targetInterval = _config.RepeatIntervalMs * freqScale;
+
+                                        if (!_buttonIsRepeating)
+                                        {
+                                            if (elapsed >= targetDelay)
+                                            {
+                                                ExecuteButtonAction(mapping, true);
+                                                _buttonLastEventTime = DateTime.UtcNow;
+                                                _buttonIsRepeating = true;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            if (elapsed >= targetInterval)
+                                            {
+                                                ExecuteButtonAction(mapping, true);
+                                                _buttonLastEventTime = DateTime.UtcNow;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                ReleaseAllButtons();
+                            }
                         }
                         else
                         {
                             TransitionTo(Direction.None);
-                        }
-
-                        // Process Right Stick -> Mouse movement
-                        if (_config.EnableRightStickMouse)
-                        {
-                            ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
-                        }
-
-                        // Process Buttons mapping
-                        if (_config.EnableButtonMappings)
-                        {
-                            ProcessButtons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLY);
-                            
-                            // Handle repeating buttons
-                            if (_repeatingButtonName != null)
-                            {
-                                if (_activeButtonMappings.TryGetValue(_repeatingButtonName, out var mapping))
-                                {
-                                    double elapsed = (DateTime.UtcNow - _buttonLastEventTime).TotalMilliseconds;
-                                    double freqScale = GetLtFrequencyScale();
-                                    double targetDelay = _config.RepeatDelayMs * freqScale;
-                                    double targetInterval = _config.RepeatIntervalMs * freqScale;
-
-                                    if (!_buttonIsRepeating)
-                                    {
-                                        if (elapsed >= targetDelay)
-                                        {
-                                            ExecuteButtonAction(mapping, true);
-                                            _buttonLastEventTime = DateTime.UtcNow;
-                                            _buttonIsRepeating = true;
-                                        }
-                                    }
-                                    else
-                                    {
-                                        if (elapsed >= targetInterval)
-                                        {
-                                            ExecuteButtonAction(mapping, true);
-                                            _buttonLastEventTime = DateTime.UtcNow;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
                             ReleaseAllButtons();
                         }
                     }
@@ -714,46 +846,40 @@ namespace JoyGlide
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
                     }
-                }
-                else
-                {
-                    TransitionTo(Direction.None);
-                    ReleaseAllButtons();
-                }
 
-                // Always-on button processing: runs regardless of _mappingActive or GHelper mode.
-                // Any button mapped to ShowQuickActions fires even in Gamepad/suspended mode.
-                if (connected)
-                {
-                    foreach (var kvp in _config.ButtonMappings)
+                    // Always-on button processing: runs regardless of _mappingActive or GHelper mode.
+                    // Any button mapped to ShowQuickActions fires even in Gamepad/suspended mode.
+                    if (connected)
                     {
-                        if (!kvp.Value.Action.Equals("ShowQuickActions", StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        if (!XInputButtons.TryGetValue(kvp.Key, out ushort mask)) continue;
-
-                        bool nowPressed = (state.Gamepad.wButtons & mask) != 0;
-                        string alwaysKey = kvp.Key + "_always";
-                        _prevButtonStates.TryGetValue(alwaysKey, out bool wasPressed);
-
-                        if (nowPressed != wasPressed)
-                            Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
-                        if (nowPressed && !wasPressed && !_mappingActive)
+                        foreach (var kvp in _config.ButtonMappings)
                         {
-                            // Suppress in game context: GHelper auto-mode switched to Gamepad (= game running)
-                            // or fullscreen app detected. Only show overlay in desktop/suspended contexts.
-                            bool isGameContext = (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
-                                                 || IsForegroundWindowFullscreen();
-                            if (!isGameContext)
-                                ShowQuickActionOverlay();
-                        }
-                        _prevButtonStates[alwaysKey] = nowPressed;
-                    }
-                }
+                            if (!kvp.Value.Action.Equals("ShowQuickActions", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            if (!XInputButtons.TryGetValue(kvp.Key, out ushort mask)) continue;
 
-                // Slow down polling if disconnected or inactive to preserve battery
-                // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
-                Thread.Sleep((connected && _mappingActive) ? 10 : 50);
-            }
+                            bool nowPressed = (state.Gamepad.wButtons & mask) != 0;
+                            string alwaysKey = kvp.Key + "_always";
+                            _prevButtonStates.TryGetValue(alwaysKey, out bool wasPressed);
+
+                            if (nowPressed != wasPressed)
+                                Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
+                            if (nowPressed && !wasPressed && !_mappingActive)
+                            {
+                                // Suppress in game context: GHelper auto-mode switched to Gamepad (= game running)
+                                // or fullscreen app detected. Only show overlay in desktop/suspended contexts.
+                                bool isGameContext = (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
+                                                     || IsForegroundWindowFullscreen();
+                                if (!isGameContext)
+                                    ShowQuickActionOverlay();
+                            }
+                            _prevButtonStates[alwaysKey] = nowPressed;
+                        }
+                    }
+
+                    // Slow down polling if disconnected or inactive to preserve battery
+                    // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
+                    Thread.Sleep((connected && _mappingActive) ? 10 : 50);
+                }
             }
             catch (Exception ex)
             {
@@ -810,7 +936,7 @@ namespace JoyGlide
             {
                 IntPtr hwnd = GetForegroundWindow();
                 if (hwnd == IntPtr.Zero) return "";
-                
+
                 // Double protection: Check window class name first to detect touch keyboard instantly
                 StringBuilder classBuilder = new StringBuilder(256);
                 if (GetClassName(hwnd, classBuilder, classBuilder.Capacity) > 0)
@@ -844,7 +970,7 @@ namespace JoyGlide
                         CloseHandle(hProcess);
                     }
                 }
-                
+
                 // Fallback to standard diagnostics process
                 using (var process = System.Diagnostics.Process.GetProcessById((int)pid))
                 {
@@ -863,7 +989,7 @@ namespace JoyGlide
             bool visible = IsWindowVisible(hwnd);
             int cloaked = 0;
             int hr = DwmGetWindowAttribute(hwnd, 14, out cloaked, sizeof(int)); // 14 = DWMWA_CLOAKED
-            
+
             if (log)
             {
                 Log($"[KeyboardDetect] Checking '{name}' (HWND: 0x{hwnd.ToString("X")}): IsWindowVisible={visible}, Cloaked={cloaked} (hr=0x{hr:X})");
@@ -880,10 +1006,10 @@ namespace JoyGlide
         private static bool IsTextInputHostWindow(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero) return false;
-            
+
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return false;
-            
+
             string processName = "";
             IntPtr hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (int)pid);
             if (hProcess != IntPtr.Zero)
@@ -903,7 +1029,7 @@ namespace JoyGlide
                     CloseHandle(hProcess);
                 }
             }
-            
+
             if (string.IsNullOrEmpty(processName))
             {
                 try
@@ -915,7 +1041,7 @@ namespace JoyGlide
                 }
                 catch { }
             }
-            
+
             return processName == "textinputhost";
         }
 
@@ -1025,7 +1151,7 @@ namespace JoyGlide
                 if (_config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
                     return l2Mapping;
 
-                // 3. No Layer 2 defined → fall through to normal lookup below
+                // 3. No Layer 2 defined ??fall through to normal lookup below
             }
 
             // --- Normal lookup ---
@@ -1049,10 +1175,10 @@ namespace JoyGlide
         private static ushort ParseKeyName(string keyName)
         {
             if (string.IsNullOrWhiteSpace(keyName)) return 0;
-            
+
             // Normalize key name strings
             string normalized = keyName.Trim().ToLower();
-            
+
             switch (normalized)
             {
                 case "ctrl":
@@ -1233,6 +1359,10 @@ namespace JoyGlide
 
         private static void ProcessLeftStickInput(short sThumbLX, short sThumbLY)
         {
+            // When the quick-action overlay is open, the left stick is owned by the overlay
+            // navigator. Skipping here prevents the normal key-snap pipeline from also
+            // sending arrow keys to the foreground window.
+            if (_quickActionOverlayVisible) return;
             double x = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
             double y = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
             double magnitude = Math.Sqrt(x * x + y * y);
@@ -1506,6 +1636,9 @@ namespace JoyGlide
 
         private static void ProcessRightStickInput(short sThumbRX, short sThumbRY, short sThumbLX, short sThumbLY)
         {
+            // When the quick-action overlay is open, suppress mouse output so the right
+            // stick can be repurposed for overlay navigation without also dragging the cursor.
+            if (_quickActionOverlayVisible) return;
             double rawX = Math.Clamp(sThumbRX - _config.RStickDriftOffsetX, -32767, 32767);
             double rawY = Math.Clamp(sThumbRY - _config.RStickDriftOffsetY, -32767, 32767);
             double rawMag = Math.Sqrt(rawX * rawX + rawY * rawY);
@@ -1673,25 +1806,48 @@ namespace JoyGlide
             }
 
             double speed;
-            if (_config.EnablePiecewiseMouseCurve)
+            switch (_config.MouseCurveMode)
             {
-                double threshold = _config.PiecewiseMouseThreshold;
-                double lowSpeedMax = _config.PiecewiseMouseLowSpeedMax;
-                double curveMultiplier;
-                if (adjustedMag <= threshold)
-                {
-                    curveMultiplier = (adjustedMag / threshold) * lowSpeedMax;
-                }
-                else
-                {
-                    double t = (adjustedMag - threshold) / (1.0 - threshold);
-                    curveMultiplier = lowSpeedMax + t * (1.0 - lowSpeedMax);
-                }
-                speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
-            }
-            else
-            {
-                speed = Math.Pow(adjustedMag, _config.MouseSpeedExponent) * _config.MouseSpeed * timeMultiplier;
+                case MouseCurveMode.Linear:
+                    speed = adjustedMag * _config.MouseSpeed * timeMultiplier;
+                    break;
+
+                case MouseCurveMode.Piecewise:
+                    {
+                        double threshold = _config.PiecewiseMouseThreshold;
+                        double lowSpeedMax = _config.PiecewiseMouseLowSpeedMax;
+                        double curveMultiplier;
+                        if (adjustedMag <= threshold)
+                        {
+                            curveMultiplier = threshold > 0
+                                ? (adjustedMag / threshold) * lowSpeedMax
+                                : lowSpeedMax;
+                        }
+                        else
+                        {
+                            double t = (1.0 - threshold) > 0
+                                ? (adjustedMag - threshold) / (1.0 - threshold)
+                                : 0.0;
+                            curveMultiplier = lowSpeedMax + t * (1.0 - lowSpeedMax);
+                        }
+                        speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
+                        break;
+                    }
+
+                case MouseCurveMode.SCurve:
+                    {
+                        // Smoothstep S-curve: 3m^2 - 2m^3, then a steeper end via 1-(1-m)^2.
+                        // This gives a gentle start, a near-linear middle, and a soft top.
+                        double s = adjustedMag * adjustedMag * (3.0 - 2.0 * adjustedMag);
+                        double curveMultiplier = s * s; // bias toward ends while staying smooth
+                        speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
+                        break;
+                    }
+
+                case MouseCurveMode.Exponential:
+                default:
+                    speed = Math.Pow(adjustedMag, _config.MouseSpeedExponent) * _config.MouseSpeed * timeMultiplier;
+                    break;
             }
 
             // Apply dual-stick directional speed scaling or precision modifier
@@ -1781,18 +1937,6 @@ namespace JoyGlide
             if (!string.IsNullOrEmpty(activeProc) && _config.AppSpecificMouseSpeed.TryGetValue(activeProc, out double appSpd))
                 speed = appSpd;
 
-            // Precision mouse mode multiplier (applied after per-app speed)
-            if (_precisionMouseActive)
-                speed *= _config.PrecisionMouseMultiplier;
-
-            // Scroll mode (precision mode takes priority: if LT_Hard is held, LT also fires
-            // but we want precision mouse movement, not scrolling)
-            if (_scrollModeActive && !_precisionMouseActive)
-            {
-                ProcessScrollMode(x, y, magnitude, timeMultiplier);
-                return;
-            }
-
             // Target coordinates, apply YAxisRatio for widescreen aspect ratio correction (e.g. 1920x1080)
             double targetMoveX = (x / magnitude) * speed;
             double targetMoveY = (-y / magnitude) * speed * GetEffectiveYAxisRatio();
@@ -1833,19 +1977,6 @@ namespace JoyGlide
             }
         }
 
-        private static void ProcessScrollMode(double x, double y, double magnitude, double timeMultiplier)
-        {
-            double elapsed = (DateTime.UtcNow - _scrollLastTime).TotalMilliseconds;
-            if (elapsed < 50) return;
-            _scrollLastTime = DateTime.UtcNow;
-            double adj = (magnitude * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
-            double speed = Math.Pow(adj, 1.5) * 3.0 * timeMultiplier;
-            int scrollV = (int)Math.Round((-y / magnitude) * speed * 120);
-            int scrollH = (int)Math.Round(( x / magnitude) * speed * 120);
-            if (scrollV != 0) InputSimulator.SendMouseScroll(scrollV);
-            if (scrollH != 0) InputSimulator.SendMouseScrollH(scrollH);
-        }
-
         #endregion
 
         #region Button Remapping Engine
@@ -1878,39 +2009,39 @@ namespace JoyGlide
             }
 
             // --- DPad: detect diagonals first, then suppress conflicting cardinals ---
-            bool dUp    = (wButtons & 0x0001) != 0;
-            bool dDown  = (wButtons & 0x0002) != 0;
-            bool dLeft  = (wButtons & 0x0004) != 0;
+            bool dUp = (wButtons & 0x0001) != 0;
+            bool dDown = (wButtons & 0x0002) != 0;
+            bool dLeft = (wButtons & 0x0004) != 0;
             bool dRight = (wButtons & 0x0008) != 0;
 
-            bool diagLU = dLeft  && dUp;
-            bool diagLD = dLeft  && dDown;
+            bool diagLU = dLeft && dUp;
+            bool diagLD = dLeft && dDown;
             bool diagRU = dRight && dUp;
             bool diagRD = dRight && dDown;
             bool anyDiag = diagLU || diagLD || diagRU || diagRD;
 
-            ProcessButtonState("DPadLeftUp",    diagLU);
-            ProcessButtonState("DPadLeftDown",  diagLD);
-            ProcessButtonState("DPadRightUp",   diagRU);
+            ProcessButtonState("DPadLeftUp", diagLU);
+            ProcessButtonState("DPadLeftDown", diagLD);
+            ProcessButtonState("DPadRightUp", diagRU);
             ProcessButtonState("DPadRightDown", diagRD);
 
             // When a diagonal is active, suppress both its cardinal components so they
             // don't also fire their own mappings (e.g. DPadLeft alone).
-            ProcessButtonState("DPadUp",    anyDiag ? false : dUp);
-            ProcessButtonState("DPadDown",  anyDiag ? false : dDown);
-            ProcessButtonState("DPadLeft",  anyDiag ? false : dLeft);
+            ProcessButtonState("DPadUp", anyDiag ? false : dUp);
+            ProcessButtonState("DPadDown", anyDiag ? false : dDown);
+            ProcessButtonState("DPadLeft", anyDiag ? false : dLeft);
             ProcessButtonState("DPadRight", anyDiag ? false : dRight);
 
             // Analog trigger zones (exclusive: only one fires at a time)
             byte ltLight = _config.TriggerLightThreshold;
-            byte ltHard  = _config.TriggerHardThreshold;
+            byte ltHard = _config.TriggerHardThreshold;
             // Hard zone fires as an additional event on top of the light zone.
-            // Do NOT use mutually-exclusive ranges — that would cause a spurious
+            // Do NOT use mutually-exclusive ranges ??that would cause a spurious
             // release + re-press of the light-zone action when crossing the threshold.
             ProcessButtonState("LT_Hard", lt >= ltHard);
-            ProcessButtonState("LT",      lt >= ltLight);
+            ProcessButtonState("LT", lt >= ltLight);
             ProcessButtonState("RT_Hard", rt >= ltHard);
-            ProcessButtonState("RT",      rt >= ltLight);
+            ProcessButtonState("RT", rt >= ltLight);
 
             LogTriggerValue("LT", lt);
             LogTriggerValue("RT", rt);
@@ -1943,13 +2074,13 @@ namespace JoyGlide
                     _lbPressStart = DateTime.UtcNow;
                     _lbComboTriggered = false;
                     Log("[Buttons] LB Shift Hold -> activating Layer 2");
-                    ExecuteButtonAction(new ButtonAction { Action = "ScrollModeHold" }, true);
+                    _layer2Active = true;
                     ShowL2HintOverlay();
                 }
                 else
                 {
                     Log("[Buttons] LB Shift Release -> deactivating Layer 2");
-                    ExecuteButtonAction(new ButtonAction { Action = "ScrollModeHold" }, false);
+                    _layer2Active = false;
                     HideL2HintOverlay();
                     if (!_lbComboTriggered && _lbPressStart != DateTime.MinValue && (DateTime.UtcNow - _lbPressStart).TotalMilliseconds < 400)
                     {
@@ -1981,11 +2112,11 @@ namespace JoyGlide
                     {
                         effectiveMapping = mapping.DoubleTapAction;
                         _buttonLastReleaseTime.Remove(btnName); // reset so next is single
-                        Log($"[Buttons] Double-tap: {btnName} → {effectiveMapping.Action} ({effectiveMapping.Label})");
+                        Log($"[Buttons] Double-tap: {btnName} ??{effectiveMapping.Action} ({effectiveMapping.Label})");
                     }
 
                     _activeButtonMappings[btnName] = effectiveMapping;
-                    Log($"[Buttons] Press: {btnName} → {effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
+                    Log($"[Buttons] Press: {btnName} ??{effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
                     ExecuteButtonAction(effectiveMapping, true);
 
                     // Handle repeating trigger (KeyPress with Turbo, or MouseScroll actions)
@@ -2012,7 +2143,7 @@ namespace JoyGlide
                 // Retrieve the exact mapping that was resolved on press to ensure clean key release
                 if (_activeButtonMappings.TryGetValue(btnName, out var mapping))
                 {
-                    Log($"[Buttons] Release: {btnName} → {mapping.Action} ({mapping.Label})");
+                    Log($"[Buttons] Release: {btnName} ??{mapping.Action} ({mapping.Label})");
                     ExecuteButtonAction(mapping, false);
                     _activeButtonMappings.Remove(btnName);
                 }
@@ -2146,24 +2277,6 @@ namespace JoyGlide
                     }
                 }
             }
-            else if (mapping.Action.Equals("PrecisionMouseHold", StringComparison.OrdinalIgnoreCase))
-            {
-                _precisionMouseActive = isPressed;
-                _layer2Active = _precisionMouseActive || _scrollModeActive;
-            }
-            else if (mapping.Action.Equals("PrecisionMouseToggle", StringComparison.OrdinalIgnoreCase))
-            {
-                if (isPressed) { _precisionMouseActive = !_precisionMouseActive; _layer2Active = _precisionMouseActive || _scrollModeActive; }
-            }
-            else if (mapping.Action.Equals("ScrollModeHold", StringComparison.OrdinalIgnoreCase))
-            {
-                _scrollModeActive = isPressed;
-                _layer2Active = _precisionMouseActive || _scrollModeActive;
-            }
-            else if (mapping.Action.Equals("ScrollModeToggle", StringComparison.OrdinalIgnoreCase))
-            {
-                if (isPressed) { _scrollModeActive = !_scrollModeActive; _layer2Active = _precisionMouseActive || _scrollModeActive; }
-            }
             else if (mapping.Action.Equals("CalibrateStick", StringComparison.OrdinalIgnoreCase))
             {
                 if (isPressed) StartStickCalibration();
@@ -2198,7 +2311,7 @@ namespace JoyGlide
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
                     @"microsoft shared\ink\TabTip.exe"
                 );
-                
+
                 if (File.Exists(tabTipPath))
                 {
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -2221,7 +2334,7 @@ namespace JoyGlide
         private static void StartStickCalibration()
         {
             if (_calibrating) return;
-            Log("[Calibration] Starting — keep both sticks at rest for 2 seconds...");
+            Log("[Calibration] Starting ??keep both sticks at rest for 2 seconds...");
             _calibrateCount = 0;
             _calibrateSumRX = _calibrateSumRY = _calibrateSumLX = _calibrateSumLY = 0;
             _calibrating = true;
@@ -2322,26 +2435,26 @@ namespace JoyGlide
         }
 
         private static DateTime _ovStickLastMove = DateTime.MinValue;
-        private const int OV_STICK_DEADZONE  = 8000;
+        private const int OV_STICK_DEADZONE = 8000;
         private const int OV_STICK_REPEAT_MS = 150;
 
         private static void HandleOverlayInput(ushort wButtons, short thumbLY = 0)
         {
-            bool dUp   = (wButtons & 0x0001) != 0;
+            bool dUp = (wButtons & 0x0001) != 0;
             bool dDown = (wButtons & 0x0002) != 0;
-            bool a     = (wButtons & 0x1000) != 0;
-            bool b     = (wButtons & 0x2000) != 0;
+            bool a = (wButtons & 0x1000) != 0;
+            bool b = (wButtons & 0x2000) != 0;
 
             // DPad edge-trigger navigation
-            if (dUp   && !_ovPrevUp)   _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(-1), null);
-            if (dDown && !_ovPrevDown) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(1),  null);
-            if (a     && !_ovPrevA)    _uiSyncContext?.Post(_ => _quickActionOverlay?.Confirm(), null);
-            if (b     && !_ovPrevB)    _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(),  null);
+            if (dUp && !_ovPrevUp) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(-1), null);
+            if (dDown && !_ovPrevDown) _uiSyncContext?.Post(_ => _quickActionOverlay?.MoveSelection(1), null);
+            if (a && !_ovPrevA) _uiSyncContext?.Post(_ => _quickActionOverlay?.Confirm(), null);
+            if (b && !_ovPrevB) _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
 
             _ovPrevUp = dUp; _ovPrevDown = dDown; _ovPrevA = a; _ovPrevB = b;
 
             // Left stick navigation with auto-repeat
-            bool stickUp   = thumbLY >  OV_STICK_DEADZONE;
+            bool stickUp = thumbLY > OV_STICK_DEADZONE;
             bool stickDown = thumbLY < -OV_STICK_DEADZONE;
 
             if (stickUp || stickDown)
@@ -2471,32 +2584,33 @@ namespace JoyGlide
             _config.EnableLStickAxisLock = false;
             _config.EnableTerminalAxisLock = true;
             _config.VerticalSectorAngleDegrees = 110.0;
-            
+
             // Linearity Optimizations
             _config.EnableDynamicMouseSmoothing = true;
             _config.MinMouseSmoothingFactor = 0.05;
             _config.MaxMouseSmoothingFactor = 0.85;
+            _config.MouseCurveMode = MouseCurveMode.Linear;
             _config.EnablePiecewiseMouseCurve = false;
             _config.PiecewiseMouseThreshold = 0.60;
             _config.PiecewiseMouseLowSpeedMax = 0.30;
             _config.EnableAmplitudeDependentAcceleration = true;
             _config.MouseAccelerationMagnitudeThreshold = 0.50;
             _config.AutoDetectMouseYAxisRatio = true;
-            
+
             _config.EnableEllipticalDeadzone = true;
             _config.RStickDeadzoneX = 0;
             _config.RStickDeadzoneY = 0;
             _config.EnableMouseInertia = false;
             _config.MouseInertiaDeceleration = 300.0;
             _config.MouseInertiaThreshold = 5.0;
-            
+
             _config.EnableDualStickPrecision = true;
             _config.DualStickPrecisionReductionLimit = 0.70;
-            
+
             _config.EnableDualStickDirectionalSpeed = true;
             _config.DualStickSameDirectionBoostLimit = 0.50;
             _config.DualStickOppositeDirectionReductionLimit = 0.70;
-            
+
             _config.EnableLtFrequencyScaling = true;
             _config.LtFrequencyBoostLimit = 0.80;
             _config.EnableLtMouseSpeedTransition = false;
@@ -2506,16 +2620,16 @@ namespace JoyGlide
             _config.EnableRtMouseSpeedTransition = false;
             _config.RtMouseDecelFactor = 1.00;
             _config.RtMouseAccelFactor = 2.00;
-            
+
             _config.EnableLtSmoothingControl = true;
             _config.LtExtremeSmoothingTarget = 0.03;
-            
+
             _config.AppSpecificModes["tabtip"] = "Gamepad";
             _config.AppSpecificModes["textinputhost"] = "Gamepad";
             _config.AppSpecificModes["osk"] = "Gamepad";
-            
+
             _config.FullscreenWhitelist = new List<string> { "chrome", "firefox" };
-            
+
             _config.ButtonMappings["A"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Enter", Turbo = true, Label = "Enter" };
             _config.ButtonMappings["B"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Esc", Turbo = true, Label = "Escape" };
             _config.ButtonMappings["X"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Backspace", Turbo = true, Label = "Backspace" };
@@ -2539,30 +2653,30 @@ namespace JoyGlide
             var browserSpecificMappings = new Dictionary<string, ButtonAction>
             {
                 {
-                    "DPadRight", 
-                    new ButtonAction 
-                    { 
-                        Action = "ComboPress", 
+                    "DPadRight",
+                    new ButtonAction
+                    {
+                        Action = "ComboPress",
                         VirtualKeys = new List<string> { "Ctrl", "T" },
-                        Label = "Ctrl + T" 
+                        Label = "Ctrl + T"
                     }
                 }
             };
-            
+
             _config.AppSpecificMappings["chrome"] = browserSpecificMappings;
             _config.AppSpecificMappings["firefox"] = new Dictionary<string, ButtonAction>(browserSpecificMappings);
 
             _config.QuickActions = new List<ButtonAction>
             {
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "A" }, Label = "全選 (Ctrl+A)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "X" }, Label = "剪下 (Ctrl+X)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "A" }, Label = "?�選 (Ctrl+A)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "X" }, Label = "?��? (Ctrl+X)" },
                 new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "C" }, Label = "複製 (Ctrl+C)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "V" }, Label = "貼上 (Ctrl+V)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Z" }, Label = "復原 (Ctrl+Z)" },
-                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "重做 (Ctrl+R)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "V" }, Label = "貼�? (Ctrl+V)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Z" }, Label = "復�? (Ctrl+Z)" },
+                new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "?��? (Ctrl+R)" },
             };
             _config.AppSpecificQuickActions = new();
-            _config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵選單" };
+            _config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵?�單" };
 
             _config.LongPressLibraryAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
             _config.LongPressControlCenterAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
@@ -2615,7 +2729,8 @@ namespace JoyGlide
             _config.EnableLStickAxisLock = source.EnableLStickAxisLock;
             _config.EnableTerminalAxisLock = source.EnableTerminalAxisLock;
             _config.VerticalSectorAngleDegrees = source.VerticalSectorAngleDegrees;
-            _config.MouseSpeed         = source.MouseSpeed;
+            _config.MouseSpeed = source.MouseSpeed;
+            _config.MouseCurveMode = source.MouseCurveMode;
             _config.MouseSpeedExponent = source.MouseSpeedExponent;
             _config.MouseAccelerationTime = source.MouseAccelerationTime;
             _config.MouseMaxAccelerationMultiplier = source.MouseMaxAccelerationMultiplier;
@@ -2624,7 +2739,7 @@ namespace JoyGlide
             _config.MouseEdgeBoostThreshold = source.MouseEdgeBoostThreshold;
             _config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
             _config.TriggerLightThreshold = source.TriggerLightThreshold;
-            _config.TriggerHardThreshold  = source.TriggerHardThreshold;
+            _config.TriggerHardThreshold = source.TriggerHardThreshold;
 
             // Linearity Optimizations
             _config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
@@ -2643,10 +2758,10 @@ namespace JoyGlide
             _config.EnableMouseInertia = source.EnableMouseInertia;
             _config.MouseInertiaDeceleration = source.MouseInertiaDeceleration;
             _config.MouseInertiaThreshold = source.MouseInertiaThreshold;
-            
+
             _config.EnableDualStickPrecision = source.EnableDualStickPrecision;
             _config.DualStickPrecisionReductionLimit = source.DualStickPrecisionReductionLimit;
-            
+
             _config.EnableDualStickDirectionalSpeed = source.EnableDualStickDirectionalSpeed;
             _config.DualStickSameDirectionBoostLimit = source.DualStickSameDirectionBoostLimit;
             _config.DualStickOppositeDirectionReductionLimit = source.DualStickOppositeDirectionReductionLimit;
@@ -2660,23 +2775,27 @@ namespace JoyGlide
             _config.EnableRtMouseSpeedTransition = source.EnableRtMouseSpeedTransition;
             _config.RtMouseDecelFactor = source.RtMouseDecelFactor;
             _config.RtMouseAccelFactor = source.RtMouseAccelFactor;
-            
+
             _config.EnableLtSmoothingControl = source.EnableLtSmoothingControl;
             _config.LtExtremeSmoothingTarget = source.LtExtremeSmoothingTarget;
-            
+
             _config.EnableLeftStickMapping = source.EnableLeftStickMapping;
             _config.EnableRightStickMouse = source.EnableRightStickMouse;
             _config.EnableButtonMappings = source.EnableButtonMappings;
-            
+
             _config.AutoSuspendWithGHelper = source.AutoSuspendWithGHelper;
             _config.EnableStartBackToggle = source.EnableStartBackToggle;
-            
+
+            // Note: EnablePiecewiseMouseCurve is no longer consumed at runtime; it is preserved
+            // here so older config files keep their key. Set MouseCurveMode = "Piecewise" to
+            // actually use the piecewise curve.
+
             if (!string.IsNullOrEmpty(source.KeyMode))
                 _config.KeyMode = source.KeyMode;
-                
+
             if (!string.IsNullOrEmpty(source.BaseMode))
                 _config.BaseMode = source.BaseMode;
-                
+
             _config.ControlHardwareMode = source.ControlHardwareMode;
 
             // Merge FullscreenWhitelist
@@ -2753,7 +2872,7 @@ namespace JoyGlide
                 }
             }
 
-            _config.LibraryButtonVK      = source.LibraryButtonVK;
+            _config.LibraryButtonVK = source.LibraryButtonVK;
             _config.CommandCenterButtonVK = source.CommandCenterButtonVK;
 
             if (source.QuickActions != null && source.QuickActions.Count > 0)
@@ -2786,7 +2905,11 @@ namespace JoyGlide
                 if (File.Exists(ConfigFilePath))
                 {
                     string json = File.ReadAllText(ConfigFilePath);
-                    var config = JsonSerializer.Deserialize<AppConfig>(json);
+                    var options = new JsonSerializerOptions
+                    {
+                        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: true) }
+                    };
+                    var config = JsonSerializer.Deserialize<AppConfig>(json, options);
                     if (config != null)
                     {
                         MergeConfiguration(config);
@@ -2804,7 +2927,11 @@ namespace JoyGlide
                         }
 
                         _libraryVK = _config.LibraryButtonVK;
-                        _ccVK      = _config.CommandCenterButtonVK;
+                        _ccVK = _config.CommandCenterButtonVK;
+
+                        // Parse DInput axis mapping
+                        ParseDInputConfig(_config.DInput);
+
                         return;
                     }
                 }
@@ -2814,7 +2941,35 @@ namespace JoyGlide
             // If file does not exist, save the default config to config.json
             ParseConfigurationKeys(_config);
             ApplyModeMappings(_config);
+            ParseDInputConfig(_config.DInput);
             SaveConfiguration();
+        }
+
+        internal static void ParseDInputConfig(DInputConfig cfg)
+        {
+            static DInputDevice.AxisSource Parse(string s) => s?.ToLowerInvariant() switch
+            {
+                "x" => DInputDevice.AxisSource.X,
+                "y" => DInputDevice.AxisSource.Y,
+                "z" => DInputDevice.AxisSource.Z,
+                "rx" => DInputDevice.AxisSource.Rx,
+                "ry" => DInputDevice.AxisSource.Ry,
+                "rz" => DInputDevice.AxisSource.Rz,
+                "slider0" => DInputDevice.AxisSource.Slider0,
+                "slider1" => DInputDevice.AxisSource.Slider1,
+                _ => DInputDevice.AxisSource.None,
+            };
+
+            _dinputDeadzone = cfg.Deadzone;
+            _diMapLX = Parse(cfg.AxisLX);
+            _diMapLY = Parse(cfg.AxisLY);
+            _diMapRX = Parse(cfg.AxisRX);
+            _diMapRY = Parse(cfg.AxisRY);
+            _diMapLT = Parse(cfg.AxisLT);
+            _diMapRT = Parse(cfg.AxisRT);
+            _diTrigCombined = cfg.TrigCombined;
+
+            Log($"[DInput] Config loaded: deadzone={_dinputDeadzone}, LX={cfg.AxisLX}, LY={cfg.AxisLY}, RX={cfg.AxisRX}, RY={cfg.AxisRY}, LT={cfg.AxisLT}, RT={cfg.AxisRT}, TrigCombined={_diTrigCombined}");
         }
 
         internal static void SaveConfiguration()
@@ -2822,7 +2977,11 @@ namespace JoyGlide
             try
             {
                 _config.BaseMode = _baseMode.ToString();
-                var options = new JsonSerializerOptions { WriteIndented = true };
+                var options = new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+                };
                 string json = JsonSerializer.Serialize(_config, options);
                 File.WriteAllText(ConfigFilePath, json);
             }
@@ -2842,10 +3001,10 @@ namespace JoyGlide
             else // Default to ArrowKeys
             {
                 config.KeyMode = "ArrowKeys";
-                config.ActiveKeys[Direction.Up] = new KeyMapping { VirtualKey = (ushort)Keys.Up, IsExtended = true, Label = "UP (▲)" };
-                config.ActiveKeys[Direction.Down] = new KeyMapping { VirtualKey = (ushort)Keys.Down, IsExtended = true, Label = "DOWN (▼)" };
-                config.ActiveKeys[Direction.Left] = new KeyMapping { VirtualKey = (ushort)Keys.Left, IsExtended = true, Label = "LEFT (◀)" };
-                config.ActiveKeys[Direction.Right] = new KeyMapping { VirtualKey = (ushort)Keys.Right, IsExtended = true, Label = "RIGHT (▶)" };
+                config.ActiveKeys[Direction.Up] = new KeyMapping { VirtualKey = (ushort)Keys.Up, IsExtended = true, Label = "UP (??" };
+                config.ActiveKeys[Direction.Down] = new KeyMapping { VirtualKey = (ushort)Keys.Down, IsExtended = true, Label = "DOWN (??" };
+                config.ActiveKeys[Direction.Left] = new KeyMapping { VirtualKey = (ushort)Keys.Left, IsExtended = true, Label = "LEFT (?�)" };
+                config.ActiveKeys[Direction.Right] = new KeyMapping { VirtualKey = (ushort)Keys.Right, IsExtended = true, Label = "RIGHT (??" };
             }
         }
 
@@ -2981,7 +3140,7 @@ namespace JoyGlide
                 }
 
                 Log($"[HID Listener] Found target device PID: 0x{targetDevice.ProductID:X4}. Attempting to open read stream...");
-                
+
                 HidStream? readStream = null;
                 try
                 {
@@ -3021,7 +3180,7 @@ namespace JoyGlide
                             Log($"[HID Listener] Read error: {ex.Message}");
                             break;
                         }
-                        
+
                         if (data.Length > 1 && data[0] == 0x5A)
                         {
                             int eventId = data[1];
@@ -3071,7 +3230,7 @@ namespace JoyGlide
                     // Cancel existing timer
                     _longPressTimer?.Dispose();
 
-                    // Command Center button (166) mapping removed — pass through to ASUS system.
+                    // Command Center button (166) mapping removed ??pass through to ASUS system.
                     if (eventId == 166) return;
                 }
                 else

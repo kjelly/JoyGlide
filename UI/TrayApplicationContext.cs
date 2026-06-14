@@ -11,8 +11,9 @@ namespace JoyGlide
     {
         private NotifyIcon _trayIcon;
         private ContextMenuStrip _contextMenu;
-        
+
         private ToolStripMenuItem _modeItem;
+        private Form _messageWindow;
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern bool DestroyIcon(IntPtr handle);
@@ -22,20 +23,41 @@ namespace JoyGlide
             Program._trayContext = this;
             Program._uiSyncContext = SynchronizationContext.Current;
 
+            _messageWindow = new Form
+            {
+                ShowInTaskbar = false,
+                FormBorderStyle = FormBorderStyle.None,
+                Width = 0,
+                Height = 0,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-10000, -10000)
+            };
+            _messageWindow.Show();
+            Program.TrayWindowHandle = _messageWindow.Handle;
+
             // Create Context Menu
             _contextMenu = new ContextMenuStrip();
-            
+
             _modeItem = new ToolStripMenuItem("按壓鍵: 方向鍵 (ArrowKeys)", null, ToggleMode);
             _contextMenu.Items.Add(_modeItem);
-            
-            _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) => {
+
+            _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) =>
+            {
                 Program.LoadConfiguration();
                 UpdateTrayUI();
             }));
             _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
-            
+
             _contextMenu.Items.Add(new ToolStripSeparator());
-            
+
+            _contextMenu.Items.Add(new ToolStripMenuItem("設定...", null, (s, e) =>
+            {
+                var form = new SettingsForm();
+                form.ShowDialog();
+            }));
+
+            _contextMenu.Items.Add(new ToolStripSeparator());
+
             _contextMenu.Items.Add(new ToolStripMenuItem("結束程式", null, ExitApp));
 
             // Create Tray Icon
@@ -45,7 +67,7 @@ namespace JoyGlide
                 Text = "ROG Ally X Stick Snap Helper",
                 Visible = true
             };
-            
+
             UpdateTrayUI();
             _trayIcon.DoubleClick += ToggleMappingStatus;
         }
@@ -53,13 +75,13 @@ namespace JoyGlide
         private void ToggleMappingStatus(object? sender, EventArgs e)
         {
             Program._manualSuspend = !Program._manualSuspend;
-            
+
             // Release all simulated inputs immediately when suspending
             Program.TransitionTo(Direction.None);
             Program.ReleaseAllButtons();
-            
+
             UpdateTrayUI();
-            
+
             try
             {
                 Console.Beep(Program._manualSuspend ? 800 : 1200, 200);
@@ -74,7 +96,7 @@ namespace JoyGlide
             Program.TransitionTo(Direction.None);
             Program.ReleaseAllButtons();
             UpdateTrayUI();
-            
+
             try
             {
                 Console.Beep(1000, 150);
@@ -112,7 +134,7 @@ namespace JoyGlide
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                
+
                 Brush brush = active ? Brushes.DeepSkyBlue : Brushes.Gray;
                 g.FillEllipse(brush, 1, 1, 14, 14);
                 g.DrawEllipse(active ? Pens.White : Pens.DarkGray, 1, 1, 14, 14);
@@ -161,6 +183,7 @@ namespace JoyGlide
         private void ExitApp(object? sender, EventArgs e)
         {
             Program.Shutdown();
+            _messageWindow.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             Application.Exit();

@@ -9,7 +9,7 @@ namespace JoyGlide
         // Trigger analog zones: LT/RT light press fires between Light and Hard thresholds,
         // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.
         public byte TriggerLightThreshold { get; set; } = 30;
-        public byte TriggerHardThreshold  { get; set; } = 180;
+        public byte TriggerHardThreshold { get; set; } = 180;
         public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
         public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
         public int RepeatDelayMs { get; set; } = 200;
@@ -30,10 +30,13 @@ namespace JoyGlide
         public bool EnableTerminalAxisLock { get; set; } = true;
         public double VerticalSectorAngleDegrees { get; set; } = 110.0;
         public double MouseSpeed { get; set; } = 20.0;
-        // Exponent for the stick-to-speed curve.
-        // 1.0 = linear, 2.0 = quadratic (default), 3.0 = cubic (larger = slower at small deflections, faster at full push)
+        // Right-stick deflection → cursor-speed curve. See MouseCurveMode for semantics.
+        // Default Linear is the most intuitive for desktop cursor use.
+        public MouseCurveMode MouseCurveMode { get; set; } = MouseCurveMode.Linear;
+        // Power-curve exponent used when MouseCurveMode = Exponential.
+        // 1.0 = linear, 2.0 = quadratic, 3.0 = cubic (larger = slower at small deflections, faster at full push)
         public double MouseSpeedExponent { get; set; } = 2.5;
-        public double PrecisionMouseMultiplier { get; set; } = 0.3;
+        // Time-based accel ramp (independent of the curve). 0 disables ramping.
         public double MouseAccelerationTime { get; set; } = 0.0;
         public double MouseMaxAccelerationMultiplier { get; set; } = 1.0;
         public double MouseSmoothingFactor { get; set; } = 0.2;
@@ -45,6 +48,7 @@ namespace JoyGlide
         public bool EnableDynamicMouseSmoothing { get; set; } = true;
         public double MinMouseSmoothingFactor { get; set; } = 0.05;
         public double MaxMouseSmoothingFactor { get; set; } = 0.85;
+        // Piecewise-curve parameters used when MouseCurveMode = Piecewise.
         public bool EnablePiecewiseMouseCurve { get; set; } = false;
         public double PiecewiseMouseThreshold { get; set; } = 0.60;
         public double PiecewiseMouseLowSpeedMax { get; set; } = 0.30;
@@ -95,7 +99,7 @@ namespace JoyGlide
         public bool AutoSuspendWithGHelper { get; set; } = true;  // Set true to cooperate with GHelper
         public bool EnableStartBackToggle { get; set; } = true;    // Press Start+Back to toggle active/inactive mapping
         public string KeyMode { get; set; } = "ArrowKeys";        // ArrowKeys, WASD, Custom
-        
+
         public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto
         public bool ControlHardwareMode { get; set; } = true;
         public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox" };
@@ -125,7 +129,35 @@ namespace JoyGlide
 
         public List<GameModeComboMapping> GameModeMappings { get; set; } = new();
 
+        // DInput fallback configuration — maps winmm axes to XInput equivalents
+        // for Bluetooth controllers that don't speak XInput.
+        public DInputConfig DInput { get; set; } = new();
+
         [JsonIgnore]
         public Dictionary<Direction, KeyMapping> ActiveKeys { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Configuration for DInput fallback controller support.
+    /// See PInvoke/DInputAdapter.cs for axis source semantics.
+    /// </summary>
+    public class DInputConfig
+    {
+        /// <summary>Axis deadzone in DInput units. Default 4000.</summary>
+        public int Deadzone { get; set; } = 4000;
+        /// <summary>DInput axis for left stick X. One of: X, Y, Z, Rx, Ry, Rz, Slider0, Slider1, None.</summary>
+        public string AxisLX { get; set; } = "X";
+        /// <summary>DInput axis for left stick Y.</summary>
+        public string AxisLY { get; set; } = "Y";
+        /// <summary>DInput axis for right stick X.</summary>
+        public string AxisRX { get; set; } = "Z";
+        /// <summary>DInput axis for right stick Y. Typically Rz for Xbox-style pads.</summary>
+        public string AxisRY { get; set; } = "Rz";
+        /// <summary>DInput axis for left trigger. Try Z or Slider0.</summary>
+        public string AxisLT { get; set; } = "None";
+        /// <summary>DInput axis for right trigger. Try Rz or Slider1.</summary>
+        public string AxisRT { get; set; } = "None";
+        /// <summary>When true, LT and RT share one axis (split at center).</summary>
+        public bool TrigCombined { get; set; } = false;
     }
 }
