@@ -49,6 +49,9 @@ namespace JoyGlide
         // Button tracking
         private static readonly Dictionary<string, bool> _prevButtonStates = new();
 
+        // DPad debounce (filters transient diagonals — see DpadDebouncer / ProcessButtons).
+        private static readonly DpadDebouncer _dpadDebouncer = new();
+
         // Track which mapping was resolved on press to release it safely
         private static readonly Dictionary<string, ButtonAction> _activeButtonMappings = new();
 
@@ -1270,32 +1273,60 @@ namespace JoyGlide
             return false;
         }
 
+        /// <summary>
+        /// Scope keys for a focused process, in lookup-precedence order:
+        /// the exact process name first, then any process group(s) it belongs to.
+        /// App-specific dictionaries are probed in this order before the global default.
+        /// </summary>
+        internal static List<string> GetScopeKeys(string activeProcess)
+        {
+            var keys = new List<string>();
+            if (string.IsNullOrEmpty(activeProcess)) return keys;
+            keys.Add(activeProcess);
+            if (_config.ProcessGroups != null)
+            {
+                foreach (var kv in _config.ProcessGroups)
+                {
+                    if (kv.Value == null) continue;
+                    foreach (var member in kv.Value)
+                    {
+                        if (string.Equals(member, activeProcess, StringComparison.OrdinalIgnoreCase))
+                        {
+                            keys.Add(kv.Key);
+                            break;
+                        }
+                    }
+                }
+            }
+            return keys;
+        }
+
         private static ButtonAction? GetActiveMapping(string btnName)
         {
             string activeProcess = GetActiveProcessName().ToLower();
+            var scopeKeys = GetScopeKeys(activeProcess);
 
-            // --- Layer 2 lookup (only when LT held and button is eligible) ---
+            // --- Layer 2 lookup (only when LB held and button is eligible) ---
             if (_layer2Active && _layer2Eligible.Contains(btnName))
             {
-                // 1. App-specific Layer 2
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    _config.AppSpecificLayer2Mappings.TryGetValue(activeProcess, out var appL2) &&
-                    appL2.TryGetValue(btnName, out var appL2Mapping))
-                    return appL2Mapping;
+                // 1. App-specific / group Layer 2 (process key wins over group key)
+                foreach (var key in scopeKeys)
+                    if (_config.AppSpecificLayer2Mappings.TryGetValue(key, out var appL2) &&
+                        appL2.TryGetValue(btnName, out var appL2Mapping))
+                        return appL2Mapping;
 
                 // 2. Global Layer 2
                 if (_config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
                     return l2Mapping;
 
-                // 3. No Layer 2 defined ??fall through to normal lookup below
+                // 3. No Layer 2 defined — fall through to normal lookup below
             }
 
             // --- Normal lookup ---
-            // App-specific mapping
-            if (!string.IsNullOrEmpty(activeProcess) &&
-                _config.AppSpecificMappings.TryGetValue(activeProcess, out var appMappings) &&
-                appMappings.TryGetValue(btnName, out var appMapping))
-                return appMapping;
+            foreach (var key in scopeKeys)
+                if (_config.AppSpecificMappings.TryGetValue(key, out var appMappings) &&
+                    appMappings.TryGetValue(btnName, out var appMapping))
+                    return appMapping;
 
             // Global default mapping
             if (_config.ButtonMappings.TryGetValue(btnName, out var defaultMapping))
@@ -2160,12 +2191,11 @@ namespace JoyGlide
                 appMaps = _config.AppSpecificRightStickGestures;
             }
 
-            if (appMaps != null && !string.IsNullOrEmpty(activeProcess) &&
-                appMaps.TryGetValue(activeProcess, out var appMap) &&
-                appMap.TryGetValue(dir, out var appAction))
-            {
-                return appAction;
-            }
+            if (appMaps != null)
+                foreach (var key in GetScopeKeys(activeProcess))
+                    if (appMaps.TryGetValue(key, out var appMap) &&
+                        appMap.TryGetValue(dir, out var appAction))
+                        return appAction;
 
             if (map != null && map.TryGetValue(dir, out var action))
                 return action;
@@ -2198,12 +2228,13 @@ namespace JoyGlide
                 appLists = _config.AppSpecificRightStickGestureSequences;
             }
 
-            if (appLists != null && !string.IsNullOrEmpty(activeProcess) &&
-                appLists.TryGetValue(activeProcess, out var appList))
-            {
-                var appAction = MatchSequence(appList, seq);
-                if (appAction != null) return appAction;
-            }
+            if (appLists != null)
+                foreach (var key in GetScopeKeys(activeProcess))
+                    if (appLists.TryGetValue(key, out var appList))
+                    {
+                        var appAction = MatchSequence(appList, seq);
+                        if (appAction != null) return appAction;
+                    }
 
             return MatchSequence(list, seq);
         }
@@ -2518,11 +2549,21 @@ namespace JoyGlide
                 ProcessButtonState(btnName, isPressed);
             }
 
+            // --- DPad debounce: only DIAGONALS are debounced; cardinals and the
+            //     neutral (released) state commit immediately.  A transient
+            //     diagonal during a cardinal press/transition (e.g. up momentarily
+            //     reading up-left) never confirms, so it can't steal the cardinal
+            //     scroll or fire a diagonal action.  Committing cardinals/neutral
+            //     immediately also prevents a stale diagonal from sticking when you
+            //     roll from one direction to another, and never eats quick taps.
+            ushort dpadCommitted = _dpadDebouncer.Update(
+                (ushort)(wButtons & 0x000F), Environment.TickCount64, _config.DpadDebounceMs);
+
             // --- DPad: detect diagonals first, then suppress conflicting cardinals ---
-            bool dUp = (wButtons & 0x0001) != 0;
-            bool dDown = (wButtons & 0x0002) != 0;
-            bool dLeft = (wButtons & 0x0004) != 0;
-            bool dRight = (wButtons & 0x0008) != 0;
+            bool dUp = (dpadCommitted & 0x0001) != 0;
+            bool dDown = (dpadCommitted & 0x0002) != 0;
+            bool dLeft = (dpadCommitted & 0x0004) != 0;
+            bool dRight = (dpadCommitted & 0x0008) != 0;
 
             bool diagLU = dLeft && dUp;
             bool diagLD = dLeft && dDown;
@@ -3307,7 +3348,7 @@ namespace JoyGlide
             };
         }
 
-        private static void MergeConfiguration(AppConfig source)
+        internal static void MergeConfiguration(AppConfig source)
         {
             // Override simple properties if they are present or not default
             _config.Deadzone = source.Deadzone;
@@ -3315,6 +3356,7 @@ namespace JoyGlide
             _config.KeepAngleThresholdDegrees = source.KeepAngleThresholdDegrees;
             _config.RepeatDelayMs = source.RepeatDelayMs;
             _config.RepeatIntervalMs = source.RepeatIntervalMs;
+            _config.DpadDebounceMs = source.DpadDebounceMs;
             _config.EnableLStickDynamicRepeat = source.EnableLStickDynamicRepeat;
             _config.LStickRepeatIntervalMaxMs = source.LStickRepeatIntervalMaxMs;
             _config.LStickRepeatDelayMaxMs = source.LStickRepeatDelayMaxMs;
@@ -3470,6 +3512,14 @@ namespace JoyGlide
                     foreach (var btnKvp in kvp.Value)
                         dest[btnKvp.Key] = btnKvp.Value;
                 }
+            }
+
+            // Merge process groups (group name → member process names).
+            if (source.ProcessGroups != null)
+            {
+                _config.ProcessGroups.Clear();
+                foreach (var kvp in source.ProcessGroups)
+                    _config.ProcessGroups[kvp.Key] = new List<string>(kvp.Value ?? new List<string>());
             }
 
             // Merge Stick Gesture settings (these were previously NOT merged, so

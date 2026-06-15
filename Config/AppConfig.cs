@@ -14,6 +14,9 @@ namespace JoyGlide
         public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
         public int RepeatDelayMs { get; set; } = 200;
         public int RepeatIntervalMs { get; set; } = 60;
+        // DPad debounce: the DPad direction must stay stable this long (ms) before
+        // it fires, filtering transient diagonals on near-cardinal presses. 0 = off.
+        public int DpadDebounceMs { get; set; } = 30;
         public bool EnableLStickDynamicRepeat { get; set; } = true;
         public int LStickRepeatIntervalMaxMs { get; set; } = 400;
         public int LStickRepeatDelayMaxMs { get; set; } = 400;
@@ -107,6 +110,15 @@ namespace JoyGlide
 
         public Dictionary<string, ButtonAction> ButtonMappings { get; set; } = new();
         public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificMappings { get; set; } = new();
+
+        // Process groups: group name → member process names (lowercase, no .exe).
+        // Any app-specific dictionary below (mappings / Layer 2 / gestures) may be
+        // keyed by a GROUP name as well as a process name.  A focused process
+        // resolves in order: exact process key → group key(s) it belongs to →
+        // global default.  This lets one "browser" / "terminal" config cover many
+        // programs without duplication, while a process-specific key can still
+        // override the group for that one program.
+        public Dictionary<string, List<string>> ProcessGroups { get; set; } = new();
 
         // Layer 2 mappings — active while LT (scroll/precision) is held.
         // Only A/B/X/Y and DPad are eligible; unset buttons fall back to normal mappings.

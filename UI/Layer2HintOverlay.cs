@@ -143,11 +143,11 @@ namespace JoyGlide
 
         private static ButtonAction? GetLayer2Mapping(string btnName, string activeProcess)
         {
-            // 1. App-specific Layer 2
-            if (!string.IsNullOrEmpty(activeProcess) &&
-                Program._config.AppSpecificLayer2Mappings.TryGetValue(activeProcess, out var appL2) &&
-                appL2.TryGetValue(btnName, out var appL2Mapping))
-                return appL2Mapping;
+            // 1. App-specific / group Layer 2 (process key wins over group key)
+            foreach (var key in Program.GetScopeKeys(activeProcess))
+                if (Program._config.AppSpecificLayer2Mappings.TryGetValue(key, out var appL2) &&
+                    appL2.TryGetValue(btnName, out var appL2Mapping))
+                    return appL2Mapping;
 
             // 2. Global Layer 2
             if (Program._config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
@@ -156,42 +156,31 @@ namespace JoyGlide
             return null;
         }
 
-        // Mirror Program.LookupGestureAction: app-specific overrides win over global.
+        // Mirror Program.LookupGestureAction: process/group overrides win over global.
         private static ButtonAction? GetStickGesture(StickGestureOverlay.Stick stick, Direction dir, string activeProcess)
         {
-            if (stick == StickGestureOverlay.Stick.Left)
-            {
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    Program._config.AppSpecificLeftStickGestures.TryGetValue(activeProcess, out var app) &&
-                    app.TryGetValue(dir, out var a)) return a;
-                if (Program._config.LeftStickGestures.TryGetValue(dir, out var g)) return g;
-            }
-            else
-            {
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    Program._config.AppSpecificRightStickGestures.TryGetValue(activeProcess, out var app) &&
-                    app.TryGetValue(dir, out var a)) return a;
-                if (Program._config.RightStickGestures.TryGetValue(dir, out var g)) return g;
-            }
-            return null;
+            var appMaps = stick == StickGestureOverlay.Stick.Left
+                ? Program._config.AppSpecificLeftStickGestures
+                : Program._config.AppSpecificRightStickGestures;
+            foreach (var key in Program.GetScopeKeys(activeProcess))
+                if (appMaps.TryGetValue(key, out var app) && app.TryGetValue(dir, out var a)) return a;
+
+            var global = stick == StickGestureOverlay.Stick.Left
+                ? Program._config.LeftStickGestures : Program._config.RightStickGestures;
+            return global.TryGetValue(dir, out var g) ? g : null;
         }
 
         private static List<StickGestureSequence> GetStickSequences(StickGestureOverlay.Stick stick, string activeProcess)
         {
-            if (stick == StickGestureOverlay.Stick.Left)
-            {
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    Program._config.AppSpecificLeftStickGestureSequences.TryGetValue(activeProcess, out var app) &&
-                    app.Count > 0) return app;
-                return Program._config.LeftStickGestureSequences ?? new List<StickGestureSequence>();
-            }
-            else
-            {
-                if (!string.IsNullOrEmpty(activeProcess) &&
-                    Program._config.AppSpecificRightStickGestureSequences.TryGetValue(activeProcess, out var app) &&
-                    app.Count > 0) return app;
-                return Program._config.RightStickGestureSequences ?? new List<StickGestureSequence>();
-            }
+            var appLists = stick == StickGestureOverlay.Stick.Left
+                ? Program._config.AppSpecificLeftStickGestureSequences
+                : Program._config.AppSpecificRightStickGestureSequences;
+            foreach (var key in Program.GetScopeKeys(activeProcess))
+                if (appLists.TryGetValue(key, out var app) && app.Count > 0) return app;
+
+            return (stick == StickGestureOverlay.Stick.Left
+                ? Program._config.LeftStickGestureSequences
+                : Program._config.RightStickGestureSequences) ?? new List<StickGestureSequence>();
         }
 
         private static string SequenceArrows(List<Direction> seq)

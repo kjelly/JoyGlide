@@ -70,6 +70,7 @@ namespace JoyGlide
         private Dictionary<string, Dictionary<Direction, ButtonAction>> _snapAppRightG = new();
         private Dictionary<string, List<StickGestureSequence>> _snapAppLeftS = new();
         private Dictionary<string, List<StickGestureSequence>> _snapAppRightS = new();
+        private Dictionary<string, List<string>> _snapProcessGroups = new();
 
         // ── conditional controls (shown / hidden dynamically) ──────────────
         private NumericUpDown? _nudExponent;
@@ -155,6 +156,7 @@ namespace JoyGlide
             _snapAppRightG      = CloneJson(c.AppSpecificRightStickGestures);
             _snapAppLeftS       = CloneJson(c.AppSpecificLeftStickGestureSequences);
             _snapAppRightS      = CloneJson(c.AppSpecificRightStickGestureSequences);
+            _snapProcessGroups  = CloneJson(c.ProcessGroups);
         }
 
         // Generic deep clone via JSON round-trip (used for Discard snapshots).
@@ -241,6 +243,7 @@ namespace JoyGlide
             c.AppSpecificRightStickGestures        = CloneJson(_snapAppRightG);
             c.AppSpecificLeftStickGestureSequences = CloneJson(_snapAppLeftS);
             c.AppSpecificRightStickGestureSequences= CloneJson(_snapAppRightS);
+            c.ProcessGroups                        = CloneJson(_snapProcessGroups);
             // Re-parse: JSON clones drop the [JsonIgnore] ParsedVirtualKeys, so
             // rebuild them or restored button mappings won't fire at runtime.
             Program.ParseConfigurationKeys(c);
@@ -268,6 +271,7 @@ namespace JoyGlide
             _tabs.TabPages.Add(BuildAdvancedTab());
             _tabs.TabPages.Add(BuildStickGesturesTab());
             _tabs.TabPages.Add(BuildMappingsTab());
+            _tabs.TabPages.Add(BuildProcessGroupsTab());
 
             Controls.Add(_tabs);
 
@@ -1182,6 +1186,97 @@ namespace JoyGlide
             return page;
         }
 
+        // ════════════════════════════════════════════════════════════════════
+        //  程式群組 tab — define which processes belong to each group.
+        // ════════════════════════════════════════════════════════════════════
+        private TabPage BuildProcessGroupsTab()
+        {
+            var page = MakeTabPage("程式群組");
+            var t = MakeTable(8);
+            t.Dock = DockStyle.Top; t.AutoSize = true; t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            page.AutoScroll = true;
+            int r = 0;
+
+            var lblInfo = new Label
+            {
+                Text = "群組讓一組程序共用同一套對應（在「按鍵對應」分頁選該群組來編輯動作）。\n" +
+                       "程序名請用小寫、不含 .exe，例如 chrome、notepad、windowsterminal。",
+                AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(3, 2, 3, 8),
+            };
+            t.Controls.Add(lblInfo, 0, r); t.SetColumnSpan(lblInfo, 2); r++;
+
+            var cmbGroup = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 200 };
+            var txtMembers = new TextBox
+            {
+                Multiline = true, Width = 380, Height = 170,
+                ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, WordWrap = false,
+            };
+
+            void ReloadGroups(string? sel = null)
+            {
+                cmbGroup.Items.Clear();
+                foreach (var g in Program._config.ProcessGroups.Keys) cmbGroup.Items.Add(g);
+                if (sel != null && cmbGroup.Items.Contains(sel)) cmbGroup.SelectedItem = sel;
+                else if (cmbGroup.Items.Count > 0) cmbGroup.SelectedIndex = 0;
+                else { cmbGroup.Text = ""; txtMembers.Lines = System.Array.Empty<string>(); }
+            }
+            void LoadMembers()
+            {
+                string g = (cmbGroup.Text ?? "").Trim().ToLower();
+                txtMembers.Lines = Program._config.ProcessGroups.TryGetValue(g, out var mem)
+                    ? mem.ToArray() : System.Array.Empty<string>();
+            }
+
+            var rowTop = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            rowTop.Controls.Add(new Label { Text = "群組:", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
+            rowTop.Controls.Add(cmbGroup);
+            var btnNew = new Button { Text = "新增群組", Width = 80, Height = 24, Margin = new Padding(8, 1, 0, 0) };
+            var btnDel = new Button { Text = "刪除群組", Width = 80, Height = 24, Margin = new Padding(4, 1, 0, 0) };
+            rowTop.Controls.Add(btnNew); rowTop.Controls.Add(btnDel);
+            t.Controls.Add(rowTop, 0, r); t.SetColumnSpan(rowTop, 2); r++;
+
+            var lblMem = new Label { Text = "成員（每行一個程序名）:", AutoSize = true, Margin = new Padding(3, 6, 3, 2) };
+            t.Controls.Add(lblMem, 0, r); t.SetColumnSpan(lblMem, 2); r++;
+            t.Controls.Add(txtMembers, 0, r); t.SetColumnSpan(txtMembers, 2); r++;
+
+            var btnApply = new Button { Text = "套用成員", Width = 90, Height = 26, Margin = new Padding(3, 4, 3, 0) };
+            t.Controls.Add(btnApply, 0, r); t.SetColumnSpan(btnApply, 2); r++;
+
+            cmbGroup.SelectedIndexChanged += (_, _) => LoadMembers();
+            btnApply.Click += (_, _) =>
+            {
+                string g = (cmbGroup.Text ?? "").Trim().ToLower();
+                if (g.Length == 0) { MessageBox.Show("請先選擇或輸入群組名稱。", "JoyGlide"); return; }
+                var list = new List<string>();
+                foreach (var line in txtMembers.Lines)
+                {
+                    string s = line.Trim().ToLower();
+                    if (s.Length > 0 && !list.Contains(s)) list.Add(s);
+                }
+                Program._config.ProcessGroups[g] = list;
+                ReloadGroups(g);
+            };
+            btnNew.Click += (_, _) =>
+            {
+                string g = (cmbGroup.Text ?? "").Trim().ToLower();
+                if (g.Length == 0) { MessageBox.Show("請在群組欄輸入新群組名稱後再按新增。", "JoyGlide"); return; }
+                if (!Program._config.ProcessGroups.ContainsKey(g))
+                    Program._config.ProcessGroups[g] = new List<string>();
+                ReloadGroups(g); LoadMembers();
+            };
+            btnDel.Click += (_, _) =>
+            {
+                string g = (cmbGroup.SelectedItem as string) ?? (cmbGroup.Text ?? "").Trim().ToLower();
+                if (Program._config.ProcessGroups.Remove(g)) { ReloadGroups(); LoadMembers(); }
+            };
+
+            ReloadGroups();
+            LoadMembers();
+
+            page.Controls.Add(t);
+            return page;
+        }
+
         // Builds [label] [action combo] [argument box] bound to get/set delegates.
         private void AddActionEditorRow(TableLayoutPanel t, int row, string label,
             string[] opts, Func<ButtonAction?> get, Action<ButtonAction?> set)
@@ -1342,6 +1437,7 @@ namespace JoyGlide
         {
             var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             var c = Program._config;
+            foreach (var k in c.ProcessGroups.Keys) set.Add(k);
             foreach (var k in c.AppSpecificMappings.Keys) set.Add(k);
             foreach (var k in c.AppSpecificLayer2Mappings.Keys) set.Add(k);
             foreach (var k in c.AppSpecificLeftStickGestures.Keys) set.Add(k);

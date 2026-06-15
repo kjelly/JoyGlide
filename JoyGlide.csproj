@@ -17,6 +17,16 @@
   -->
 
   <ItemGroup>
+    <InternalsVisibleTo Include="JoyGlide.Tests" />
+  </ItemGroup>
+
+  <!-- The unit-test project lives under Tests/; keep its sources out of the app build. -->
+  <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
+  </ItemGroup>
+
+
+  <ItemGroup>
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="System.Management" Version="10.0.8" />
   </ItemGroup>
