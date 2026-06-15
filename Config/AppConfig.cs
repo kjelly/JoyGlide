@@ -113,6 +113,49 @@ namespace JoyGlide
         public Dictionary<string, ButtonAction> Layer2Mappings { get; set; } = new();
         public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificLayer2Mappings { get; set; } = new();
 
+        // ── Layer 2 Stick Gestures (mouse-gesture style) ─────────────────────────
+        // When the Layer 2 modifier (LB) is held, the left and right sticks
+        // stop emitting arrow keys / mouse movement and instead build up a
+        // directional stroke.  When the stick is released back to center the
+        // stroke is matched against the per-stick gesture map and the
+        // corresponding ButtonAction is executed.
+        public bool EnableStickGestures { get; set; } = true;
+
+        // Stick magnitude (0–32767) required to START a new stroke segment.
+        public int GestureStartThreshold { get; set; } = 20000;
+
+        // Stick magnitude below which the stick is considered "at rest" and
+        // the current stroke is COMMITTED.  Should be smaller than StartThreshold
+        // to provide hysteresis and avoid flicker commits.
+        public int GestureReleaseThreshold { get; set; } = 12000;
+
+        // Visual stick gesture overlay (set false to hide the on-screen pad).
+        public bool ShowStickGestureOverlay { get; set; } = true;
+
+        // Per-stick gesture maps.  Key = Direction (Up/Down/Left/Right),
+        // Value = ButtonAction executed when that single-segment gesture
+        // (or a stroke ending in that direction) is committed.
+        public Dictionary<Direction, ButtonAction> LeftStickGestures { get; set; } = new();
+        public Dictionary<Direction, ButtonAction> RightStickGestures { get; set; } = new();
+
+        // App-specific overrides for the per-stick gesture maps.
+        public Dictionary<string, Dictionary<Direction, ButtonAction>> AppSpecificLeftStickGestures { get; set; } = new();
+        public Dictionary<string, Dictionary<Direction, ButtonAction>> AppSpecificRightStickGestures { get; set; } = new();
+
+        // ── Multi-segment stick gestures ─────────────────────────────────────
+        // A single stroke can string several cardinal directions together
+        // (e.g. ↑ → ↓) before being released back to centre.  Each binding maps
+        // an ordered direction sequence to a ButtonAction.  On commit the full
+        // sequence is matched against these lists FIRST (exact, ordered match);
+        // if nothing matches, the engine falls back to the single-direction maps
+        // above using the stroke's final direction (so old configs keep working).
+        public List<StickGestureSequence> LeftStickGestureSequences { get; set; } = new();
+        public List<StickGestureSequence> RightStickGestureSequences { get; set; } = new();
+
+        // App-specific overrides for the multi-segment sequence lists.
+        public Dictionary<string, List<StickGestureSequence>> AppSpecificLeftStickGestureSequences { get; set; } = new();
+        public Dictionary<string, List<StickGestureSequence>> AppSpecificRightStickGestureSequences { get; set; } = new();
+
         // Quick action overlay (shown when LB / ShowQuickActions button fires)
         public List<ButtonAction> QuickActions { get; set; } = new();
         public Dictionary<string, List<ButtonAction>> AppSpecificQuickActions { get; set; } = new();
@@ -144,6 +187,20 @@ namespace JoyGlide
 
         [JsonIgnore]
         public Dictionary<Direction, KeyMapping> ActiveKeys { get; set; } = new();
+    }
+
+    /// <summary>
+    /// A single multi-segment stick-gesture binding: an ordered sequence of
+    /// cardinal directions (e.g. [Up, Right, Down]) and the action it triggers
+    /// when the user draws that exact sequence with one stick while Layer 2 is held.
+    /// </summary>
+    public class StickGestureSequence
+    {
+        /// <summary>Ordered cardinal directions making up the gesture (no consecutive duplicates).</summary>
+        public List<Direction> Sequence { get; set; } = new();
+
+        /// <summary>Action executed when the stroke matches <see cref="Sequence"/> exactly.</summary>
+        public ButtonAction Action { get; set; } = new();
     }
 
     /// <summary>

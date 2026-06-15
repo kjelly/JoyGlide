@@ -184,8 +184,9 @@ namespace JoyGlide
         {
             try
             {
-                string configFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Program.ConfigFileName);
-                System.Diagnostics.Process.Start("notepad.exe", configFilePath);
+                // Open the unified per-user config (see Program.ConfigFilePath),
+                // not an exe-local copy — those no longer take effect.
+                System.Diagnostics.Process.Start("notepad.exe", Program.ConfigFilePath);
             }
             catch { }
         }

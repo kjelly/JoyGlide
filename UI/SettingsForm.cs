@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -49,6 +49,18 @@ namespace JoyGlide
         private double _snapPrecisionLimit;
         private bool _snapDualStickDirectional;
         private bool _snapAmplitudeDependentAccel;
+
+        // ── Stick Gestures snapshots ─────────────────────────────────────────
+        private bool _snapEnableStickGestures;
+        private bool _snapShowStickGestureOverlay;
+        private int  _snapGestureStartThreshold;
+        private int  _snapGestureReleaseThreshold;
+        // Per-(stick, direction) snapshot: action type + argument text.
+        private readonly Dictionary<(StickGestureOverlay.Stick, Direction), (string Action, string Arg)>
+            _snapStickGestures = new();
+        // Deep-copied snapshots of the multi-segment sequence lists (for Discard).
+        private List<StickGestureSequence> _snapLeftStickSequences = new();
+        private List<StickGestureSequence> _snapRightStickSequences = new();
 
         // ── conditional controls (shown / hidden dynamically) ──────────────
         private NumericUpDown? _nudExponent;
@@ -114,6 +126,32 @@ namespace JoyGlide
             _snapPrecisionLimit = c.DualStickPrecisionReductionLimit;
             _snapDualStickDirectional = c.EnableDualStickDirectionalSpeed;
             _snapAmplitudeDependentAccel = c.EnableAmplitudeDependentAcceleration;
+            // Stick gesture snapshots.
+            _snapEnableStickGestures = c.EnableStickGestures;
+            _snapShowStickGestureOverlay = c.ShowStickGestureOverlay;
+            _snapGestureStartThreshold = c.GestureStartThreshold;
+            _snapGestureReleaseThreshold = c.GestureReleaseThreshold;
+            _snapStickGestures.Clear();
+            foreach (var kv in c.LeftStickGestures)
+                _snapStickGestures[(StickGestureOverlay.Stick.Left, kv.Key)] = (kv.Value.Action, kv.Value.Label);
+            foreach (var kv in c.RightStickGestures)
+                _snapStickGestures[(StickGestureOverlay.Stick.Right, kv.Key)] = (kv.Value.Action, kv.Value.Label);
+            _snapLeftStickSequences  = CloneSequences(c.LeftStickGestureSequences);
+            _snapRightStickSequences = CloneSequences(c.RightStickGestureSequences);
+        }
+
+        // Deep-copy a sequence list via JSON round-trip so Discard can restore it
+        // without sharing references with the live config.
+        private static List<StickGestureSequence> CloneSequences(List<StickGestureSequence> src)
+        {
+            if (src == null) return new();
+            try
+            {
+                string json = System.Text.Json.JsonSerializer.Serialize(src);
+                return System.Text.Json.JsonSerializer.Deserialize<List<StickGestureSequence>>(json)
+                       ?? new();
+            }
+            catch { return new(); }
         }
 
         private void RestoreSnapshot()
@@ -150,6 +188,23 @@ namespace JoyGlide
             c.DualStickPrecisionReductionLimit = _snapPrecisionLimit;
             c.EnableDualStickDirectionalSpeed = _snapDualStickDirectional;
             c.EnableAmplitudeDependentAcceleration = _snapAmplitudeDependentAccel;
+            // Stick gesture restore.
+            c.EnableStickGestures = _snapEnableStickGestures;
+            c.ShowStickGestureOverlay = _snapShowStickGestureOverlay;
+            c.GestureStartThreshold = _snapGestureStartThreshold;
+            c.GestureReleaseThreshold = _snapGestureReleaseThreshold;
+            c.LeftStickGestures.Clear();
+            c.RightStickGestures.Clear();
+            foreach (var kv in _snapStickGestures)
+            {
+                var act = new ButtonAction { Action = kv.Value.Action, Label = kv.Value.Arg };
+                if (kv.Key.Item1 == StickGestureOverlay.Stick.Left)
+                    c.LeftStickGestures[kv.Key.Item2] = act;
+                else
+                    c.RightStickGestures[kv.Key.Item2] = act;
+            }
+            c.LeftStickGestureSequences  = CloneSequences(_snapLeftStickSequences);
+            c.RightStickGestureSequences = CloneSequences(_snapRightStickSequences);
         }
 
         // ── Form closing ───────────────────────────────────────────────────
@@ -172,6 +227,7 @@ namespace JoyGlide
             _tabs.TabPages.Add(BuildMouseTab());
             _tabs.TabPages.Add(BuildTriggerTab());
             _tabs.TabPages.Add(BuildAdvancedTab());
+            _tabs.TabPages.Add(BuildStickGesturesTab());
 
             Controls.Add(_tabs);
 
@@ -461,6 +517,461 @@ namespace JoyGlide
         }
 
         // ── Helper: conditional visibility ──────────────────────────────────
+        // ?? Stick Gestures tab ????????????????????????????????????????????????
+        private TabPage BuildStickGesturesTab()
+        {
+            var page = MakeTabPage("?▼?");
+            var t = MakeTable(20);
+            int r = 0;
+
+            // ?? master toggles ?????????????????????????????????????????????
+            var chkEnable = new CheckBox { Text = "??▼? (EnableStickGestures)", AutoSize = true };
+            chkEnable.Checked = Program._config.EnableStickGestures;
+            chkEnable.CheckedChanged += (_, _) =>
+            { Program._config.EnableStickGestures = chkEnable.Checked; };
+            t.Controls.Add(chkEnable, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkEnable, 2);
+
+            var chkShow = new CheckBox { Text = "憿舐內?恍??Ｘ (ShowStickGestureOverlay)", AutoSize = true };
+            chkShow.Checked = Program._config.ShowStickGestureOverlay;
+            chkShow.CheckedChanged += (_, _) =>
+            { Program._config.ShowStickGestureOverlay = chkShow.Checked; };
+            t.Controls.Add(chkShow, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkShow, 2);
+
+            // ?? thresholds ?????????????????????????????????????????????????
+            AddNumeric(t, r++, "韏瑕??瑼?(GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
+                Program._config.GestureStartThreshold,
+                v => { Program._config.GestureStartThreshold = (int)v; });
+
+            AddNumeric(t, r++, "??瑼?(GestureReleaseThreshold, 0-32767)", 0, 32767, 500, 0,
+                Program._config.GestureReleaseThreshold,
+                v => { Program._config.GestureReleaseThreshold = (int)v; });
+
+            // ?? action dropdown options (kept in sync with ButtonAction.Action) ?
+            var actionOptions = new[]
+            {
+                "None", "KeyPress", "ComboPress",
+                "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
+                "MouseScrollUp", "MouseScrollDown",
+                "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
+            };
+
+            // ?? Left-stick gesture map ?????????????????????????????????????
+            var lblL = new Label
+            {
+                Text = "撌行?獢踵???(?? LB ????",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 140, 220),
+            };
+            t.Controls.Add(lblL, 0, r); t.SetColumnSpan(lblL, 2); r++;
+
+            BuildGestureRows(t, ref r, StickGestureOverlay.Stick.Left, actionOptions);
+
+            // ?? Right-stick gesture map ????????????????????????????????????
+            var lblR = new Label
+            {
+                Text = "?單?獢踵???(?? LB ????",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(220, 110, 0),
+            };
+            t.Controls.Add(lblR, 0, r); t.SetColumnSpan(lblR, 2); r++;
+
+            BuildGestureRows(t, ref r, StickGestureOverlay.Stick.Right, actionOptions);
+
+            // ── Multi-segment (combo) gestures ──────────────────────────────
+            var lblSeq = new Label
+            {
+                Text = "多段方向手勢 (依序組合，例：上→右→下)",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 150, 90),
+            };
+            t.Controls.Add(lblSeq, 0, r); t.SetColumnSpan(lblSeq, 2); r++;
+
+            BuildSequenceEditor(t, ref r, StickGestureOverlay.Stick.Left, actionOptions);
+            BuildSequenceEditor(t, ref r, StickGestureOverlay.Stick.Right, actionOptions);
+
+            // ?? hint ??????????????????????????????????????????????????????
+            var hint = new Label
+            {
+                Text = "Hold LB to enter Layer 2.  A gesture pad appears at the bottom of the screen.\n" +
+                       "Push the stick in any direction and release back to centre to commit one gesture;\n" +
+                       "any action bound to that direction fires immediately.  Release LB at any time to\n" +
+                       "exit and restore the original stick behaviour.  The Argument field uses:\n" +
+                       "  KeyPress: a key name (e.g. Enter, A, Tab)\n" +
+                       "  ComboPress: '+'-joined (e.g. Ctrl+C, Alt+F4)\n" +
+                       "  RunProcess: full executable path.",
+                AutoSize = true,
+                MaximumSize = new Size(440, 0),
+                ForeColor = Color.Gray,
+                Font = new Font("Segoe UI", 9F),
+            };
+            t.Controls.Add(hint, 0, r); t.SetColumnSpan(hint, 2); r++;
+
+            // The gesture tab is now tall (single-direction + multi-segment maps);
+            // let it scroll vertically instead of clipping the lower controls.
+            t.Dock = DockStyle.Top;
+            t.AutoSize = true;
+            t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            page.AutoScroll = true;
+
+            page.Controls.Add(t);
+            return page;
+        }
+
+        // Helper: build the 4 direction rows (Up/Down/Left/Right) for a given stick.
+        // Each row is [direction label] [action dropdown] [argument textbox].
+        // Reads from / writes to Program._config.LeftStickGestures or .RightStickGestures.
+        private void BuildGestureRows(TableLayoutPanel t, ref int r,
+            StickGestureOverlay.Stick stick, string[] actionOptions)
+        {
+            var dict = (stick == StickGestureOverlay.Stick.Left)
+                ? Program._config.LeftStickGestures
+                : Program._config.RightStickGestures;
+
+            var dirNames = new (Direction dir, string label)[]
+            {
+                (Direction.Up,    "??銝"),
+                (Direction.Down,  "??銝"),
+                (Direction.Left,  "??撌行"),
+                (Direction.Right, "???單"),
+            };
+
+            foreach (var (dir, name) in dirNames)
+            {
+                var lbl = new Label { Text = name, AutoSize = true, Anchor = AnchorStyles.Left };
+
+                var cmb = new ComboBox
+                {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    DataSource = actionOptions,
+                    Width = 130,
+                };
+                string currentAction = "None";
+                string currentArg    = "";
+                if (dict.TryGetValue(dir, out var existing))
+                {
+                    currentAction = string.IsNullOrEmpty(existing.Action) ? "None" : existing.Action;
+                    if (!string.IsNullOrEmpty(existing.Label)) currentArg = existing.Label;
+                    else if (!string.IsNullOrEmpty(existing.VirtualKey)) currentArg = existing.VirtualKey;
+                    else if (existing.ParsedVirtualKeys != null && existing.ParsedVirtualKeys.Count > 0)
+                    {
+                        var sb = new System.Text.StringBuilder();
+                        foreach (var vk in existing.ParsedVirtualKeys)
+                        {
+                            if (sb.Length > 0) sb.Append('+');
+                            sb.Append("0x").Append(vk.ToString("X2"));
+                        }
+                        currentArg = sb.ToString();
+                    }
+                }
+                cmb.SelectedItem = currentAction;
+                if (cmb.SelectedIndex < 0) cmb.SelectedIndex = 0;
+
+                var txt = new TextBox { Width = 200, Text = currentArg };
+
+                EventHandler onActionChanged = (_, _) =>
+                {
+                    string a = (string)cmb.SelectedItem!;
+                    var act = new ButtonAction { Action = a, Label = txt.Text };
+                    if (a.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) ||
+                        a.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ParseGestureKeyArgument(act, txt.Text);
+                    }
+                    else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
+                    {
+                        act.Path = txt.Text;
+                    }
+                    dict[dir] = act;
+                };
+                EventHandler onArgChanged = (_, _) =>
+                {
+                    string a = (string)cmb.SelectedItem!;
+                    var act = new ButtonAction { Action = a, Label = txt.Text };
+                    if (a.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) ||
+                        a.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ParseGestureKeyArgument(act, txt.Text);
+                    }
+                    else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
+                    {
+                        act.Path = txt.Text;
+                    }
+                    dict[dir] = act;
+                };
+                cmb.SelectedIndexChanged += onActionChanged;
+                txt.TextChanged += onArgChanged;
+
+                t.Controls.Add(lbl, 0, r);
+                t.Controls.Add(cmb, 1, r);
+
+                r++;
+                var lblArg = new Label { Text = "    ?", AutoSize = true, Anchor = AnchorStyles.Left,
+                    ForeColor = Color.DimGray };
+                t.Controls.Add(lblArg, 0, r);
+                t.Controls.Add(txt, 1, r);
+                r++;
+            }
+        }
+
+        // Build the multi-segment gesture editor for one stick: a list of the
+        // currently-bound sequences, plus a compose row (direction sequence +
+        // action + argument + Add) and a Remove button.
+        private void BuildSequenceEditor(TableLayoutPanel t, ref int r,
+            StickGestureOverlay.Stick stick, string[] actionOptions)
+        {
+            var list = (stick == StickGestureOverlay.Stick.Left)
+                ? Program._config.LeftStickGestureSequences
+                : Program._config.RightStickGestureSequences;
+
+            var title = new Label
+            {
+                Text = (stick == StickGestureOverlay.Stick.Left ? "左搖桿" : "右搖桿") + " 多段組合：",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = (stick == StickGestureOverlay.Stick.Left)
+                    ? Color.FromArgb(0, 140, 220) : Color.FromArgb(220, 110, 0),
+            };
+            t.Controls.Add(title, 0, r); t.SetColumnSpan(title, 2); r++;
+
+            var lb = new ListBox { Width = 440, Height = 64, HorizontalScrollbar = true };
+            void RefreshList()
+            {
+                lb.BeginUpdate();
+                lb.Items.Clear();
+                foreach (var b in list) lb.Items.Add(FormatSequenceBinding(b));
+                lb.EndUpdate();
+            }
+            RefreshList();
+            t.Controls.Add(lb, 0, r); t.SetColumnSpan(lb, 2); r++;
+
+            var compose = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Padding(0),
+            };
+            var txtSeq = new TextBox { Width = 100, PlaceholderText = "上 右 下" };
+            var cmb = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                DataSource = (string[])actionOptions.Clone(),
+                Width = 120,
+            };
+            var txtArg = new TextBox { Width = 100, PlaceholderText = "參數 Ctrl+C" };
+            var btnAdd = new Button { Text = "新增", Width = 52, Height = 24, Margin = new Padding(4, 1, 0, 0) };
+            btnAdd.Click += (_, _) =>
+            {
+                var seq = ParseDirectionSequence(txtSeq.Text);
+                if (seq.Count == 0)
+                {
+                    MessageBox.Show("請輸入方向序列，例如：上 右 下 / U R D / ↑→↓",
+                        "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string a = cmb.SelectedItem as string ?? "None";
+                var act = new ButtonAction { Action = a, Label = txtArg.Text };
+                if (a.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
+                    ParseGestureKeyArgument(act, txtArg.Text);
+                else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
+                    act.Path = txtArg.Text;
+                list.Add(new StickGestureSequence { Sequence = seq, Action = act });
+                RefreshList();
+                txtSeq.Clear();
+                txtArg.Clear();
+            };
+            compose.Controls.Add(txtSeq);
+            compose.Controls.Add(cmb);
+            compose.Controls.Add(txtArg);
+            compose.Controls.Add(btnAdd);
+            t.Controls.Add(compose, 0, r); t.SetColumnSpan(compose, 2); r++;
+
+            var btnRemove = new Button { Text = "刪除選取", Width = 84, Height = 24, Anchor = AnchorStyles.Left };
+            btnRemove.Click += (_, _) =>
+            {
+                int idx = lb.SelectedIndex;
+                if (idx >= 0 && idx < list.Count)
+                {
+                    list.RemoveAt(idx);
+                    RefreshList();
+                }
+            };
+            t.Controls.Add(btnRemove, 0, r); t.SetColumnSpan(btnRemove, 2); r++;
+        }
+
+        // "↑ → ↓  =  ComboPress (Ctrl+C)" display string for one binding.
+        private static string FormatSequenceBinding(StickGestureSequence b)
+        {
+            var arrows = new System.Text.StringBuilder();
+            if (b.Sequence != null)
+            {
+                foreach (var d in b.Sequence)
+                {
+                    if (arrows.Length > 0) arrows.Append(' ');
+                    arrows.Append(SeqArrow(d));
+                }
+            }
+            string act;
+            if (b.Action == null) act = "None";
+            else if (!string.IsNullOrEmpty(b.Action.Label)) act = $"{b.Action.Action} ({b.Action.Label})";
+            else act = string.IsNullOrEmpty(b.Action.Action) ? "None" : b.Action.Action;
+            return $"{arrows}  =  {act}";
+        }
+
+        private static string SeqArrow(Direction d) => d switch
+        {
+            Direction.Up    => "↑",
+            Direction.Down  => "↓",
+            Direction.Left  => "←",
+            Direction.Right => "→",
+            _               => "·",
+        };
+
+        // Parse a free-form direction sequence into an ordered Direction list.
+        // Accepts arrows (↑↓←→), Chinese (上下左右), English words / single
+        // letters (up/u, down/d, left/l, right/r), separated by spaces, commas,
+        // plus signs, dashes, or nothing at all.  Consecutive duplicates are
+        // collapsed (a real stroke never reports the same direction twice).
+        private static List<Direction> ParseDirectionSequence(string raw)
+        {
+            var result = new List<Direction>();
+            if (string.IsNullOrWhiteSpace(raw)) return result;
+
+            var token = new System.Text.StringBuilder();
+            void Flush()
+            {
+                if (token.Length == 0) return;
+                AddSeqDir(result, ResolveDirectionToken(token.ToString()));
+                token.Clear();
+            }
+
+            foreach (char ch in raw)
+            {
+                switch (ch)
+                {
+                    case '↑': case '上': Flush(); AddSeqDir(result, Direction.Up);    break;
+                    case '↓': case '下': Flush(); AddSeqDir(result, Direction.Down);  break;
+                    case '←': case '左': Flush(); AddSeqDir(result, Direction.Left);  break;
+                    case '→': case '右': Flush(); AddSeqDir(result, Direction.Right); break;
+                    default:
+                        if (char.IsLetter(ch)) token.Append(ch);
+                        else Flush(); // any other char = delimiter
+                        break;
+                }
+            }
+            Flush();
+            return result;
+        }
+
+        private static void AddSeqDir(List<Direction> list, Direction d)
+        {
+            if (d == Direction.None) return;
+            if (list.Count > 0 && list[list.Count - 1] == d) return; // collapse repeats
+            list.Add(d);
+        }
+
+        private static Direction ResolveDirectionToken(string token) => token.Trim().ToLower() switch
+        {
+            "up"    or "u" => Direction.Up,
+            "down"  or "d" => Direction.Down,
+            "left"  or "l" => Direction.Left,
+            "right" or "r" => Direction.Right,
+            _              => Direction.None,
+        };
+
+        // Parse a "Ctrl+Shift+A"-style string into a ButtonAction's
+        // VirtualKey (for KeyPress) or VirtualKeys (for ComboPress) + Label.
+        private static void ParseGestureKeyArgument(ButtonAction act, string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            var parts = raw.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length == 0) return;
+            act.Label = string.Join("+", parts);
+
+            var vks = new List<ushort>();
+            foreach (var p in parts)
+            {
+                if (TryResolveVKey(p, out var vk))
+                {
+                    vks.Add(vk);
+                }
+            }
+            act.ParsedVirtualKeys = vks;
+            if (vks.Count > 0) act.ParsedVirtualKey = vks[^1];
+            if (vks.Count == 1)
+            {
+                act.VirtualKey = vks[0].ToString();
+                act.VirtualKeys = new List<string> { vks[0].ToString() };
+            }
+            else
+            {
+                var s = new List<string>();
+                foreach (var v in vks) s.Add(v.ToString());
+                act.VirtualKeys = s;
+                act.VirtualKey = vks[^1].ToString();
+            }
+        }
+
+        // Tiny VK resolver for the gesture UI.  Mirrors the public
+        // "ButtonMappings" key format: case-insensitive name.  Falls back
+        // to a single-char mapping (A?, 0??) and common names.
+        private static bool TryResolveVKey(string token, out ushort vk)
+        {
+            vk = 0;
+            if (string.IsNullOrEmpty(token)) return false;
+            if (token.Length == 1)
+            {
+                char c = token[0];
+                if (c >= 'A' && c <= 'Z') { vk = (ushort)c; return true; }
+                if (c >= '0' && c <= '9') { vk = (ushort)c; return true; }
+            }
+            switch (token.ToLowerInvariant())
+            {
+                case "ctrl": case "control": vk = 0x11; return true;
+                case "shift":               vk = 0x10; return true;
+                case "alt":                 vk = 0x12; return true;
+                case "win": case "lwin":    vk = 0x5B; return true;
+                case "enter": case "return":vk = 0x0D; return true;
+                case "esc": case "escape":  vk = 0x1B; return true;
+                case "tab":                 vk = 0x09; return true;
+                case "space":               vk = 0x20; return true;
+                case "backspace":           vk = 0x08; return true;
+                case "delete": case "del":  vk = 0x2E; return true;
+                case "home":                vk = 0x24; return true;
+                case "end":                 vk = 0x23; return true;
+                case "pageup":              vk = 0x21; return true;
+                case "pagedown":            vk = 0x22; return true;
+                case "left":                vk = 0x25; return true;
+                case "up":                  vk = 0x26; return true;
+                case "right":               vk = 0x27; return true;
+                case "down":                vk = 0x28; return true;
+                case "insert":              vk = 0x2D; return true;
+                case "f1":  vk = 0x70; return true;
+                case "f2":  vk = 0x71; return true;
+                case "f3":  vk = 0x72; return true;
+                case "f4":  vk = 0x73; return true;
+                case "f5":  vk = 0x74; return true;
+                case "f6":  vk = 0x75; return true;
+                case "f7":  vk = 0x76; return true;
+                case "f8":  vk = 0x77; return true;
+                case "f9":  vk = 0x78; return true;
+                case "f10": vk = 0x79; return true;
+                case "f11": vk = 0x7A; return true;
+                case "f12": vk = 0x7B; return true;
+            }
+            if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+                ushort.TryParse(token.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out var hx))
+            {
+                vk = hx; return true;
+            }
+            return false;
+        }
         private void ShowConditionalCurveControls(MouseCurveMode mode)
         {
             bool showExp = mode == MouseCurveMode.Exponential;

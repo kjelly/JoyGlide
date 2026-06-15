@@ -9,11 +9,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
-  <ItemGroup>
-    <None Update="config.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
+  <!--
+    config.json is intentionally NOT copied to the output directory.  The live
+    config is the single per-user file at %APPDATA%\JoyGlide\config.json (see
+    Program.ConfigFilePath / EnsureConfigLocation).  The repo-root config.json
+    is only a default template / migration seed.
+  -->
 
   <ItemGroup>
     <PackageReference Include="HidSharp" Version="2.6.4" />

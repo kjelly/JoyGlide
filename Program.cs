@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -16,7 +16,16 @@ namespace JoyGlide
     class Program
     {
         public const string ConfigFileName = "config.json";
-        private static readonly string ConfigFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ConfigFileName);
+
+        // Unified per-user config location.  Previously the config lived next to
+        // the executable, which meant every build/publish folder had its own copy
+        // (bin/Debug, bin/Release, publish, …) and edits to one never reached the
+        // others.  All reads/writes now go through a single canonical file so the
+        // same settings apply no matter where the exe is launched from.
+        private static readonly string ConfigDir =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JoyGlide");
+        internal static readonly string ConfigFilePath = Path.Combine(ConfigDir, ConfigFileName);
+        private static bool _configLocationReady = false;
         internal static AppConfig _config = new AppConfig();
 
         // Snapping state (Left Stick)
@@ -95,6 +104,24 @@ namespace JoyGlide
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
         private static double _smoothedMoveX = 0.0;
         private static double _smoothedMoveY = 0.0;
+
+        // ── Layer 2 Stick Gesture state (mouse-gesture style) ────────────────
+        internal static StickGestureOverlay? _stickGestureOverlay = null;
+
+        private enum GesturePhase { Idle, Active }
+        private class StickGestureState
+        {
+            public GesturePhase Phase = GesturePhase.Idle;
+            public Direction CurrentDir = Direction.None;
+            public Direction PrevDir    = Direction.None; // last segment appended to history
+            public float    LastNx = 0f;                  // last normalised X (deadzone-corrected)
+            public float    LastNy = 0f;
+            // Ordered direction sequence for the current stroke (no consecutive
+            // duplicates) — matched against the multi-segment gesture maps on commit.
+            public readonly List<Direction> Sequence = new();
+        }
+        private static readonly StickGestureState _lStickGesture = new();
+        private static readonly StickGestureState _rStickGesture = new();
 
         // Sub-pixel accumulation & Inertia state
         private static double _remainderX = 0.0;
@@ -800,6 +827,8 @@ namespace JoyGlide
                                 // Close the quick-action overlay if it happens to be open
                                 _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
                                 HideL2HintOverlay();
+                                CancelStickGestures();
+                                HideStickGestureOverlay();
                             }
                         }
 
@@ -849,20 +878,35 @@ namespace JoyGlide
 
                         if (_mappingActive)
                         {
-                            // Process Left Stick -> Key Snapping
-                            if (_config.EnableLeftStickMapping)
+                            // When Layer 2 is active and stick gestures are enabled, the
+                            // sticks are REPURPOSED for gesture input ??they no longer
+                            // emit arrow keys or move the mouse.  ProcessStickGestures
+                            // internally calls EnsureStickGestureOverlay() on first use.
+                            if (_layer2Active && _config.EnableStickGestures)
                             {
-                                ProcessLeftStickInput(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                                ProcessStickGestures(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
+                                                     state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
                             }
                             else
                             {
-                                TransitionTo(Direction.None);
-                            }
+                                // Hide gesture overlay if it was previously shown.
+                                if (_stickGestureOverlay != null) HideStickGestureOverlay();
 
-                            // Process Right Stick -> Mouse movement
-                            if (_config.EnableRightStickMouse)
-                            {
-                                ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                                // Process Left Stick -> Key Snapping
+                                if (_config.EnableLeftStickMapping)
+                                {
+                                    ProcessLeftStickInput(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                                }
+                                else
+                                {
+                                    TransitionTo(Direction.None);
+                                }
+
+                                // Process Right Stick -> Mouse movement
+                                if (_config.EnableRightStickMouse)
+                                {
+                                    ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                                }
                             }
 
                             // Process Buttons mapping
@@ -2068,6 +2112,383 @@ namespace JoyGlide
 
         #endregion
 
+        #region Stick Gestures (Layer 2 ??mouse-gesture style)
+
+        /// <summary>
+        /// Returns the dominant 4-way direction for a normalised (X, Y) stick
+        /// vector, or Direction.None if the vector is inside the deadzone.
+        /// Uses 45簞-based sectors (4 cardinals).
+        /// </summary>
+        private static Direction GetDominantGestureDirection(double nx, double ny)
+        {
+            if (Math.Abs(nx) >= Math.Abs(ny))
+            {
+                if (nx >  0.30) return Direction.Right;
+                if (nx < -0.30) return Direction.Left;
+                return Direction.None;
+            }
+            else
+            {
+                if (ny >  0.30) return Direction.Up;
+                if (ny < -0.30) return Direction.Down;
+                return Direction.None;
+            }
+        }
+
+        /// <summary>
+        /// Look up the ButtonAction bound to <paramref name="dir"/> for
+        /// <paramref name="stick"/> in the active app, falling back to the
+        /// global gesture map when no app-specific override exists.
+        /// </summary>
+        private static ButtonAction? LookupGestureAction(
+            StickGestureOverlay.Stick stick, Direction dir)
+        {
+            if (dir == Direction.None) return null;
+
+            string activeProcess = GetActiveProcessName().ToLower();
+            Dictionary<Direction, ButtonAction> map;
+            Dictionary<string, Dictionary<Direction, ButtonAction>>? appMaps;
+
+            if (stick == StickGestureOverlay.Stick.Left)
+            {
+                map    = _config.LeftStickGestures;
+                appMaps = _config.AppSpecificLeftStickGestures;
+            }
+            else
+            {
+                map    = _config.RightStickGestures;
+                appMaps = _config.AppSpecificRightStickGestures;
+            }
+
+            if (appMaps != null && !string.IsNullOrEmpty(activeProcess) &&
+                appMaps.TryGetValue(activeProcess, out var appMap) &&
+                appMap.TryGetValue(dir, out var appAction))
+            {
+                return appAction;
+            }
+
+            if (map != null && map.TryGetValue(dir, out var action))
+                return action;
+
+            return null;
+        }
+
+        /// <summary>
+        /// Look up the ButtonAction bound to an ordered direction <paramref name="seq"/>
+        /// for <paramref name="stick"/>, preferring an app-specific binding over the
+        /// global one.  Returns null if no sequence matches exactly.
+        /// </summary>
+        private static ButtonAction? LookupGestureSequenceAction(
+            StickGestureOverlay.Stick stick, List<Direction> seq)
+        {
+            if (seq == null || seq.Count == 0) return null;
+
+            string activeProcess = GetActiveProcessName().ToLower();
+            List<StickGestureSequence> list;
+            Dictionary<string, List<StickGestureSequence>>? appLists;
+
+            if (stick == StickGestureOverlay.Stick.Left)
+            {
+                list     = _config.LeftStickGestureSequences;
+                appLists = _config.AppSpecificLeftStickGestureSequences;
+            }
+            else
+            {
+                list     = _config.RightStickGestureSequences;
+                appLists = _config.AppSpecificRightStickGestureSequences;
+            }
+
+            if (appLists != null && !string.IsNullOrEmpty(activeProcess) &&
+                appLists.TryGetValue(activeProcess, out var appList))
+            {
+                var appAction = MatchSequence(appList, seq);
+                if (appAction != null) return appAction;
+            }
+
+            return MatchSequence(list, seq);
+        }
+
+        /// <summary>Return the action whose Sequence equals <paramref name="seq"/> exactly, or null.</summary>
+        private static ButtonAction? MatchSequence(List<StickGestureSequence>? list, List<Direction> seq)
+        {
+            if (list == null) return null;
+            foreach (var binding in list)
+            {
+                if (binding?.Sequence == null || binding.Action == null) continue;
+                if (binding.Sequence.Count != seq.Count) continue;
+                bool same = true;
+                for (int i = 0; i < seq.Count; i++)
+                {
+                    if (binding.Sequence[i] != seq[i]) { same = false; break; }
+                }
+                if (same) return binding.Action;
+            }
+            return null;
+        }
+
+        /// <summary>Single-glyph arrow for a cardinal direction (used in logs / labels).</summary>
+        private static string GestureArrow(Direction d) => d switch
+        {
+            Direction.Up    => "↑",
+            Direction.Down  => "↓",
+            Direction.Left  => "←",
+            Direction.Right => "→",
+            _               => "·",
+        };
+
+        /// <summary>
+        /// Per-tick update for one stick's gesture state machine.
+        /// </summary>
+        private static void UpdateOneGesture(
+            StickGestureState st,
+            short rawX, short rawY,
+            int driftX, int driftY,
+            StickGestureOverlay.Stick which)
+        {
+            double dx = Math.Clamp(rawX - driftX, -32767, 32767);
+            double dy = Math.Clamp(rawY - driftY, -32767, 32767);
+            double mag = Math.Sqrt(dx * dx + dy * dy);
+            const int baseDeadzone = 8000;
+            if (mag < baseDeadzone)
+            {
+                if (st.Phase == GesturePhase.Active)
+                {
+                    CommitGestureStroke(st, which);
+                }
+                st.Phase = GesturePhase.Idle;
+                st.CurrentDir = Direction.None;
+                st.PrevDir = Direction.None;
+                st.LastNx = 0f;
+                st.LastNy = 0f;
+                PushOverlayStrokeUpdate(which, 0f, 0f, Direction.None);
+                return;
+            }
+
+            double scale = mag > 0 ? Math.Min(1.0, mag / 32767.0) : 0.0;
+            double nx = dx / mag * scale;
+            double ny = dy / mag * scale;
+            st.LastNx = (float)nx;
+            st.LastNy = (float)ny;
+
+            Direction dir = GetDominantGestureDirection(nx, ny);
+            st.CurrentDir = dir;
+
+            double startTh  = _config.GestureStartThreshold;
+            double releaseTh = _config.GestureReleaseThreshold;
+
+            switch (st.Phase)
+            {
+                case GesturePhase.Idle:
+                    if (mag >= startTh && dir != Direction.None)
+                    {
+                        st.Phase = GesturePhase.Active;
+                        st.PrevDir = dir;
+                        st.Sequence.Clear();
+                        st.Sequence.Add(dir);
+                        _uiSyncContext?.Post(_ =>
+                        {
+                            try { _stickGestureOverlay?.AppendSegment(which, dir); }
+                            catch (Exception ex) { Log($"[Gesture] AppendSegment error: {ex.Message}"); }
+                        }, null);
+                    }
+                    break;
+
+                case GesturePhase.Active:
+                    if (mag < releaseTh)
+                    {
+                        CommitGestureStroke(st, which);
+                        st.Phase = GesturePhase.Idle;
+                        st.CurrentDir = Direction.None;
+                        st.PrevDir = Direction.None;
+                        PushOverlayStrokeUpdate(which, 0f, 0f, Direction.None);
+                        return;
+                    }
+
+                    if (dir != Direction.None && dir != st.PrevDir)
+                    {
+                        st.PrevDir = dir;
+                        st.Sequence.Add(dir);
+                        _uiSyncContext?.Post(_ =>
+                        {
+                            try { _stickGestureOverlay?.AppendSegment(which, dir); }
+                            catch (Exception ex) { Log($"[Gesture] AppendSegment error: {ex.Message}"); }
+                        }, null);
+                    }
+                    break;
+            }
+
+            PushOverlayStrokeUpdate(which, st.LastNx, st.LastNy, st.CurrentDir);
+        }
+
+        /// <summary>
+        /// Commit the current stroke: pick the last direction as the matched
+        /// gesture, look it up in the gesture map, and execute the action.
+        /// The overlay shows a commit flash with the action's label.
+        /// </summary>
+        private static void CommitGestureStroke(StickGestureState st, StickGestureOverlay.Stick which)
+        {
+            // Snapshot and clear the accumulated sequence so the next stroke starts fresh.
+            var seq = new List<Direction>(st.Sequence);
+            st.Sequence.Clear();
+
+            // Some legacy paths may reach here with an empty sequence but a live
+            // direction; synthesise a single-segment stroke in that case.
+            if (seq.Count == 0)
+            {
+                Direction live = st.CurrentDir != Direction.None ? st.CurrentDir : st.PrevDir;
+                if (live != Direction.None) seq.Add(live);
+            }
+
+            if (seq.Count == 0)
+            {
+                ResetGestureOverlay(which);
+                return;
+            }
+
+            // 1. Try an exact multi-segment match first; 2. fall back to the
+            //    single-direction map keyed by the stroke's final direction.
+            Direction matched = seq[seq.Count - 1];
+            var action = LookupGestureSequenceAction(which, seq)
+                         ?? LookupGestureAction(which, matched);
+            string seqLabel = string.Join(" ", seq.ConvertAll(GestureArrow));
+            string label = "(未綁定)";
+            if (action != null)
+            {
+                if (action.Action.Equals("None", StringComparison.OrdinalIgnoreCase))
+                {
+                    Log($"[Gesture] {which} committed seq=[{seqLabel}] but action is None (skip)");
+                }
+                else
+                {
+                    ParseButtonAction(action);
+                    ExecuteButtonAction(action, true);
+                    ExecuteButtonAction(action, false);
+                    label = string.IsNullOrEmpty(action.Label) ? action.Action : action.Label;
+                    Log($"[Gesture] {which} committed seq=[{seqLabel}] -> {action.Action} ({label})");
+                }
+            }
+            else
+            {
+                Log($"[Gesture] {which} committed seq=[{seqLabel}] but no mapping found");
+            }
+
+            _uiSyncContext?.Post(_ =>
+            {
+                try { _stickGestureOverlay?.ShowCommit(which, label); }
+                catch (Exception ex) { Log($"[Gesture] ShowCommit error: {ex.Message}"); }
+            }, null);
+        }
+
+        private static void PushOverlayStrokeUpdate(StickGestureOverlay.Stick which, float nx, float ny, Direction dir)
+        {
+            _uiSyncContext?.Post(_ =>
+            {
+                try { _stickGestureOverlay?.UpdateStroke(which, nx, ny, dir); }
+                catch (Exception ex) { Log($"[Gesture] UpdateStroke error: {ex.Message}"); }
+            }, null);
+        }
+
+        private static void ResetGestureOverlay(StickGestureOverlay.Stick which)
+        {
+            _uiSyncContext?.Post(_ =>
+            {
+                try { _stickGestureOverlay?.ResetStick(which); }
+                catch (Exception ex) { Log($"[Gesture] ResetStick error: {ex.Message}"); }
+            }, null);
+        }
+
+        /// <summary>
+        /// Main entry point called from the polling loop.  When Layer 2 is
+        /// active AND EnableStickGestures is on, this REPLACES the normal
+        /// ProcessLeftStickInput / ProcessRightStickInput pipeline (no arrow
+        /// keys, no mouse movement ??sticks are dedicated to gestures).
+        /// </summary>
+        private static void ProcessStickGestures(short sThumbLX, short sThumbLY, short sThumbRX, short sThumbRY)
+        {
+            if (!_config.EnableStickGestures) return;
+            if (!_layer2Active) return;
+
+            EnsureStickGestureOverlay();
+
+            UpdateOneGesture(_lStickGesture, sThumbLX, sThumbLY,
+                _config.LStickDriftOffsetX, _config.LStickDriftOffsetY,
+                StickGestureOverlay.Stick.Left);
+            UpdateOneGesture(_rStickGesture, sThumbRX, sThumbRY,
+                _config.RStickDriftOffsetX, _config.RStickDriftOffsetY,
+                StickGestureOverlay.Stick.Right);
+        }
+
+        private static void EnsureStickGestureOverlay()
+        {
+            if (!_config.ShowStickGestureOverlay) return;
+            if (_stickGestureOverlay != null) return;
+            if (_uiSyncContext == null) return;
+
+            _uiSyncContext.Post(_ =>
+            {
+                try
+                {
+                    if (_stickGestureOverlay != null) return;
+                    _stickGestureOverlay = new StickGestureOverlay();
+                    _stickGestureOverlay.Show();
+                    Log("[UI] Stick Gesture Overlay shown.");
+                }
+                catch (Exception ex) { Log($"[UI] Error showing Stick Gesture Overlay: {ex.Message}"); }
+            }, null);
+        }
+
+        /// <summary>Hide + dispose the gesture overlay (called when Layer 2 ends).</summary>
+        internal static void HideStickGestureOverlay()
+        {
+            if (_uiSyncContext == null)
+            {
+                try { _stickGestureOverlay?.Close(); _stickGestureOverlay?.Dispose(); } catch { }
+                _stickGestureOverlay = null;
+                return;
+            }
+            _uiSyncContext.Post(_ =>
+            {
+                try
+                {
+                    if (_stickGestureOverlay != null)
+                    {
+                        _stickGestureOverlay.Close();
+                        _stickGestureOverlay.Dispose();
+                        _stickGestureOverlay = null;
+                        Log("[UI] Stick Gesture Overlay hidden.");
+                    }
+                }
+                catch (Exception ex) { Log($"[UI] Error hiding Stick Gesture Overlay: {ex.Message}"); }
+            }, null);
+        }
+
+        /// <summary>Cancel any in-flight strokes (called on LB release / mode change).</summary>
+        internal static void CancelStickGestures()
+        {
+            _lStickGesture.Phase = GesturePhase.Idle;
+            _rStickGesture.Phase = GesturePhase.Idle;
+            _lStickGesture.CurrentDir = Direction.None;
+            _rStickGesture.CurrentDir = Direction.None;
+            _lStickGesture.PrevDir = Direction.None;
+            _rStickGesture.PrevDir = Direction.None;
+            _lStickGesture.LastNx = 0f;
+            _lStickGesture.LastNy = 0f;
+            _rStickGesture.LastNx = 0f;
+            _rStickGesture.LastNy = 0f;
+            _lStickGesture.Sequence.Clear();
+            _rStickGesture.Sequence.Clear();
+            if (_uiSyncContext != null)
+            {
+                _uiSyncContext.Post(_ =>
+                {
+                    try { _stickGestureOverlay?.ResetAll(); }
+                    catch (Exception ex) { Log($"[Gesture] ResetAll error: {ex.Message}"); }
+                }, null);
+            }
+        }
+
+        #endregion
+
         #region Button Remapping Engine
 
         private static void ProcessButtons(ushort wButtons, byte lt, byte rt, short thumbLX = 0, short thumbLY = 0)
@@ -2186,6 +2607,8 @@ namespace JoyGlide
                     _layer2Active = false;
                     ReleaseLayer2Modifiers();
                     HideL2HintOverlay();
+                    CancelStickGestures();
+                    HideStickGestureOverlay();
 
                     if (!wasLayer2 && !_lbComboTriggered && _lbPressStart != DateTime.MinValue)
                     {
@@ -3049,6 +3472,64 @@ namespace JoyGlide
                 }
             }
 
+            // Merge Stick Gesture settings (these were previously NOT merged, so
+            // gesture maps in config.json never reached _config and never fired).
+            _config.EnableStickGestures = source.EnableStickGestures;
+            _config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
+            _config.GestureStartThreshold = source.GestureStartThreshold;
+            _config.GestureReleaseThreshold = source.GestureReleaseThreshold;
+
+            if (source.LeftStickGestures != null)
+            {
+                _config.LeftStickGestures.Clear();
+                foreach (var kvp in source.LeftStickGestures)
+                    _config.LeftStickGestures[kvp.Key] = kvp.Value;
+            }
+            if (source.RightStickGestures != null)
+            {
+                _config.RightStickGestures.Clear();
+                foreach (var kvp in source.RightStickGestures)
+                    _config.RightStickGestures[kvp.Key] = kvp.Value;
+            }
+            if (source.AppSpecificLeftStickGestures != null)
+            {
+                _config.AppSpecificLeftStickGestures.Clear();
+                foreach (var kvp in source.AppSpecificLeftStickGestures)
+                {
+                    var dest = new Dictionary<Direction, ButtonAction>();
+                    _config.AppSpecificLeftStickGestures[kvp.Key] = dest;
+                    foreach (var d in kvp.Value) dest[d.Key] = d.Value;
+                }
+            }
+            if (source.AppSpecificRightStickGestures != null)
+            {
+                _config.AppSpecificRightStickGestures.Clear();
+                foreach (var kvp in source.AppSpecificRightStickGestures)
+                {
+                    var dest = new Dictionary<Direction, ButtonAction>();
+                    _config.AppSpecificRightStickGestures[kvp.Key] = dest;
+                    foreach (var d in kvp.Value) dest[d.Key] = d.Value;
+                }
+            }
+
+            // Merge multi-segment gesture sequences
+            if (source.LeftStickGestureSequences != null)
+                _config.LeftStickGestureSequences = new List<StickGestureSequence>(source.LeftStickGestureSequences);
+            if (source.RightStickGestureSequences != null)
+                _config.RightStickGestureSequences = new List<StickGestureSequence>(source.RightStickGestureSequences);
+            if (source.AppSpecificLeftStickGestureSequences != null)
+            {
+                _config.AppSpecificLeftStickGestureSequences.Clear();
+                foreach (var kvp in source.AppSpecificLeftStickGestureSequences)
+                    _config.AppSpecificLeftStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
+            }
+            if (source.AppSpecificRightStickGestureSequences != null)
+            {
+                _config.AppSpecificRightStickGestureSequences.Clear();
+                foreach (var kvp in source.AppSpecificRightStickGestureSequences)
+                    _config.AppSpecificRightStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
+            }
+
             _config.LibraryButtonVK = source.LibraryButtonVK;
             _config.CommandCenterButtonVK = source.CommandCenterButtonVK;
 
@@ -3074,6 +3555,8 @@ namespace JoyGlide
 
         internal static void LoadConfiguration()
         {
+            EnsureConfigLocation();
+
             // Initialize default values first
             InitializeDefaultConfiguration();
 
@@ -3092,6 +3575,10 @@ namespace JoyGlide
                         MergeConfiguration(config);
                         ParseConfigurationKeys(_config); // Parse string names to VirtualKey codes
                         ApplyModeMappings(_config);
+
+                        Log($"[Config] Loaded from \"{ConfigFilePath}\". Stick gestures: enabled={_config.EnableStickGestures}, " +
+                            $"L={_config.LeftStickGestures.Count} R={_config.RightStickGestures.Count} " +
+                            $"Lseq={_config.LeftStickGestureSequences.Count} Rseq={_config.RightStickGestureSequences.Count}");
 
                         // Parse BaseMode
                         if (Enum.TryParse<HelperMode>(_config.BaseMode, true, out var baseMode))
@@ -3149,10 +3636,62 @@ namespace JoyGlide
             Log($"[DInput] Config loaded: deadzone={_dinputDeadzone}, LX={cfg.AxisLX}, LY={cfg.AxisLY}, RX={cfg.AxisRX}, RY={cfg.AxisRY}, LT={cfg.AxisLT}, RT={cfg.AxisRT}, TrigCombined={_diTrigCombined}");
         }
 
+        /// <summary>
+        /// Ensure the unified config directory exists, performing a one-time
+        /// migration from a legacy exe-local (or working-directory) config.json
+        /// so existing settings are preserved on first run after the move.
+        /// </summary>
+        private static void EnsureConfigLocation()
+        {
+            if (_configLocationReady) return;
+            try
+            {
+                Directory.CreateDirectory(ConfigDir);
+
+                if (!File.Exists(ConfigFilePath))
+                {
+                    // Seed from the NEWEST legacy config found beside the exe or in
+                    // the current working directory (covers both run-from-bin and
+                    // run-from-project-root cases).
+                    string? best = null;
+                    DateTime bestTime = DateTime.MinValue;
+                    foreach (var dir in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+                    {
+                        try
+                        {
+                            string candidate = Path.Combine(dir, ConfigFileName);
+                            if (File.Exists(candidate) &&
+                                !string.Equals(candidate, ConfigFilePath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                DateTime t = File.GetLastWriteTimeUtc(candidate);
+                                if (t > bestTime) { bestTime = t; best = candidate; }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (best != null)
+                    {
+                        File.Copy(best, ConfigFilePath, overwrite: false);
+                        Log($"[Config] Migrated config from \"{best}\" to \"{ConfigFilePath}\"");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[Config] EnsureConfigLocation failed: {ex.Message}");
+            }
+            finally
+            {
+                _configLocationReady = true;
+            }
+        }
+
         internal static void SaveConfiguration()
         {
             try
             {
+                EnsureConfigLocation();
                 _config.BaseMode = _baseMode.ToString();
                 var options = new JsonSerializerOptions
                 {
