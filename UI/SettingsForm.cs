@@ -61,6 +61,15 @@ namespace JoyGlide
         // Deep-copied snapshots of the multi-segment sequence lists (for Discard).
         private List<StickGestureSequence> _snapLeftStickSequences = new();
         private List<StickGestureSequence> _snapRightStickSequences = new();
+        // Deep-copied snapshots of every mapping the "按鍵對應" tab can edit (for Discard).
+        private Dictionary<string, ButtonAction> _snapButtonMappings = new();
+        private Dictionary<string, Dictionary<string, ButtonAction>> _snapAppMappings = new();
+        private Dictionary<string, ButtonAction> _snapLayer2 = new();
+        private Dictionary<string, Dictionary<string, ButtonAction>> _snapAppLayer2 = new();
+        private Dictionary<string, Dictionary<Direction, ButtonAction>> _snapAppLeftG = new();
+        private Dictionary<string, Dictionary<Direction, ButtonAction>> _snapAppRightG = new();
+        private Dictionary<string, List<StickGestureSequence>> _snapAppLeftS = new();
+        private Dictionary<string, List<StickGestureSequence>> _snapAppRightS = new();
 
         // ── conditional controls (shown / hidden dynamically) ──────────────
         private NumericUpDown? _nudExponent;
@@ -138,6 +147,25 @@ namespace JoyGlide
                 _snapStickGestures[(StickGestureOverlay.Stick.Right, kv.Key)] = (kv.Value.Action, kv.Value.Label);
             _snapLeftStickSequences  = CloneSequences(c.LeftStickGestureSequences);
             _snapRightStickSequences = CloneSequences(c.RightStickGestureSequences);
+            _snapButtonMappings = CloneJson(c.ButtonMappings);
+            _snapAppMappings    = CloneJson(c.AppSpecificMappings);
+            _snapLayer2         = CloneJson(c.Layer2Mappings);
+            _snapAppLayer2      = CloneJson(c.AppSpecificLayer2Mappings);
+            _snapAppLeftG       = CloneJson(c.AppSpecificLeftStickGestures);
+            _snapAppRightG      = CloneJson(c.AppSpecificRightStickGestures);
+            _snapAppLeftS       = CloneJson(c.AppSpecificLeftStickGestureSequences);
+            _snapAppRightS      = CloneJson(c.AppSpecificRightStickGestureSequences);
+        }
+
+        // Generic deep clone via JSON round-trip (used for Discard snapshots).
+        private static T CloneJson<T>(T src) where T : new()
+        {
+            try
+            {
+                string json = System.Text.Json.JsonSerializer.Serialize(src);
+                return System.Text.Json.JsonSerializer.Deserialize<T>(json) ?? new T();
+            }
+            catch { return new T(); }
         }
 
         // Deep-copy a sequence list via JSON round-trip so Discard can restore it
@@ -205,6 +233,17 @@ namespace JoyGlide
             }
             c.LeftStickGestureSequences  = CloneSequences(_snapLeftStickSequences);
             c.RightStickGestureSequences = CloneSequences(_snapRightStickSequences);
+            c.ButtonMappings                       = CloneJson(_snapButtonMappings);
+            c.AppSpecificMappings                  = CloneJson(_snapAppMappings);
+            c.Layer2Mappings                       = CloneJson(_snapLayer2);
+            c.AppSpecificLayer2Mappings            = CloneJson(_snapAppLayer2);
+            c.AppSpecificLeftStickGestures         = CloneJson(_snapAppLeftG);
+            c.AppSpecificRightStickGestures        = CloneJson(_snapAppRightG);
+            c.AppSpecificLeftStickGestureSequences = CloneJson(_snapAppLeftS);
+            c.AppSpecificRightStickGestureSequences= CloneJson(_snapAppRightS);
+            // Re-parse: JSON clones drop the [JsonIgnore] ParsedVirtualKeys, so
+            // rebuild them or restored button mappings won't fire at runtime.
+            Program.ParseConfigurationKeys(c);
         }
 
         // ── Form closing ───────────────────────────────────────────────────
@@ -228,6 +267,7 @@ namespace JoyGlide
             _tabs.TabPages.Add(BuildTriggerTab());
             _tabs.TabPages.Add(BuildAdvancedTab());
             _tabs.TabPages.Add(BuildStickGesturesTab());
+            _tabs.TabPages.Add(BuildMappingsTab());
 
             Controls.Add(_tabs);
 
@@ -647,9 +687,9 @@ namespace JoyGlide
                 var cmb = new ComboBox
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
-                    DataSource = actionOptions,
                     Width = 130,
                 };
+                cmb.Items.AddRange(actionOptions);
                 string currentAction = "None";
                 string currentArg    = "";
                 if (dict.TryGetValue(dir, out var existing))
@@ -760,9 +800,9 @@ namespace JoyGlide
             var cmb = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                DataSource = (string[])actionOptions.Clone(),
                 Width = 120,
             };
+            cmb.Items.AddRange(actionOptions);
             var txtArg = new TextBox { Width = 100, PlaceholderText = "參數 Ctrl+C" };
             var btnAdd = new Button { Text = "新增", Width = 52, Height = 24, Margin = new Padding(4, 1, 0, 0) };
             btnAdd.Click += (_, _) =>
@@ -988,6 +1028,348 @@ namespace JoyGlide
         }
 
         // ── Tab / table helpers ─────────────────────────────────────────────
+        // ════════════════════════════════════════════════════════════════════
+        //  按鍵對應 tab — view & edit every controller→key binding, per scope
+        //  (一般 / Layer 2 / 搖桿手勢) and per program (全域 or app-specific).
+        // ════════════════════════════════════════════════════════════════════
+        private static readonly string[] _allButtons =
+        {
+            "A", "B", "X", "Y", "LB", "RB", "LT", "LT_Hard", "RT", "RT_Hard",
+            "Start", "Back", "LStickClick", "RStickClick",
+            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
+            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
+        };
+        private static readonly string[] _layer2Buttons =
+        {
+            "A", "B", "X", "Y",
+            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
+            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
+        };
+        private static readonly string[] _actionOptionsFull =
+        {
+            "None", "KeyPress", "ComboPress",
+            "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
+            "MouseScrollUp", "MouseScrollDown",
+            "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
+        };
+
+        private TabPage BuildMappingsTab()
+        {
+            var page = MakeTabPage("按鍵對應");
+
+            var top = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(6, 6, 6, 4),
+            };
+            var cmbCat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+            cmbCat.Items.AddRange(new object[] { "一般按鍵", "Layer 2 按鍵", "左搖桿手勢", "右搖桿手勢" });
+            var cmbApp = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 190 };
+            void ReloadApps()
+            {
+                cmbApp.Items.Clear();
+                cmbApp.Items.Add("全域 (預設)");
+                foreach (var a in KnownApps()) cmbApp.Items.Add(a);
+            }
+            ReloadApps();
+            cmbApp.SelectedIndex = 0;
+            cmbCat.SelectedIndex = 0;
+
+            top.Controls.Add(new Label { Text = "類別:", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
+            top.Controls.Add(cmbCat);
+            top.Controls.Add(new Label { Text = "程式:", AutoSize = true, Margin = new Padding(14, 8, 3, 0) });
+            top.Controls.Add(cmbApp);
+
+            var host = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+
+            string CurrentApp()
+            {
+                string s = (cmbApp.Text ?? "").Trim();
+                if (s.Length == 0 || s.StartsWith("全域")) return "";
+                return s.ToLower();
+            }
+
+            void Rebuild()
+            {
+                host.Controls.Clear();
+                var t = MakeTable(2);
+                t.Dock = DockStyle.Top; t.AutoSize = true; t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                int r = 0;
+                string cat = cmbCat.SelectedItem as string ?? "一般按鍵";
+                string app = CurrentApp();
+                var c = Program._config;
+
+                var info = new Label
+                {
+                    Text = app == "" ? "範圍：全域（所有程式預設）"
+                                     : $"範圍：{app}（覆寫全域；未設定的鍵沿用全域）",
+                    AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(3, 2, 3, 6),
+                };
+                t.Controls.Add(info, 0, r); t.SetColumnSpan(info, 2); r++;
+
+                if (cat == "一般按鍵" || cat == "Layer 2 按鍵")
+                {
+                    bool l2 = cat == "Layer 2 按鍵";
+                    foreach (var btn in (l2 ? _layer2Buttons : _allButtons))
+                    {
+                        string b = btn;
+                        Func<ButtonAction?> get = () =>
+                        {
+                            Dictionary<string, ButtonAction>? d = app == ""
+                                ? (l2 ? c.Layer2Mappings : c.ButtonMappings)
+                                : (l2 ? (c.AppSpecificLayer2Mappings.TryGetValue(app, out var x) ? x : null)
+                                      : (c.AppSpecificMappings.TryGetValue(app, out var y) ? y : null));
+                            return d != null && d.TryGetValue(b, out var a) ? a : null;
+                        };
+                        Action<ButtonAction?> set = (a) =>
+                        {
+                            Dictionary<string, ButtonAction> d = app == ""
+                                ? (l2 ? c.Layer2Mappings : c.ButtonMappings)
+                                : (l2 ? EnsureApp(c.AppSpecificLayer2Mappings, app)
+                                      : EnsureApp(c.AppSpecificMappings, app));
+                            if (a == null) d.Remove(b); else d[b] = a;
+                        };
+                        AddActionEditorRow(t, r++, b, _actionOptionsFull, get, set);
+                    }
+                }
+                else
+                {
+                    bool left = cat == "左搖桿手勢";
+                    var dirs = new (Direction d, string n)[]
+                    {
+                        (Direction.Up, "↑ 上"), (Direction.Down, "↓ 下"),
+                        (Direction.Left, "← 左"), (Direction.Right, "→ 右"),
+                    };
+                    foreach (var (dir, nm) in dirs)
+                    {
+                        Direction dd = dir;
+                        Func<ButtonAction?> get = () =>
+                        {
+                            Dictionary<Direction, ButtonAction>? d = app == ""
+                                ? (left ? c.LeftStickGestures : c.RightStickGestures)
+                                : (left ? (c.AppSpecificLeftStickGestures.TryGetValue(app, out var x) ? x : null)
+                                        : (c.AppSpecificRightStickGestures.TryGetValue(app, out var y) ? y : null));
+                            return d != null && d.TryGetValue(dd, out var a) ? a : null;
+                        };
+                        Action<ButtonAction?> set = (a) =>
+                        {
+                            Dictionary<Direction, ButtonAction> d = app == ""
+                                ? (left ? c.LeftStickGestures : c.RightStickGestures)
+                                : (left ? EnsureAppG(c.AppSpecificLeftStickGestures, app)
+                                        : EnsureAppG(c.AppSpecificRightStickGestures, app));
+                            if (a == null) d.Remove(dd); else d[dd] = a;
+                        };
+                        AddActionEditorRow(t, r++, nm, _actionOptionsFull, get, set);
+                    }
+                    Func<List<StickGestureSequence>> ensureSeq = () => app == ""
+                        ? (left ? c.LeftStickGestureSequences : c.RightStickGestureSequences)
+                        : (left ? EnsureAppS(c.AppSpecificLeftStickGestureSequences, app)
+                                : EnsureAppS(c.AppSpecificRightStickGestureSequences, app));
+                    AddSequenceEditor(t, ref r, _actionOptionsFull, ensureSeq);
+                }
+
+                host.Controls.Add(t);
+            }
+
+            cmbCat.SelectedIndexChanged += (_, _) => Rebuild();
+            cmbApp.SelectedIndexChanged += (_, _) => Rebuild();
+            cmbApp.Leave += (_, _) => Rebuild();
+            cmbApp.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Rebuild(); } };
+
+            Rebuild();
+
+            page.Controls.Add(host); // Fill (added first so Top docks above it)
+            page.Controls.Add(top);
+            return page;
+        }
+
+        // Builds [label] [action combo] [argument box] bound to get/set delegates.
+        private void AddActionEditorRow(TableLayoutPanel t, int row, string label,
+            string[] opts, Func<ButtonAction?> get, Action<ButtonAction?> set)
+        {
+            var lbl = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 3, 0) };
+            var cmb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+            cmb.Items.AddRange(opts);
+            var txt = new TextBox { Width = 190 };
+
+            var cur = get();
+            string a = cur?.Action ?? "None";
+            if (string.IsNullOrEmpty(a)) a = "None";
+            cmb.SelectedItem = a;
+            if (cmb.SelectedIndex < 0) cmb.SelectedIndex = 0;
+            txt.Text = ActionArgText(cur);
+
+            void Apply()
+            {
+                string act = cmb.SelectedItem as string ?? "None";
+                set(BuildActionFromText(act, txt.Text));
+            }
+            cmb.SelectedIndexChanged += (_, _) => Apply();
+            txt.TextChanged += (_, _) => Apply();
+
+            var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            flow.Controls.Add(cmb);
+            flow.Controls.Add(txt);
+            t.Controls.Add(lbl, 0, row);
+            t.Controls.Add(flow, 1, row);
+        }
+
+        // Scope-aware multi-segment editor (list + compose row + remove).
+        private void AddSequenceEditor(TableLayoutPanel t, ref int r, string[] opts,
+            Func<List<StickGestureSequence>> ensureList)
+        {
+            var lblTitle = new Label
+            {
+                Text = "多段組合 (依序方向 → 動作)：", AutoSize = true,
+                Anchor = AnchorStyles.Left, ForeColor = Color.FromArgb(0, 150, 90),
+                Margin = new Padding(3, 8, 3, 2),
+            };
+            t.Controls.Add(lblTitle, 0, r); t.SetColumnSpan(lblTitle, 2); r++;
+
+            var lb = new ListBox { Width = 440, Height = 64, HorizontalScrollbar = true };
+            void Refresh()
+            {
+                lb.BeginUpdate(); lb.Items.Clear();
+                foreach (var b in ensureList()) lb.Items.Add(FormatSequenceBinding(b));
+                lb.EndUpdate();
+            }
+            Refresh();
+            t.Controls.Add(lb, 0, r); t.SetColumnSpan(lb, 2); r++;
+
+            var compose = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            var txtSeq = new TextBox { Width = 100, PlaceholderText = "上 右 下" };
+            var cmb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+            cmb.Items.AddRange(opts);
+            var txtArg = new TextBox { Width = 100, PlaceholderText = "Ctrl+C" };
+            var btnAdd = new Button { Text = "新增", Width = 52, Height = 24, Margin = new Padding(4, 1, 0, 0) };
+            btnAdd.Click += (_, _) =>
+            {
+                var seq = ParseDirectionSequence(txtSeq.Text);
+                if (seq.Count == 0)
+                {
+                    MessageBox.Show("請輸入方向序列，例如：上 右 下 / U R D / ↑→↓",
+                        "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                var ba = BuildActionFromText(cmb.SelectedItem as string ?? "None", txtArg.Text);
+                if (ba == null)
+                {
+                    MessageBox.Show("請選擇一個動作（不能為 None）。", "JoyGlide",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                ensureList().Add(new StickGestureSequence { Sequence = seq, Action = ba });
+                Refresh(); txtSeq.Clear(); txtArg.Clear();
+            };
+            compose.Controls.Add(txtSeq); compose.Controls.Add(cmb);
+            compose.Controls.Add(txtArg); compose.Controls.Add(btnAdd);
+            t.Controls.Add(compose, 0, r); t.SetColumnSpan(compose, 2); r++;
+
+            var btnRemove = new Button { Text = "刪除選取", Width = 84, Height = 24, Anchor = AnchorStyles.Left };
+            btnRemove.Click += (_, _) =>
+            {
+                int i = lb.SelectedIndex;
+                var l = ensureList();
+                if (i >= 0 && i < l.Count) { l.RemoveAt(i); Refresh(); }
+            };
+            t.Controls.Add(btnRemove, 0, r); t.SetColumnSpan(btnRemove, 2); r++;
+        }
+
+        // Build a ButtonAction from an action name + argument text, storing key
+        // NAMES (matching config convention) and parsing them for runtime use.
+        // Returns null for "None" (meaning: clear the binding).
+        private static ButtonAction? BuildActionFromText(string action, string text)
+        {
+            if (string.IsNullOrEmpty(action) || action.Equals("None", StringComparison.OrdinalIgnoreCase))
+                return null;
+            string txt = (text ?? "").Trim();
+            var ba = new ButtonAction { Action = action };
+            if (action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = txt.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                ba.VirtualKeys = new List<string>(parts);
+                ba.Label = string.Join("+", parts);
+            }
+            else if (action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase))
+            {
+                ba.VirtualKey = txt;
+                ba.Label = txt;
+            }
+            else if (action.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
+            {
+                ba.Path = txt;
+                ba.Label = txt;
+            }
+            else
+            {
+                ba.Label = action; // MouseLeftClick / ShowOSK / etc. need no argument
+            }
+            Program.ParseButtonAction(ba);
+            return ba;
+        }
+
+        // Best-effort editable argument string for an existing action.
+        private static string ActionArgText(ButtonAction? a)
+        {
+            if (a == null) return "";
+            string act = a.Action ?? "";
+            if (act.Equals("RunProcess", StringComparison.OrdinalIgnoreCase)) return a.Path ?? "";
+            if (act.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(a.VirtualKey) && !IsNumericToken(a.VirtualKey))
+                return a.VirtualKey;
+            if (act.Equals("ComboPress", StringComparison.OrdinalIgnoreCase) &&
+                a.VirtualKeys != null && a.VirtualKeys.Count > 0)
+            {
+                bool names = true;
+                foreach (var k in a.VirtualKeys) if (IsNumericToken(k)) { names = false; break; }
+                if (names) return string.Join("+", a.VirtualKeys);
+            }
+            // Fall back: pull "(...)" out of a descriptive label like "貼上 (Ctrl+V)".
+            string lbl = a.Label ?? "";
+            int i = lbl.LastIndexOf('('); int j = lbl.LastIndexOf(')');
+            if (i >= 0 && j > i) return lbl.Substring(i + 1, j - i - 1);
+            return lbl;
+        }
+
+        private static bool IsNumericToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (char ch in s) if (!char.IsDigit(ch)) return false;
+            return true;
+        }
+
+        // Distinct, sorted list of every program that has any app-specific override.
+        private static List<string> KnownApps()
+        {
+            var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            var c = Program._config;
+            foreach (var k in c.AppSpecificMappings.Keys) set.Add(k);
+            foreach (var k in c.AppSpecificLayer2Mappings.Keys) set.Add(k);
+            foreach (var k in c.AppSpecificLeftStickGestures.Keys) set.Add(k);
+            foreach (var k in c.AppSpecificRightStickGestures.Keys) set.Add(k);
+            foreach (var k in c.AppSpecificLeftStickGestureSequences.Keys) set.Add(k);
+            foreach (var k in c.AppSpecificRightStickGestureSequences.Keys) set.Add(k);
+            return new List<string>(set);
+        }
+
+        private static Dictionary<string, ButtonAction> EnsureApp(
+            Dictionary<string, Dictionary<string, ButtonAction>> outer, string app)
+        {
+            if (!outer.TryGetValue(app, out var d)) { d = new(); outer[app] = d; }
+            return d;
+        }
+        private static Dictionary<Direction, ButtonAction> EnsureAppG(
+            Dictionary<string, Dictionary<Direction, ButtonAction>> outer, string app)
+        {
+            if (!outer.TryGetValue(app, out var d)) { d = new(); outer[app] = d; }
+            return d;
+        }
+        private static List<StickGestureSequence> EnsureAppS(
+            Dictionary<string, List<StickGestureSequence>> outer, string app)
+        {
+            if (!outer.TryGetValue(app, out var d)) { d = new(); outer[app] = d; }
+            return d;
+        }
+
         private static TabPage MakeTabPage(string title)
         {
             return new TabPage(title) { Padding = new Padding(8) };

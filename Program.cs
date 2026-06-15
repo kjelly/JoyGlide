@@ -1400,7 +1400,7 @@ namespace JoyGlide
             return 0;
         }
 
-        private static void ParseConfigurationKeys(AppConfig config)
+        internal static void ParseConfigurationKeys(AppConfig config)
         {
             // 1. Parse global button mappings
             foreach (var kvp in config.ButtonMappings)
