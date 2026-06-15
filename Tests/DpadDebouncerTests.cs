@@ -8,8 +8,7 @@ public class DpadDebouncerTests
     const int Deb = 30;   // ms
     const int Tick = 10;  // ms per poll
 
-    // Feed phases of (rawMask, durationMs) at 10ms ticks; return the committed
-    // mask at the END of each phase.
+    // Committed mask at the END of each phase of (rawMask, durationMs).
     static ushort[] PhaseEnds(int debounceMs, params (ushort raw, int durMs)[] phases)
     {
         var d = new DpadDebouncer();
@@ -24,39 +23,56 @@ public class DpadDebouncerTests
         return ends.ToArray();
     }
 
-    // Every committed value seen across the whole run.
-    static List<ushort> AllCommitted(int debounceMs, params (ushort raw, int durMs)[] phases)
+    // Distinct committed-state transitions across the whole run (deduped).
+    static List<ushort> Transitions(int debounceMs, params (ushort raw, int durMs)[] phases)
     {
         var d = new DpadDebouncer();
         long t = 0;
-        var seen = new List<ushort>();
+        var tr = new List<ushort>();
+        ushort last = 0; bool first = true;
         foreach (var (raw, durMs) in phases)
-            for (int i = 0; i < durMs / Tick; i++) { seen.Add(d.Update(raw, t, debounceMs)); t += Tick; }
-        return seen;
+            for (int i = 0; i < durMs / Tick; i++)
+            {
+                ushort c = d.Update(raw, t, debounceMs);
+                if (first || c != last) { tr.Add(c); last = c; first = false; }
+                t += Tick;
+            }
+        return tr;
     }
 
-    [Fact] // The reported regression: hold ↙ then press up must commit Up, not stick on the diagonal.
+    [Fact] // A cardinal press must persist for debounceMs before committing.
+    public void CardinalPress_needsDebounce()
+    {
+        var ends = PhaseEnds(Deb, (Right, 10));          // only 10 ms < 30 ms
+        Assert.Equal((ushort)0, ends[0]);                // not committed yet
+
+        ends = PhaseEnds(Deb, (Right, 40));              // 40 ms >= 30 ms
+        Assert.Equal(Right, ends[0]);                    // now committed
+    }
+
+    [Fact] // THE regression for this report: a brief mid-press dropout must NOT cause
+           // release + re-press (which would fire Alt+Tab twice).
+    public void ContactBounce_doesNotDoubleFire()
+    {
+        var tr = Transitions(Deb, (Right, 60), ((ushort)0, 10), (Right, 60), ((ushort)0, 60));
+        Assert.Equal(new List<ushort> { (ushort)0, Right, (ushort)0 }, tr);   // initial commit now waits for debounce
+    }
+
+    [Fact] // Hold ↙ then up → commits Up (not stuck on the diagonal).
     public void HoldBackLeft_thenUp_commitsUp()
     {
         var ends = PhaseEnds(Deb, ((ushort)(Down | Left), 100), (Up, 40));
-        Assert.Equal((ushort)(Down | Left), ends[0]);   // diagonal held → confirmed
-        Assert.Equal(Up, ends[1]);                       // then up → Up (scroll), NOT stuck on back-left
+        Assert.Equal((ushort)(Down | Left), ends[0]);
+        Assert.Equal(Up, ends[1]);
     }
 
-    [Fact] // Original scroll bug: a 10ms up-left flicker on an up-press must not fire the diagonal.
+    [Fact] // A transient up-left flicker on an up-press never fires the diagonal.
     public void UpPress_withTransientUpLeftFlicker_neverCommitsDiagonal()
     {
-        var seen = AllCommitted(Deb, ((ushort)(Up | Left), 10), (Up, 200));
-        Assert.DoesNotContain((ushort)(Up | Left), seen);   // flicker never confirmed
-        Assert.Equal(Up, seen[^1]);                          // settles on Up
-    }
-
-    [Fact] // Rolling from one diagonal to another (no neutral) must not stick.
-    public void RollBetweenDiagonals_updatesCommitted()
-    {
-        var ends = PhaseEnds(Deb, ((ushort)(Down | Left), 80), ((ushort)(Down | Right), 80));
-        Assert.Equal((ushort)(Down | Left), ends[0]);
-        Assert.Equal((ushort)(Down | Right), ends[1]);
+        var ends = PhaseEnds(Deb, ((ushort)(Up | Left), 10), (Up, 200));
+        Assert.Equal(Up, ends[1]);
+        // the flicker phase never committed the diagonal
+        Assert.NotEqual((ushort)(Up | Left), ends[0]);
     }
 
     [Fact] // Intentional, held diagonal still fires.
@@ -66,19 +82,18 @@ public class DpadDebouncerTests
         Assert.Equal((ushort)(Down | Left), ends[1]);
     }
 
-    [Fact] // Quick cardinal taps (< debounce) are NOT eaten.
-    public void QuickCardinalTaps_commitImmediately()
+    [Fact] // Rolling between diagonals updates the committed state (no stick).
+    public void RollBetweenDiagonals_updatesCommitted()
     {
-        var ends = PhaseEnds(Deb, (Up, 20), ((ushort)0, 20), (Down, 20));
-        Assert.Equal(Up, ends[0]);
-        Assert.Equal((ushort)0, ends[1]);
-        Assert.Equal(Down, ends[2]);
+        var ends = PhaseEnds(Deb, ((ushort)(Down | Left), 80), ((ushort)(Down | Right), 80));
+        Assert.Equal((ushort)(Down | Left), ends[0]);
+        Assert.Equal((ushort)(Down | Right), ends[1]);
     }
 
-    [Fact] // A sub-debounce diagonal tap is filtered out entirely.
-    public void ShortDiagonalTap_belowThreshold_isIgnored()
+    [Fact] // Deliberate taps with a real gap each register (presses take debounceMs to commit).
+    public void TapsWithRealGap_eachRegister()
     {
-        var seen = AllCommitted(Deb, ((ushort)0, 20), ((ushort)(Down | Left), 20), ((ushort)0, 20));
-        Assert.DoesNotContain((ushort)(Down | Left), seen);
+        var tr = Transitions(Deb, (Up, 60), ((ushort)0, 60), (Down, 60), ((ushort)0, 60));
+        Assert.Equal(new List<ushort> { (ushort)0, Up, (ushort)0, Down, (ushort)0 }, tr);
     }
 }

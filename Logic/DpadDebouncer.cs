@@ -35,27 +35,26 @@ namespace JoyGlide
         public ushort Update(ushort raw, long nowMs, int debounceMs)
         {
             raw &= 0x000F;
-            bool isDiagonal = (raw & Vertical) != 0 && (raw & Horizontal) != 0;
-
-            if (!isDiagonal)
+            if (raw == _committed)
             {
-                // cardinal or neutral → act immediately, drop any pending diagonal
-                _committed = raw;
+                _candidate = _committed;   // stable; reset any pending change
+                return _committed;
+            }
+
+            bool rawIsDiagonal = (raw & Vertical) != 0 && (raw & Horizontal) != 0;
+
+            // Every change (including neutral -> cardinal fast press) must persist
+            // for debounceMs before committing.  This filters contact-bounce on
+            // cardinal directions, which previously committed immediately and
+            // could produce multiple press-release cycles from a single physical
+            // tap.
+            if (raw != _candidate)
+            {
                 _candidate = raw;
                 _candidateSinceMs = nowMs;
             }
-            else
-            {
-                // diagonal → commit only once it has been held stably long enough
-                if (raw != _candidate)
-                {
-                    _candidate = raw;
-                    _candidateSinceMs = nowMs;
-                }
-                if (nowMs - _candidateSinceMs >= debounceMs)
-                    _committed = raw;
-                // else keep the previous committed state (cardinal or neutral)
-            }
+            if (nowMs - _candidateSinceMs >= debounceMs)
+                _committed = raw;
             return _committed;
         }
     }

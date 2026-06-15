@@ -54,10 +54,10 @@ namespace JoyGlide
 
         public const uint INPUT_MOUSE = 0;
         public const uint INPUT_KEYBOARD = 1;
-        
+
         public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
         public const uint KEYEVENTF_KEYUP = 0x0002;
-        
+
         public const uint MOUSEEVENTF_MOVE = 0x0001;
         public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         public const uint MOUSEEVENTF_LEFTUP = 0x0004;
@@ -115,6 +115,33 @@ namespace JoyGlide
                 }
             };
             SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        /// <summary>
+        /// Send a single key tap (down immediately followed by up) in ONE SendInput call.
+        /// This prevents Windows key auto-repeat from firing between the two events.
+        /// </summary>
+        public static void SendKeyTap(ushort vk, bool isExtended)
+        {
+            ushort scan = (ushort)MapVirtualKey(vk, 0);
+            uint extFlag = isExtended ? KEYEVENTF_EXTENDEDKEY : 0;
+
+            INPUT[] inputs = new INPUT[2];
+            inputs[0].type = INPUT_KEYBOARD;
+            inputs[0].u.ki.wVk = vk;
+            inputs[0].u.ki.wScan = scan;
+            inputs[0].u.ki.dwFlags = extFlag;
+            inputs[0].u.ki.time = 0;
+            inputs[0].u.ki.dwExtraInfo = UIntPtr.Zero;
+
+            inputs[1].type = INPUT_KEYBOARD;
+            inputs[1].u.ki.wVk = vk;
+            inputs[1].u.ki.wScan = scan;
+            inputs[1].u.ki.dwFlags = KEYEVENTF_KEYUP | extFlag;
+            inputs[1].u.ki.time = 0;
+            inputs[1].u.ki.dwExtraInfo = UIntPtr.Zero;
+
+            SendInput(2, inputs, Marshal.SizeOf<INPUT>());
         }
 
         public static void MoveMouse(int deltaX, int deltaY)

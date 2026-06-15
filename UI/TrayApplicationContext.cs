@@ -18,6 +18,25 @@ namespace JoyGlide
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern bool DestroyIcon(IntPtr handle);
 
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TOOLWINDOW = 0x80;
+        private const int WS_EX_APPWINDOW = 0x40000;
+
+        internal static void HideFromAltTab(IntPtr hWnd)
+        {
+            int exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
+            // Add TOOLWINDOW (hides from Alt+Tab) and remove APPWINDOW (taskbar entry)
+            exStyle |= WS_EX_TOOLWINDOW;
+            exStyle &= ~WS_EX_APPWINDOW;
+            SetWindowLong(hWnd, GWL_EXSTYLE, exStyle);
+        }
+
         public TrayApplicationContext()
         {
             Program._trayContext = this;
@@ -34,6 +53,7 @@ namespace JoyGlide
             };
             _messageWindow.Show();
             Program.TrayWindowHandle = _messageWindow.Handle;
+            HideFromAltTab(Program.TrayWindowHandle);
 
             // Create Context Menu
             _contextMenu = new ContextMenuStrip();

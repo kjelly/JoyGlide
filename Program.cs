@@ -2462,6 +2462,7 @@ namespace JoyGlide
                     if (_stickGestureOverlay != null) return;
                     _stickGestureOverlay = new StickGestureOverlay();
                     _stickGestureOverlay.Show();
+                    TrayApplicationContext.HideFromAltTab(_stickGestureOverlay.Handle);
                     Log("[UI] Stick Gesture Overlay shown.");
                 }
                 catch (Exception ex) { Log($"[UI] Error showing Stick Gesture Overlay: {ex.Message}"); }
@@ -2771,47 +2772,62 @@ namespace JoyGlide
                 {
                     if (isPressed)
                     {
-                        // In Layer 2, release stale modifiers from previous combos BEFORE
-                        // sending the new keys, so only the correct modifiers are active.
-                        if (_layer2Active && mapping.ParsedVirtualKeys.Count > 1)
+                        if (_layer2Active)
                         {
+                            // Layer 2: keep the MODIFIERS (all but the last key) held for
+                            // the duration of Layer 2, but TAP the action key (last) so it
+                            // fires exactly once.  Holding the action key down lets Windows
+                            // key auto-repeat fire it again (e.g. Alt+Tab advancing several
+                            // windows from a single press).
                             var newModifiers = new HashSet<ushort>();
                             for (int i = 0; i < mapping.ParsedVirtualKeys.Count - 1; i++)
                                 newModifiers.Add(mapping.ParsedVirtualKeys[i]);
 
+                            // Release stale modifiers from a previous combo.
                             var stale = new List<ushort>();
                             foreach (var held in _layer2HeldModifiers)
                                 if (!newModifiers.Contains(held))
                                     stale.Add(held);
                             foreach (var vk in stale)
                             {
+                                Log($"[L2-Combo] Releasing stale modifier VK={vk} (0x{vk:X2})");
                                 InputSimulator.SendKeyUp(vk, IsKeyExtended(vk));
                                 _layer2HeldModifiers.Remove(vk);
                             }
 
+                            // Hold the required modifiers (only press ones not already down).
                             foreach (var vk in newModifiers)
+                            {
+                                if (!_layer2HeldModifiers.Contains(vk))
+                                {
+                                    Log($"[L2-Combo] Pressing modifier VK={vk} (0x{vk:X2})");
+                                    InputSimulator.SendKeyDown(vk, IsKeyExtended(vk));
+                                }
                                 _layer2HeldModifiers.Add(vk);
-                        }
+                            }
 
-                        for (int i = 0; i < mapping.ParsedVirtualKeys.Count; i++)
+                            // Tap the action key once (single SendInput to avoid auto-repeat).
+                            ushort actionVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
+                            Log($"[L2-Combo] Tapping action key VK={actionVk} (0x{actionVk:X2})");
+                            InputSimulator.SendKeyTap(actionVk, IsKeyExtended(actionVk));
+                        }
+                        else
                         {
-                            InputSimulator.SendKeyDown(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
+                            for (int i = 0; i < mapping.ParsedVirtualKeys.Count; i++)
+                                InputSimulator.SendKeyDown(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
                         }
                     }
                     else
                     {
-                        if (_layer2Active && mapping.ParsedVirtualKeys.Count > 1)
+                        if (_layer2Active)
                         {
-                            // Only release the action key (last); modifiers stay held until LB release
-                            var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
-                            InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                            // Action key was already tapped on press; modifiers persist
+                            // until LB release (ReleaseLayer2Modifiers). Nothing to do.
                         }
                         else
                         {
                             for (int i = mapping.ParsedVirtualKeys.Count - 1; i >= 0; i--)
-                            {
                                 InputSimulator.SendKeyUp(mapping.ParsedVirtualKeys[i], IsKeyExtended(mapping.ParsedVirtualKeys[i]));
-                            }
                         }
                     }
                 }
@@ -2970,6 +2986,7 @@ namespace JoyGlide
                     _l2HintOverlay?.Close();
                     _l2HintOverlay = new Layer2HintOverlay();
                     _l2HintOverlay.Show();
+                    TrayApplicationContext.HideFromAltTab(_l2HintOverlay.Handle);
                     Log("[UI] Layer 2 Hint Overlay shown successfully.");
                 }
                 catch (Exception ex)
@@ -3036,6 +3053,7 @@ namespace JoyGlide
                 };
                 _quickActionOverlay.Show();
                 _quickActionOverlayVisible = true;
+                TrayApplicationContext.HideFromAltTab(_quickActionOverlay.Handle);
             }, null);
         }
 
