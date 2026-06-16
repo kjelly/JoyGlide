@@ -3550,6 +3550,8 @@ namespace JoyGlide
             _config.GyroSensitivityY = source.GyroSensitivityY;
             _config.GyroDeadzone = source.GyroDeadzone;
             _config.GyroHorizontalAxis = source.GyroHorizontalAxis;
+            _config.GyroInvertX = source.GyroInvertX;
+            _config.GyroInvertY = source.GyroInvertY;
             _config.GyroActivationMode = source.GyroActivationMode;
             _config.GyroActivationButton = source.GyroActivationButton;
             _config.EnableAllyGyro = source.EnableAllyGyro;
@@ -4371,7 +4373,7 @@ namespace JoyGlide
                             continue;
                         }
 
-                        if (data.Length >= 48 && data[0] == 0x30)
+                        if (data.Length >= 49 && data[0] == 0x30)
                         {
                             // Decode buttons
                             byte b3 = data[3];
@@ -4409,7 +4411,11 @@ namespace JoyGlide
                             double rGyroX = 0, rGyroY = 0, rGyroZ = 0;
                             for (int f = 0; f < 3; f++)
                             {
-                                int offset = 12 + f * 12;
+                                // IMU data starts at byte 13 of a 0x30 report (3 frames × 12
+                                // bytes: accel 0-5, gyro 6-11). The base used to be 12, which
+                                // shifted every gyro read by one byte and produced garbage /
+                                // huge calibration bias. Sticks (bytes 6-11) were unaffected.
+                                int offset = 13 + f * 12;
                                 rGyroX += (short)(data[offset + 6] | (data[offset + 7] << 8));
                                 rGyroY += (short)(data[offset + 8] | (data[offset + 9] << 8));
                                 rGyroZ += (short)(data[offset + 10] | (data[offset + 11] << 8));
@@ -4458,10 +4464,13 @@ namespace JoyGlide
                                 string btn = _config.GyroActivationButton;
                                 if (!string.IsNullOrEmpty(btn))
                                 {
+                                    // Triggers must be pressed to the bottom (hard threshold)
+                                    // to count as "held" for gyro activation — a deliberate
+                                    // full pull, not a light touch.
                                     if (btn.Equals("LT", StringComparison.OrdinalIgnoreCase) || btn.Equals("ZL", StringComparison.OrdinalIgnoreCase))
-                                        buttonPressed = ltVal >= _config.TriggerLightThreshold;
+                                        buttonPressed = ltVal >= _config.TriggerHardThreshold;
                                     else if (btn.Equals("RT", StringComparison.OrdinalIgnoreCase) || btn.Equals("ZR", StringComparison.OrdinalIgnoreCase))
-                                        buttonPressed = rtVal >= _config.TriggerLightThreshold;
+                                        buttonPressed = rtVal >= _config.TriggerHardThreshold;
                                     else if (XInputButtons.TryGetValue(btn, out ushort mask))
                                         buttonPressed = (wButtons & mask) != 0;
                                 }
@@ -4494,23 +4503,31 @@ namespace JoyGlide
 
                                 if (isGyroActive)
                                 {
-                                    double calGyroX = avgGyroX - gyroBiasX; // Pitch
-                                    double calGyroY = avgGyroY - gyroBiasY; // Roll
-                                    double calGyroZ = avgGyroZ - gyroBiasZ; // Yaw
+                                    // Switch Pro IMU gyro axes (controller held normally):
+                                    //   X = roll  (tilt left / right)
+                                    //   Y = pitch (tilt forward / back)
+                                    //   Z = yaw   (turn left / right)
+                                    double calRoll  = avgGyroX - gyroBiasX;
+                                    double calPitch = avgGyroY - gyroBiasY;
+                                    double calYaw   = avgGyroZ - gyroBiasZ;
 
                                     double deadzone = _config.GyroDeadzone;
 
-                                    if (Math.Abs(calGyroX) < deadzone) calGyroX = 0;
-                                    if (Math.Abs(calGyroY) < deadzone) calGyroY = 0;
-                                    if (Math.Abs(calGyroZ) < deadzone) calGyroZ = 0;
+                                    if (Math.Abs(calRoll) < deadzone) calRoll = 0;
+                                    if (Math.Abs(calPitch) < deadzone) calPitch = 0;
+                                    if (Math.Abs(calYaw) < deadzone) calYaw = 0;
 
-                                    // Choose Horizontal Axis (Yaw or Roll). Roll is Y, Yaw is Z.
-                                    double rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? -calGyroY : -calGyroZ;
-                                    double rawVert = -calGyroX; // Pitch (forward is up, up moves mouse up which is negative Y offset)
+                                    // Horizontal cursor = turning (Yaw) by default, or tilting
+                                    // sideways (Roll). Vertical cursor = tilting forward/back (Pitch).
+                                    double rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? calRoll : calYaw;
+                                    double rawVert = calPitch;
+
+                                    double signX = _config.GyroInvertX ? 1.0 : -1.0;
+                                    double signY = _config.GyroInvertY ? 1.0 : -1.0;
 
                                     // 0.005 is a standard fine-scaling factor for raw gyro velocities
-                                    double moveX = rawHoriz * 0.005 * _config.GyroSensitivityX;
-                                    double moveY = rawVert * 0.005 * _config.GyroSensitivityY;
+                                    double moveX = signX * rawHoriz * 0.005 * _config.GyroSensitivityX;
+                                    double moveY = signY * rawVert * 0.005 * _config.GyroSensitivityY;
 
                                     _gyroRemainderX += moveX;
                                     _gyroRemainderY += moveY;

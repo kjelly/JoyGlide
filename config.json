@@ -83,11 +83,11 @@
   "EnableRightStickMouse": true,
   "EnableButtonMappings": true,
   "EnableGyroMouse": true,
-  "GyroSensitivityX": 1.0,
+  "GyroSensitivityX": 4.0,
   "GyroSensitivityY": 1.0,
   "GyroDeadzone": 40.0,
   "GyroHorizontalAxis": "Yaw",
-  "GyroActivationMode": "LTwithRStick",
+  "GyroActivationMode": "HoldToActivate",
   "GyroActivationButton": "LT",
   "AutoSuspendWithGHelper": true,
   "EnableStartBackToggle": true,
@@ -1904,5 +1904,7 @@
   "AllyGyroInvertX": false,
   "AllyGyroInvertY": false,
   "AllyGyroHorizontalAxis": "Yaw",
-  "AllyGyroRequireLtBottom": true
+  "AllyGyroRequireLtBottom": true,
+  "GyroInvertX": false,
+  "GyroInvertY": false
 }

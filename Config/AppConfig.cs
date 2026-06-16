@@ -190,6 +190,8 @@ namespace JoyGlide
         public double GyroSensitivityY { get; set; } = 1.0;
         public double GyroDeadzone { get; set; } = 40.0;
         public string GyroHorizontalAxis { get; set; } = "Yaw"; // Yaw or Roll
+        public bool GyroInvertX { get; set; } = false; // flip horizontal direction
+        public bool GyroInvertY { get; set; } = false; // flip vertical direction
         public string GyroActivationMode { get; set; } = "AlwaysOn"; // AlwaysOn, HoldToActivate, HoldToPause, LTwithRStick
         public string GyroActivationButton { get; set; } = "LT"; // LT, RT, LB, RB, etc.
 
