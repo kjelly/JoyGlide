@@ -193,6 +193,23 @@ namespace JoyGlide
         public string GyroActivationMode { get; set; } = "AlwaysOn"; // AlwaysOn, HoldToActivate, HoldToPause, LTwithRStick
         public string GyroActivationButton { get; set; } = "LT"; // LT, RT, LB, RB, etc.
 
+        // ROG Ally built-in IMU gyro (via Windows.Devices.Sensors.Gyrometer).
+        // Independent of the Switch-Pro gyro above. When enabled, fully pressing
+        // LT (past TriggerHardThreshold) lets you tilt/turn the device to make
+        // fine mouse adjustments. Velocity-mapped, so it never drifts.
+        public bool EnableAllyGyro { get; set; } = true;
+        // Pixels of cursor movement per degree of device rotation (per axis).
+        public double AllyGyroSensitivityX { get; set; } = 8.0;
+        public double AllyGyroSensitivityY { get; set; } = 8.0;
+        // Ignore angular velocity below this (deg/s) to reject hand-tremor / sensor noise.
+        public double AllyGyroDeadzoneDegPerSec { get; set; } = 1.5;
+        public bool AllyGyroInvertX { get; set; } = false;
+        public bool AllyGyroInvertY { get; set; } = false;
+        // Which device axis drives horizontal cursor movement: "Yaw" (turn) or "Roll" (tilt sideways).
+        public string AllyGyroHorizontalAxis { get; set; } = "Yaw";
+        // Require LT fully pressed to activate. If false, the gyro fine-aim is always on.
+        public bool AllyGyroRequireLtBottom { get; set; } = true;
+
         // DInput fallback configuration — maps winmm axes to XInput equivalents
         // for Bluetooth controllers that don't speak XInput.
         public DInputConfig DInput { get; set; } = new();

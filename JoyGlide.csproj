@@ -2,11 +2,19 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <!-- Windows-10 SDK target so Windows.Devices.Sensors (Gyrometer) is available
+         for the ROG Ally built-in IMU; see Logic/AllyGyro.cs. -->
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Keep build/publish output paths stable regardless of the target
+         framework moniker, so the launch path never shifts when the TFM
+         changes (e.g. net9.0-windows -> net9.0-windows10.0.19041.0).
+         Output:  bin\Debug\JoyGlide.exe / bin\Release\JoyGlide.exe
+         Publish: bin\Release\publish\JoyGlide.exe -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
   <!--

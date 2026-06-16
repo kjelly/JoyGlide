@@ -1381,11 +1381,17 @@ namespace JoyGlide
             if (action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
             {
                 var parts = txt.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                // Never persist an empty ComboPress — that silently blanks the binding.
+                // Treat "no keys yet" as "unset" so the existing mapping is left intact
+                // until the user finishes typing a real key combination.
+                if (parts.Length == 0) return null;
                 ba.VirtualKeys = new List<string>(parts);
                 ba.Label = string.Join("+", parts);
             }
             else if (action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase))
             {
+                // Same guard for a single-key press with no key specified.
+                if (txt.Length == 0) return null;
                 ba.VirtualKey = txt;
                 ba.Label = txt;
             }

@@ -455,6 +455,13 @@ namespace JoyGlide
             _switchListenerThread.Start();
             Log("Switch Pro HID listener thread started.");
 
+            // Start the ROG Ally built-in IMU gyro (LT-bottom fine-aim).
+            if (_config.EnableAllyGyro)
+            {
+                AllyGyro.Instance.Start();
+                Log("[AllyGyro] " + AllyGyro.Instance.Status);
+            }
+
             Application.Run(context);
         }
 
@@ -462,6 +469,8 @@ namespace JoyGlide
         {
             if (!_running) return;
             _running = false;
+
+            try { AllyGyro.Instance.Stop(); } catch { }
 
             if (_keyboardHook != IntPtr.Zero)
             {
@@ -881,6 +890,26 @@ namespace JoyGlide
 
                         if (_mappingActive)
                         {
+                            // If LB is held and stick gestures are enabled, activate
+                            // Layer 2 immediately when a stick moves outside deadzone.
+                            // This avoids the 300 ms LB-hold delay from blocking gestures.
+                            if (!_layer2Active && _config.EnableStickGestures && _lbPressStart != DateTime.MinValue)
+                            {
+                                short lx = state.Gamepad.sThumbLX, ly = state.Gamepad.sThumbLY;
+                                short rx = state.Gamepad.sThumbRX, ry = state.Gamepad.sThumbRY;
+                                int dz = _config.Deadzone;
+                                bool lActive = Math.Abs(lx) > dz || Math.Abs(ly) > dz;
+                                bool rActive = Math.Abs(rx) > dz || Math.Abs(ry) > dz;
+                                if (lActive || rActive)
+                                {
+                                    _lbHoldTimer?.Dispose();
+                                    _lbHoldTimer = null;
+                                    _layer2Active = true;
+                                    Log("[Buttons] LB + Stick -> activating Layer 2 immediately");
+                                    ShowL2HintOverlay();
+                                }
+                            }
+
                             // When Layer 2 is active and stick gestures are enabled, the
                             // sticks are REPURPOSED for gesture input ??they no longer
                             // emit arrow keys or move the mouse.  ProcessStickGestures
@@ -911,6 +940,11 @@ namespace JoyGlide
                                     ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
                                 }
                             }
+
+                            // ROG Ally built-in gyro fine-aim: hold LT to the bottom
+                            // and tilt/turn the device to nudge the cursor. Composes
+                            // on top of right-stick mouse movement.
+                            ProcessAllyGyroMouse();
 
                             // Process Buttons mapping
                             if (_config.EnableButtonMappings)
@@ -1491,6 +1525,30 @@ namespace JoyGlide
                     }
                 }
             }
+
+            // 6. Parse stick gesture actions (single-direction)
+            foreach (var kvp in config.LeftStickGestures)
+                ParseButtonAction(kvp.Value);
+            foreach (var kvp in config.RightStickGestures)
+                ParseButtonAction(kvp.Value);
+            foreach (var appKvp in config.AppSpecificLeftStickGestures)
+                foreach (var dirKvp in appKvp.Value)
+                    ParseButtonAction(dirKvp.Value);
+            foreach (var appKvp in config.AppSpecificRightStickGestures)
+                foreach (var dirKvp in appKvp.Value)
+                    ParseButtonAction(dirKvp.Value);
+
+            // 7. Parse stick gesture sequence actions (multi-segment)
+            foreach (var seq in config.LeftStickGestureSequences)
+                if (seq.Action != null) ParseButtonAction(seq.Action);
+            foreach (var seq in config.RightStickGestureSequences)
+                if (seq.Action != null) ParseButtonAction(seq.Action);
+            foreach (var appKvp in config.AppSpecificLeftStickGestureSequences)
+                foreach (var seq in appKvp.Value)
+                    if (seq.Action != null) ParseButtonAction(seq.Action);
+            foreach (var appKvp in config.AppSpecificRightStickGestureSequences)
+                foreach (var seq in appKvp.Value)
+                    if (seq.Action != null) ParseButtonAction(seq.Action);
         }
 
         internal static void ParseButtonAction(ButtonAction action)
@@ -2141,6 +2199,73 @@ namespace JoyGlide
             }
         }
 
+        private static long _lastGyroTickMs = 0;
+
+        /// <summary>
+        /// ROG Ally built-in IMU gyro fine-aim. When enabled and LT is fully
+        /// pressed (past the hard threshold), the device's angular velocity is
+        /// mapped to a small relative mouse movement so the user can tilt/turn
+        /// the handheld to make precise cursor adjustments. Velocity-based, so it
+        /// never drifts; releasing LT (or holding still) stops the movement.
+        /// </summary>
+        private static void ProcessAllyGyroMouse()
+        {
+            if (!_config.EnableAllyGyro || !AllyGyro.Instance.Available)
+            {
+                _lastGyroTickMs = 0;
+                return;
+            }
+
+            // Activation gate: LT pressed to the bottom (unless disabled in config).
+            if (_config.AllyGyroRequireLtBottom && _currentLtVal < _config.TriggerHardThreshold)
+            {
+                _lastGyroTickMs = 0;        // reset dt so re-activation doesn't jump
+                _gyroRemainderX = 0;
+                _gyroRemainderY = 0;
+                return;
+            }
+
+            if (!AllyGyro.Instance.TryGetVelocity(out double pitchX, out double rollY, out double yawZ))
+                return;
+
+            // Real elapsed time since the previous gyro frame (seconds).
+            long now = Environment.TickCount64;
+            double dt = _lastGyroTickMs == 0 ? 0.0 : (now - _lastGyroTickMs) / 1000.0;
+            _lastGyroTickMs = now;
+            if (dt <= 0.0 || dt > 0.2) return;   // first frame or a long stall — skip
+
+            // Horizontal source axis: yaw (turn) by default, or roll (tilt sideways).
+            double horiz = _config.AllyGyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase)
+                ? rollY : yawZ;
+            double vert = pitchX;
+
+            double dz = _config.AllyGyroDeadzoneDegPerSec;
+            if (Math.Abs(horiz) < dz) horiz = 0;
+            if (Math.Abs(vert) < dz) vert = 0;
+            if (horiz == 0 && vert == 0) return;
+
+            // deg/s * s = degrees rotated this frame; * (px per degree) = pixels.
+            // Default signs: turn device right -> cursor right; tilt top edge down -> cursor down.
+            double signX = _config.AllyGyroInvertX ? 1.0 : -1.0;
+            double signY = _config.AllyGyroInvertY ? -1.0 : 1.0;
+            double moveX = signX * horiz * dt * _config.AllyGyroSensitivityX;
+            // Apply the same widescreen aspect-ratio correction the stick-mouse path
+            // uses, so equal device rotation feels equally fast on both axes
+            // (otherwise vertical/pitch reads faster than horizontal/yaw).
+            double moveY = signY * vert * dt * _config.AllyGyroSensitivityY * GetEffectiveYAxisRatio();
+
+            _gyroRemainderX += moveX;
+            _gyroRemainderY += moveY;
+
+            int intX = (int)Math.Truncate(_gyroRemainderX);
+            int intY = (int)Math.Truncate(_gyroRemainderY);
+            _gyroRemainderX -= intX;
+            _gyroRemainderY -= intY;
+
+            if (intX != 0 || intY != 0)
+                InputSimulator.MoveMouse(intX, intY);
+        }
+
         #endregion
 
         #region Stick Gestures (Layer 2 ??mouse-gesture style)
@@ -2392,6 +2517,7 @@ namespace JoyGlide
                 else
                 {
                     ParseButtonAction(action);
+                    Log($"[Gesture] {which} executing: Action={action.Action} VKs=[{string.Join(",", action.ParsedVirtualKeys)}] _layer2Active={_layer2Active}");
                     ExecuteButtonAction(action, true);
                     ExecuteButtonAction(action, false);
                     label = string.IsNullOrEmpty(action.Label) ? action.Action : action.Label;
@@ -3364,6 +3490,23 @@ namespace JoyGlide
                     }
                 }
             };
+
+            // Default stick gestures (Layer 2 + stick direction)
+            _config.EnableStickGestures = true;
+            _config.LeftStickGestures = new()
+            {
+                [Direction.Left]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
+                [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
+                [Direction.Up]    = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
+                [Direction.Down]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
+            };
+            _config.RightStickGestures = new()
+            {
+                [Direction.Up]    = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
+                [Direction.Down]  = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
+                [Direction.Left]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+)" },
+                [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+)" },
+            };
         }
 
         internal static void MergeConfiguration(AppConfig source)
@@ -3400,6 +3543,23 @@ namespace JoyGlide
             _config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
             _config.TriggerLightThreshold = source.TriggerLightThreshold;
             _config.TriggerHardThreshold = source.TriggerHardThreshold;
+
+            // Gyro settings (Switch-Pro raw gyro + ROG Ally built-in IMU gyro)
+            _config.EnableGyroMouse = source.EnableGyroMouse;
+            _config.GyroSensitivityX = source.GyroSensitivityX;
+            _config.GyroSensitivityY = source.GyroSensitivityY;
+            _config.GyroDeadzone = source.GyroDeadzone;
+            _config.GyroHorizontalAxis = source.GyroHorizontalAxis;
+            _config.GyroActivationMode = source.GyroActivationMode;
+            _config.GyroActivationButton = source.GyroActivationButton;
+            _config.EnableAllyGyro = source.EnableAllyGyro;
+            _config.AllyGyroSensitivityX = source.AllyGyroSensitivityX;
+            _config.AllyGyroSensitivityY = source.AllyGyroSensitivityY;
+            _config.AllyGyroDeadzoneDegPerSec = source.AllyGyroDeadzoneDegPerSec;
+            _config.AllyGyroInvertX = source.AllyGyroInvertX;
+            _config.AllyGyroInvertY = source.AllyGyroInvertY;
+            _config.AllyGyroHorizontalAxis = source.AllyGyroHorizontalAxis;
+            _config.AllyGyroRequireLtBottom = source.AllyGyroRequireLtBottom;
 
             // Linearity Optimizations
             _config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
@@ -3549,15 +3709,25 @@ namespace JoyGlide
 
             if (source.LeftStickGestures != null)
             {
-                _config.LeftStickGestures.Clear();
                 foreach (var kvp in source.LeftStickGestures)
-                    _config.LeftStickGestures[kvp.Key] = kvp.Value;
+                {
+                    var a = kvp.Value;
+                    bool hasKeys = (a.VirtualKeys != null && a.VirtualKeys.Count > 0)
+                                || !string.IsNullOrEmpty(a.VirtualKey);
+                    if (!hasKeys) continue; // skip broken entry, keep default
+                    _config.LeftStickGestures[kvp.Key] = a;
+                }
             }
             if (source.RightStickGestures != null)
             {
-                _config.RightStickGestures.Clear();
                 foreach (var kvp in source.RightStickGestures)
-                    _config.RightStickGestures[kvp.Key] = kvp.Value;
+                {
+                    var a = kvp.Value;
+                    bool hasKeys = (a.VirtualKeys != null && a.VirtualKeys.Count > 0)
+                                || !string.IsNullOrEmpty(a.VirtualKey);
+                    if (!hasKeys) continue;
+                    _config.RightStickGestures[kvp.Key] = a;
+                }
             }
             if (source.AppSpecificLeftStickGestures != null)
             {
