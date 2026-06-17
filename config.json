@@ -35,17 +35,17 @@
   "EnableLStickAxisLock": false,
   "EnableTerminalAxisLock": true,
   "VerticalSectorAngleDegrees": 110.0,
-  "MouseSpeed": 20.0,
-  "MouseCurveMode": "Linear",
-  "MouseSpeedExponent": 2.5,
-  "MouseAccelerationTime": 0.0,
-  "MouseMaxAccelerationMultiplier": 1.0,
+  "MouseSpeed": 7,
+  "MouseCurveMode": "Exponential",
+  "MouseSpeedExponent": 1.2,
+  "MouseAccelerationTime": 0.3,
+  "MouseMaxAccelerationMultiplier": 1.5,
   "MouseSmoothingFactor": 0.2,
   "MouseYAxisRatio": 0.65,
   "MouseEdgeBoostThreshold": 0.95,
   "MouseEdgeBoostMultiplier": 1.2,
   "EnableDynamicMouseSmoothing": true,
-  "MinMouseSmoothingFactor": 0.05,
+  "MinMouseSmoothingFactor": 0.13,
   "MaxMouseSmoothingFactor": 0.85,
   "EnablePiecewiseMouseCurve": false,
   "PiecewiseMouseThreshold": 0.6,
@@ -54,8 +54,8 @@
   "MouseAccelerationMagnitudeThreshold": 0.5,
   "AutoDetectMouseYAxisRatio": true,
   "EnableEllipticalDeadzone": true,
-  "RStickDeadzoneX": 0,
-  "RStickDeadzoneY": 0,
+  "RStickDeadzoneX": 3500,
+  "RStickDeadzoneY": 3500,
   "EnableMouseInertia": false,
   "MouseInertiaDeceleration": 300.0,
   "MouseInertiaThreshold": 5.0,
@@ -1535,6 +1535,72 @@
   "LeftStickGestureSequences": [
     {
       "Sequence": [
+        "Up",
+        "Left"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "Left"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 上左 (Ctrl+Alt+Shift+←)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Up",
+        "Right"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "Right"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 上右 (Ctrl+Alt+Shift+→)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Down",
+        "Left"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "Down"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 下左 (Ctrl+Alt+Shift+↓)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
         "Down",
         "Right"
       ],
@@ -1543,12 +1609,101 @@
         "VirtualKey": "",
         "VirtualKeys": [
           "Ctrl",
+          "Alt",
           "Shift",
-          "T"
+          "Up"
         ],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "重新開啟分頁 (Ctrl+Shift+T)",
+        "Label": "自訂 下右 (Ctrl+Alt+Shift+↑)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Left",
+        "Up"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "F1"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 左上 (Ctrl+Alt+Shift+F1)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Left",
+        "Down"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "F2"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 左下 (Ctrl+Alt+Shift+F2)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Right",
+        "Up"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "F3"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 右上 (Ctrl+Alt+Shift+F3)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Right",
+        "Down"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Alt",
+          "Shift",
+          "F6"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "自訂 右下 (Ctrl+Alt+Shift+F6)",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
@@ -1906,5 +2061,17 @@
   "AllyGyroHorizontalAxis": "Yaw",
   "AllyGyroRequireLtBottom": true,
   "GyroInvertX": false,
-  "GyroInvertY": false
+  "GyroInvertY": false,
+  "GyroEnableAcceleration": true,
+  "GyroEnableSmoothing": true,
+  "GyroSmoothingStrength": 0.4,
+  "AppSpecificGyroSensitivity": {},
+  "GyroSpace": "local",
+  "GyroAutoCalibrate": true,
+  "GyroEnableTightening": true,
+  "GyroTighteningThreshold": 4.0,
+  "GyroSlowSens": 1.0,
+  "GyroFastSens": 2.0,
+  "GyroSlowThreshold": 5.0,
+  "GyroFastThreshold": 75.0
 }

@@ -68,6 +68,13 @@ namespace JoyGlide
             }));
             _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
 
+            _contextMenu.Items.Add(new ToolStripMenuItem("重新校正陀螺儀", null, (s, e) =>
+            {
+                // Hold the controller still; the next ~20 samples re-capture the rest bias.
+                Program.RequestGyroRecalibration();
+                try { Console.Beep(1200, 120); } catch { }
+            }));
+
             _contextMenu.Items.Add(new ToolStripSeparator());
 
             _contextMenu.Items.Add(new ToolStripMenuItem("設定...", null, (s, e) =>

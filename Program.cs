@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -76,8 +76,34 @@ namespace JoyGlide
         private static bool _switchStateConnected = false;
         private static DateTime _lastSwitchActiveTime = DateTime.MinValue;
         private static byte _switchPacketNumber = 0;
-        private static double _gyroRemainderX = 0.0;
-        private static double _gyroRemainderY = 0.0;
+
+        // Per-source gyro post-processing (acceleration, smoothing, sub-pixel).
+        private static readonly GyroPipeline _switchGyroPipeline = new();
+        private static readonly GyroPipeline _allyGyroPipeline = new();
+        // Switch-Pro gyro raw LSB -> deg/s (default ±2000 dps over int16).
+        private const double SwitchDpsPerLsb = 0.06103;
+        // Raw-unit stillness window for continuous auto-calibration (~5 deg/s).
+        private const double SwitchStillRaw = 80.0;
+        // Set from the tray menu to force the Switch-Pro gyro to recalibrate its bias.
+        private static volatile bool _switchGyroRecalibrate = false;
+
+        /// <summary>Per-app gyro sensitivity multiplier for the focused process (1.0 if none).</summary>
+        private static double GetGyroAppSensitivity()
+        {
+            if (_config.AppSpecificGyroSensitivity == null || _config.AppSpecificGyroSensitivity.Count == 0)
+                return 1.0;
+            string p = GetActiveProcessName().ToLower();
+            return !string.IsNullOrEmpty(p) && _config.AppSpecificGyroSensitivity.TryGetValue(p, out double m) ? m : 1.0;
+        }
+
+        /// <summary>Force the Switch-Pro gyro to recapture its rest bias on the next samples.</summary>
+        internal static void RequestGyroRecalibration()
+        {
+            _switchGyroRecalibrate = true;
+            _switchGyroPipeline.Reset();
+            _allyGyroPipeline.Reset();
+            Log("[Gyro] Recalibration requested.");
+        }
 
         private static DateTime _lastOskLogTime = DateTime.MinValue;
         private static bool _lastLoggedOskState = false;
@@ -107,12 +133,15 @@ namespace JoyGlide
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
         private static double _smoothedMoveX = 0.0;
         private static double _smoothedMoveY = 0.0;
+        private static double _rStickMaxObservedMag = 32767.0;
+        private static readonly List<double> _rStickRecentMags = new();
+        private static DateTime _lastStickProcessTime = DateTime.MinValue;
 
         // ── Layer 2 Stick Gesture state (mouse-gesture style) ────────────────
         internal static StickGestureOverlay? _stickGestureOverlay = null;
 
         private enum GesturePhase { Idle, Active }
-        private class StickGestureState
+                private class StickGestureState
         {
             public GesturePhase Phase = GesturePhase.Idle;
             public Direction CurrentDir = Direction.None;
@@ -122,6 +151,9 @@ namespace JoyGlide
             // Ordered direction sequence for the current stroke (no consecutive
             // duplicates) — matched against the multi-segment gesture maps on commit.
             public readonly List<Direction> Sequence = new();
+            public float PeakNx = 0f;
+            public float PeakNy = 0f;
+            public double PeakMag = 0.0;
         }
         private static readonly StickGestureState _lStickGesture = new();
         private static readonly StickGestureState _rStickGesture = new();
@@ -1867,14 +1899,67 @@ namespace JoyGlide
             double rawY = Math.Clamp(sThumbRY - _config.RStickDriftOffsetY, -32767, 32767);
             double rawMag = Math.Sqrt(rawX * rawX + rawY * rawY);
 
+            // Track dt for polling rate independence
+            double dt = 0.01;
+            if (_lastStickProcessTime != DateTime.MinValue)
+            {
+                dt = (DateTime.UtcNow - _lastStickProcessTime).TotalSeconds;
+            }
+            _lastStickProcessTime = DateTime.UtcNow;
+            if (dt <= 0.0 || dt > 0.1) dt = 0.01;
+            double tickFactor = dt * 100.0;
+
+            // Auto-calibration of outer mechanical range
+            if (rawMag > _rStickMaxObservedMag)
+            {
+                _rStickMaxObservedMag = Math.Min(rawMag, 32767.0);
+            }
+
+            if (rawMag > 20000.0)
+            {
+                _rStickRecentMags.Add(rawMag);
+                if (_rStickRecentMags.Count > 15) _rStickRecentMags.RemoveAt(0);
+
+                if (_rStickRecentMags.Count == 15)
+                {
+                    double min = double.MaxValue;
+                    double max = double.MinValue;
+                    foreach (var m in _rStickRecentMags)
+                    {
+                        if (m < min) min = m;
+                        if (m > max) max = m;
+                    }
+
+                    if (max - min < 150.0)
+                    {
+                        double stableMax = max;
+                        if (stableMax >= 24000.0 && stableMax <= 32767.0)
+                        {
+                            _rStickMaxObservedMag = stableMax;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _rStickRecentMags.Clear();
+            }
+
+            // Direction vector normalization
+            double dirX = 0.0;
+            double dirY = 0.0;
+            if (rawMag > 0.0)
+            {
+                dirX = rawX / rawMag;
+                dirY = rawY / rawMag;
+            }
+
             double dx = _config.RStickDeadzoneX > 0 ? _config.RStickDeadzoneX : _config.Deadzone;
             double dy = _config.RStickDeadzoneY > 0 ? _config.RStickDeadzoneY : _config.Deadzone;
 
             bool isInsideDeadzone = false;
             double adjustedMag = 0.0;
-            double x = rawX / 32767.0;
-            double y = rawY / 32767.0;
-            double magnitude = rawMag / 32767.0;
+            double magnitude = rawMag / _rStickMaxObservedMag;
 
             if (_config.EnableEllipticalDeadzone)
             {
@@ -1892,7 +1977,7 @@ namespace JoyGlide
                     }
                     else
                     {
-                        adjustedMag = (rawMag - rTheta) / (32767.0 - rTheta);
+                        adjustedMag = (rawMag - rTheta) / (_rStickMaxObservedMag - rTheta);
                         if (adjustedMag > 1.0) adjustedMag = 1.0;
                         if (adjustedMag < 0.0) adjustedMag = 0.0;
                     }
@@ -1911,14 +1996,11 @@ namespace JoyGlide
                 }
                 else
                 {
-                    adjustedMag = (rawMag - circularDeadzone) / (32767.0 - circularDeadzone);
+                    adjustedMag = (rawMag - circularDeadzone) / (_rStickMaxObservedMag - circularDeadzone);
                     if (adjustedMag > 1.0) adjustedMag = 1.0;
                     if (adjustedMag < 0.0) adjustedMag = 0.0;
                 }
             }
-
-            // (Removed stick-based _lbComboTriggered to prevent right-stick drift from
-            //  blocking LB quick-tap → ShowQuickActions)
 
             if (isInsideDeadzone)
             {
@@ -1936,11 +2018,11 @@ namespace JoyGlide
 
                     if (_isInertiaActive)
                     {
-                        double dt = (DateTime.UtcNow - _inertiaLastTime).TotalSeconds;
+                        double dtInertia = (DateTime.UtcNow - _inertiaLastTime).TotalSeconds;
                         _inertiaLastTime = DateTime.UtcNow;
 
                         double inertiaSpeed = Math.Sqrt(_inertiaVelocityX * _inertiaVelocityX + _inertiaVelocityY * _inertiaVelocityY);
-                        double decay = _config.MouseInertiaDeceleration * dt;
+                        double decay = _config.MouseInertiaDeceleration * dtInertia;
 
                         if (inertiaSpeed <= decay || inertiaSpeed <= 0.0)
                         {
@@ -1965,8 +2047,8 @@ namespace JoyGlide
                             _remainderX += _smoothedMoveX;
                             _remainderY += _smoothedMoveY;
 
-                            int inertiaMoveX = (int)Math.Truncate(_remainderX);
-                            int inertiaMoveY = (int)Math.Truncate(_remainderY);
+                            int inertiaMoveX = (int)Math.Round(_remainderX);
+                            int inertiaMoveY = (int)Math.Round(_remainderY);
 
                             _remainderX -= inertiaMoveX;
                             _remainderY -= inertiaMoveY;
@@ -1980,13 +2062,48 @@ namespace JoyGlide
                     }
                 }
 
-                // Normal deadzone stop
+                // Normal deadzone stop with rapid decay damping to avoid abrupt cut-off
                 _isInertiaActive = false;
                 _rStickPushStartTime = DateTime.MinValue;
-                _smoothedMoveX = 0.0;
-                _smoothedMoveY = 0.0;
-                _remainderX = 0.0;
-                _remainderY = 0.0;
+
+                if (Math.Abs(_smoothedMoveX) > 0.01 || Math.Abs(_smoothedMoveY) > 0.01)
+                {
+                    // Decay velocity based on dt (nominal decay factor 0.5 per 10ms)
+                    double decayFactor = Math.Pow(0.5, dt / 0.01);
+                    _smoothedMoveX *= decayFactor;
+                    _smoothedMoveY *= decayFactor;
+
+                    if (Math.Abs(_smoothedMoveX) < 0.15 && Math.Abs(_smoothedMoveY) < 0.15)
+                    {
+                        _smoothedMoveX = 0.0;
+                        _smoothedMoveY = 0.0;
+                        _remainderX = 0.0;
+                        _remainderY = 0.0;
+                    }
+                    else
+                    {
+                        _remainderX += _smoothedMoveX;
+                        _remainderY += _smoothedMoveY;
+
+                        int dzMoveX = (int)Math.Round(_remainderX);
+                        int dzMoveY = (int)Math.Round(_remainderY);
+
+                        _remainderX -= dzMoveX;
+                        _remainderY -= dzMoveY;
+
+                        if (dzMoveX != 0 || dzMoveY != 0)
+                        {
+                            InputSimulator.MoveMouse(dzMoveX, dzMoveY);
+                        }
+                    }
+                }
+                else
+                {
+                    _smoothedMoveX = 0.0;
+                    _smoothedMoveY = 0.0;
+                    _remainderX = 0.0;
+                    _remainderY = 0.0;
+                }
                 return;
             }
 
@@ -2090,8 +2207,8 @@ namespace JoyGlide
 
                 if (lAdjustedMag > 0.0 && magnitude > 0.0)
                 {
-                    double rxUnit = x / magnitude;
-                    double ryUnit = y / magnitude;
+                    double rxUnit = dirX;
+                    double ryUnit = dirY;
 
                     double lxUnit = lx / lMag;
                     double lyUnit = ly / lMag;
@@ -2159,9 +2276,12 @@ namespace JoyGlide
             if (!string.IsNullOrEmpty(activeProc) && _config.AppSpecificMouseSpeed.TryGetValue(activeProc, out double appSpd))
                 speed = appSpd;
 
+            // Apply polling-rate/dt scale factor to speed
+            speed *= tickFactor;
+
             // Target coordinates, apply YAxisRatio for widescreen aspect ratio correction (e.g. 1920x1080)
-            double targetMoveX = (x / magnitude) * speed;
-            double targetMoveY = (-y / magnitude) * speed * GetEffectiveYAxisRatio();
+            double targetMoveX = dirX * speed;
+            double targetMoveY = -dirY * speed * GetEffectiveYAxisRatio();
 
             // Apply Exponential Moving Average (EMA) smoothing to eliminate hand jitter/noise
             double smoothingFactor = _config.MouseSmoothingFactor;
@@ -2180,15 +2300,31 @@ namespace JoyGlide
 
             if (smoothingFactor <= 0.0 || smoothingFactor > 1.0) smoothingFactor = 1.0;
 
-            _smoothedMoveX = _smoothedMoveX * (1.0 - smoothingFactor) + targetMoveX * smoothingFactor;
-            _smoothedMoveY = _smoothedMoveY * (1.0 - smoothingFactor) + targetMoveY * smoothingFactor;
+            // Convert nominal smoothingFactor (defined for 100Hz/10ms intervals) to time-delta independent alpha
+            double timeIndependentAlpha;
+            if (smoothingFactor >= 1.0)
+            {
+                timeIndependentAlpha = 1.0;
+            }
+            else
+            {
+                double tau = -0.01 / Math.Log(1.0 - smoothingFactor);
+                timeIndependentAlpha = 1.0 - Math.Exp(-dt / tau);
+                if (double.IsNaN(timeIndependentAlpha) || timeIndependentAlpha <= 0.0 || timeIndependentAlpha > 1.0)
+                {
+                    timeIndependentAlpha = smoothingFactor;
+                }
+            }
+
+            _smoothedMoveX = _smoothedMoveX * (1.0 - timeIndependentAlpha) + targetMoveX * timeIndependentAlpha;
+            _smoothedMoveY = _smoothedMoveY * (1.0 - timeIndependentAlpha) + targetMoveY * timeIndependentAlpha;
 
             // Apply sub-pixel accumulator
             _remainderX += _smoothedMoveX;
             _remainderY += _smoothedMoveY;
 
-            int moveX = (int)Math.Truncate(_remainderX);
-            int moveY = (int)Math.Truncate(_remainderY);
+            int moveX = (int)Math.Round(_remainderX);
+            int moveY = (int)Math.Round(_remainderY);
 
             _remainderX -= moveX;
             _remainderY -= moveY;
@@ -2213,6 +2349,7 @@ namespace JoyGlide
             if (!_config.EnableAllyGyro || !AllyGyro.Instance.Available)
             {
                 _lastGyroTickMs = 0;
+                _allyGyroPipeline.Reset();
                 return;
             }
 
@@ -2220,8 +2357,7 @@ namespace JoyGlide
             if (_config.AllyGyroRequireLtBottom && _currentLtVal < _config.TriggerHardThreshold)
             {
                 _lastGyroTickMs = 0;        // reset dt so re-activation doesn't jump
-                _gyroRemainderX = 0;
-                _gyroRemainderY = 0;
+                _allyGyroPipeline.Reset();
                 return;
             }
 
@@ -2234,15 +2370,16 @@ namespace JoyGlide
             _lastGyroTickMs = now;
             if (dt <= 0.0 || dt > 0.2) return;   // first frame or a long stall — skip
 
-            // Horizontal source axis: yaw (turn) by default, or roll (tilt sideways).
-            double horiz = _config.AllyGyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase)
-                ? rollY : yawZ;
+            // Horizontal source: Player space mixes yaw + roll so turning works at
+            // any device tilt; otherwise pure Yaw (or Roll). Vertical = pitch.
+            // (Soft tightening in the pipeline handles the low-speed deadzone, so
+            // no hard deg/s cut-off here.)
+            double horiz;
+            if (_config.GyroSpace.Equals("player", StringComparison.OrdinalIgnoreCase))
+                horiz = yawZ + rollY;
+            else
+                horiz = _config.AllyGyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? rollY : yawZ;
             double vert = pitchX;
-
-            double dz = _config.AllyGyroDeadzoneDegPerSec;
-            if (Math.Abs(horiz) < dz) horiz = 0;
-            if (Math.Abs(vert) < dz) vert = 0;
-            if (horiz == 0 && vert == 0) return;
 
             // deg/s * s = degrees rotated this frame; * (px per degree) = pixels.
             // Default signs: turn device right -> cursor right; tilt top edge down -> cursor down.
@@ -2254,14 +2391,10 @@ namespace JoyGlide
             // (otherwise vertical/pitch reads faster than horizontal/yaw).
             double moveY = signY * vert * dt * _config.AllyGyroSensitivityY * GetEffectiveYAxisRatio();
 
-            _gyroRemainderX += moveX;
-            _gyroRemainderY += moveY;
+            // Angular speed (deg/s) for the pipeline's deg/s thresholds.
+            double speedDps = Math.Sqrt(horiz * horiz + vert * vert);
 
-            int intX = (int)Math.Truncate(_gyroRemainderX);
-            int intY = (int)Math.Truncate(_gyroRemainderY);
-            _gyroRemainderX -= intX;
-            _gyroRemainderY -= intY;
-
+            var (intX, intY) = _allyGyroPipeline.Process(moveX, moveY, speedDps, _config, GetGyroAppSensitivity());
             if (intX != 0 || intY != 0)
                 InputSimulator.MoveMouse(intX, intY);
         }
@@ -2441,6 +2574,9 @@ namespace JoyGlide
                         st.PrevDir = dir;
                         st.Sequence.Clear();
                         st.Sequence.Add(dir);
+                        st.PeakMag = mag;
+                        st.PeakNx = (float)nx;
+                        st.PeakNy = (float)ny;
                         _uiSyncContext?.Post(_ =>
                         {
                             try { _stickGestureOverlay?.AppendSegment(which, dir); }
@@ -2460,6 +2596,13 @@ namespace JoyGlide
                         return;
                     }
 
+                    if (mag > st.PeakMag)
+                    {
+                        st.PeakMag = mag;
+                        st.PeakNx = (float)nx;
+                        st.PeakNy = (float)ny;
+                    }
+
                     if (dir != Direction.None && dir != st.PrevDir)
                     {
                         st.PrevDir = dir;
@@ -2473,19 +2616,25 @@ namespace JoyGlide
                     break;
             }
 
-            PushOverlayStrokeUpdate(which, st.LastNx, st.LastNy, st.CurrentDir);
+            string previewLabel = "";
+            if (st.Phase == GesturePhase.Active)
+            {
+                var previewAction = ResolveActionForStroke(st, which, out _);
+                if (previewAction != null)
+                {
+                    previewLabel = string.IsNullOrEmpty(previewAction.Label) ? previewAction.Action : previewAction.Label;
+                }
+            }
+
+            PushOverlayStrokeUpdate(which, st.LastNx, st.LastNy, st.CurrentDir, previewLabel);
         }
 
         /// <summary>
-        /// Commit the current stroke: pick the last direction as the matched
-        /// gesture, look it up in the gesture map, and execute the action.
-        /// The overlay shows a commit flash with the action's label.
+        /// Resolves the action associated with the current gesture stroke state.
         /// </summary>
-        private static void CommitGestureStroke(StickGestureState st, StickGestureOverlay.Stick which)
+        private static ButtonAction? ResolveActionForStroke(StickGestureState st, StickGestureOverlay.Stick which, out string seqLabel)
         {
-            // Snapshot and clear the accumulated sequence so the next stroke starts fresh.
             var seq = new List<Direction>(st.Sequence);
-            st.Sequence.Clear();
 
             // Some legacy paths may reach here with an empty sequence but a live
             // direction; synthesise a single-segment stroke in that case.
@@ -2495,18 +2644,79 @@ namespace JoyGlide
                 if (live != Direction.None) seq.Add(live);
             }
 
-            if (seq.Count == 0)
+            seqLabel = "";
+            if (seq.Count == 0) return null;
+
+            // 1. Try diagonal match using peak deflection first.
+            var action = (ButtonAction?)null;
+
+            bool isDiagonal = Math.Abs(st.PeakNx) >= 0.30f && Math.Abs(st.PeakNy) >= 0.30f;
+            if (isDiagonal)
             {
+                List<Direction>? diagSeq1 = null;
+                List<Direction>? diagSeq2 = null;
+                if (st.PeakNx < 0 && st.PeakNy > 0)
+                {
+                    diagSeq1 = new List<Direction> { Direction.Up, Direction.Left };
+                    diagSeq2 = new List<Direction> { Direction.Left, Direction.Up };
+                }
+                else if (st.PeakNx > 0 && st.PeakNy > 0)
+                {
+                    diagSeq1 = new List<Direction> { Direction.Up, Direction.Right };
+                    diagSeq2 = new List<Direction> { Direction.Right, Direction.Up };
+                }
+                else if (st.PeakNx < 0 && st.PeakNy < 0)
+                {
+                    diagSeq1 = new List<Direction> { Direction.Down, Direction.Left };
+                    diagSeq2 = new List<Direction> { Direction.Left, Direction.Down };
+                }
+                else if (st.PeakNx > 0 && st.PeakNy < 0)
+                {
+                    diagSeq1 = new List<Direction> { Direction.Down, Direction.Right };
+                    diagSeq2 = new List<Direction> { Direction.Right, Direction.Down };
+                }
+
+                if (diagSeq1 != null && diagSeq2 != null)
+                {
+                    action = LookupGestureSequenceAction(which, diagSeq1)
+                             ?? LookupGestureSequenceAction(which, diagSeq2);
+                    if (action != null)
+                    {
+                        seqLabel = string.Join(" ", diagSeq1.ConvertAll(GestureArrow));
+                    }
+                }
+            }
+
+            // 2. Fallback to normal exact sequence or single direction matching.
+            if (action == null)
+            {
+                Direction matched = seq[seq.Count - 1];
+                action = LookupGestureSequenceAction(which, seq)
+                             ?? LookupGestureAction(which, matched);
+                seqLabel = string.Join(" ", seq.ConvertAll(GestureArrow));
+            }
+
+            return action;
+        }
+
+        /// <summary>
+        /// Commit the current stroke: pick the last direction as the matched
+        /// gesture, look it up in the gesture map, and execute the action.
+        /// The overlay shows a commit flash with the action's label.
+        /// </summary>
+        private static void CommitGestureStroke(StickGestureState st, StickGestureOverlay.Stick which)
+        {
+            var action = ResolveActionForStroke(st, which, out string seqLabel);
+
+            // Snapshot and clear the accumulated sequence so the next stroke starts fresh.
+            st.Sequence.Clear();
+
+            if (action == null)
+            {
+                Log($"[Gesture] {which} committed but no mapping found (skip)");
                 ResetGestureOverlay(which);
                 return;
             }
-
-            // 1. Try an exact multi-segment match first; 2. fall back to the
-            //    single-direction map keyed by the stroke's final direction.
-            Direction matched = seq[seq.Count - 1];
-            var action = LookupGestureSequenceAction(which, seq)
-                         ?? LookupGestureAction(which, matched);
-            string seqLabel = string.Join(" ", seq.ConvertAll(GestureArrow));
             string label = "(未綁定)";
             if (action != null)
             {
@@ -2526,7 +2736,9 @@ namespace JoyGlide
             }
             else
             {
-                Log($"[Gesture] {which} committed seq=[{seqLabel}] but no mapping found");
+                Log($"[Gesture] {which} committed seq=[{seqLabel}] but no mapping found (skip)");
+                ResetGestureOverlay(which);
+                return;
             }
 
             _uiSyncContext?.Post(_ =>
@@ -2536,11 +2748,11 @@ namespace JoyGlide
             }, null);
         }
 
-        private static void PushOverlayStrokeUpdate(StickGestureOverlay.Stick which, float nx, float ny, Direction dir)
+        private static void PushOverlayStrokeUpdate(StickGestureOverlay.Stick which, float nx, float ny, Direction dir, string previewLabel = "")
         {
             _uiSyncContext?.Post(_ =>
             {
-                try { _stickGestureOverlay?.UpdateStroke(which, nx, ny, dir); }
+                try { _stickGestureOverlay?.UpdateStroke(which, nx, ny, dir, previewLabel); }
                 catch (Exception ex) { Log($"[Gesture] UpdateStroke error: {ex.Message}"); }
             }, null);
         }
@@ -2635,6 +2847,12 @@ namespace JoyGlide
             _rStickGesture.LastNy = 0f;
             _lStickGesture.Sequence.Clear();
             _rStickGesture.Sequence.Clear();
+            _lStickGesture.PeakNx = 0f;
+            _lStickGesture.PeakNy = 0f;
+            _lStickGesture.PeakMag = 0.0;
+            _rStickGesture.PeakNx = 0f;
+            _rStickGesture.PeakNy = 0f;
+            _rStickGesture.PeakMag = 0.0;
             if (_uiSyncContext != null)
             {
                 _uiSyncContext.Post(_ =>
@@ -3084,6 +3302,9 @@ namespace JoyGlide
             Log("[Calibration] Starting ??keep both sticks at rest for 2 seconds...");
             _calibrateCount = 0;
             _calibrateSumRX = _calibrateSumRY = _calibrateSumLX = _calibrateSumLY = 0;
+            _rStickMaxObservedMag = 32767.0;
+            _rStickRecentMags.Clear();
+            _lastStickProcessTime = DateTime.MinValue;
             _calibrating = true;
             try { Console.Beep(1000, 200); } catch { }
 
@@ -3431,7 +3652,12 @@ namespace JoyGlide
             _config.ButtonMappings["DPadDown"] = new ButtonAction { Action = "MouseScrollDown", Label = "Scroll Down" };
 
             _config.ButtonMappings["LStickClick"] = new ButtonAction { Action = "ShowOSK", Label = "Virtual Keyboard" };
-            _config.ButtonMappings["RStickClick"] = new ButtonAction { Action = "MouseMiddleClick", Label = "Mouse M-Click" };
+            _config.ButtonMappings["RStickClick"] = new ButtonAction
+            {
+                Action = "ComboPress",
+                VirtualKeys = new List<string> { "Win", "Tab" },
+                Label = "工作檢視 (Win+Tab)"
+            };
 
             // Add app-specific mapping examples (Chrome & Firefox -> DPadRight: Ctrl + T)
             var browserSpecificMappings = new Dictionary<string, ButtonAction>
@@ -3554,6 +3780,19 @@ namespace JoyGlide
             _config.GyroInvertY = source.GyroInvertY;
             _config.GyroActivationMode = source.GyroActivationMode;
             _config.GyroActivationButton = source.GyroActivationButton;
+            _config.GyroSpace = source.GyroSpace;
+            _config.GyroAutoCalibrate = source.GyroAutoCalibrate;
+            _config.GyroEnableTightening = source.GyroEnableTightening;
+            _config.GyroTighteningThreshold = source.GyroTighteningThreshold;
+            _config.GyroEnableAcceleration = source.GyroEnableAcceleration;
+            _config.GyroSlowSens = source.GyroSlowSens;
+            _config.GyroFastSens = source.GyroFastSens;
+            _config.GyroSlowThreshold = source.GyroSlowThreshold;
+            _config.GyroFastThreshold = source.GyroFastThreshold;
+            _config.GyroEnableSmoothing = source.GyroEnableSmoothing;
+            _config.GyroSmoothingStrength = source.GyroSmoothingStrength;
+            if (source.AppSpecificGyroSensitivity != null && source.AppSpecificGyroSensitivity.Count > 0)
+                _config.AppSpecificGyroSensitivity = source.AppSpecificGyroSensitivity;
             _config.EnableAllyGyro = source.EnableAllyGyro;
             _config.AllyGyroSensitivityX = source.AllyGyroSensitivityX;
             _config.AllyGyroSensitivityY = source.AllyGyroSensitivityY;
@@ -4353,6 +4592,21 @@ namespace JoyGlide
                     int calSamples = 0;
                     long sumLX = 0, sumLY = 0, sumRX = 0, sumRY = 0;
                     double sumGyroX = 0, sumGyroY = 0, sumGyroZ = 0;
+                    double minGyroX = double.MaxValue, maxGyroX = double.MinValue;
+                    double minGyroY = double.MaxValue, maxGyroY = double.MinValue;
+                    double minGyroZ = double.MaxValue, maxGyroZ = double.MinValue;
+                    DateTime lastCalRetryLogTime = DateTime.MinValue;
+
+                    // Consecutive 1 s read timeouts before we give up on this stream and
+                    // re-enumerate. A live Pro Controller streams continuously, so several
+                    // seconds of silence means the handle has gone stale (BT hiccup, another
+                    // app grabbed it, controller slept). Without this the loop would spin on a
+                    // zombie stream forever — appearing as "controller not detected" until a
+                    // manual restart.
+                    int consecutiveTimeouts = 0;
+                    const int MaxConsecutiveTimeouts = 5;
+                    int consecutiveNon30Reports = 0;
+                    DateTime lastSubcommandRetryTime = DateTime.UtcNow;
 
                     while (_running)
                     {
@@ -4362,19 +4616,41 @@ namespace JoyGlide
                         {
                             data = readStream.Read();
                         }
-                        catch (TimeoutException)
+                        catch (Exception ex)
                         {
-                            // Send heartbeat to keep the controller in reporting mode
-                            try
+                            bool isTimeout = ex is TimeoutException || ex.Message.Contains("after some time");
+                            if (isTimeout)
                             {
-                                SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
+                                consecutiveTimeouts++;
+                                if (consecutiveTimeouts >= MaxConsecutiveTimeouts)
+                                {
+                                    Log($"[SwitchPro HID] No data for {consecutiveTimeouts}s — stream stale, reconnecting...");
+                                    break; // fall through to dispose + re-enumerate
+                                }
+                                // Send heartbeat to keep the controller in reporting mode
+                                try
+                                {
+                                    SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
+                                }
+                                catch
+                                {
+                                    Log("[SwitchPro HID] Heartbeat write failed — stream dead, reconnecting...");
+                                    break;
+                                }
+                                continue;
                             }
-                            catch { }
-                            continue;
+                            else
+                            {
+                                Log($"[SwitchPro HID] Read error: {ex.Message}");
+                                break; // exit loop to dispose and re-enumerate
+                            }
                         }
+
+                        consecutiveTimeouts = 0;
 
                         if (data.Length >= 49 && data[0] == 0x30)
                         {
+                            consecutiveNon30Reports = 0;
                             // Decode buttons
                             byte b3 = data[3];
                             byte b4 = data[4];
@@ -4424,7 +4700,21 @@ namespace JoyGlide
                             avgGyroY = rGyroY / 3.0;
                             avgGyroZ = rGyroZ / 3.0;
 
-                            // Simple auto-calibration
+                            // On-demand recalibration (tray menu): restart bias capture.
+                            if (_switchGyroRecalibrate)
+                            {
+                                _switchGyroRecalibrate = false;
+                                calibrated = false;
+                                calSamples = 0;
+                                sumLX = sumLY = sumRX = sumRY = 0;
+                                sumGyroX = sumGyroY = sumGyroZ = 0;
+                                minGyroX = double.MaxValue; maxGyroX = double.MinValue;
+                                minGyroY = double.MaxValue; maxGyroY = double.MinValue;
+                                minGyroZ = double.MaxValue; maxGyroZ = double.MinValue;
+                                Log("[SwitchPro HID] Recalibrating gyro/stick bias...");
+                            }
+
+                            // Simple auto-calibration with stillness verification
                             if (!calibrated)
                             {
                                 sumLX += rawLX;
@@ -4435,18 +4725,66 @@ namespace JoyGlide
                                 sumGyroY += avgGyroY;
                                 sumGyroZ += avgGyroZ;
 
+                                if (avgGyroX < minGyroX) minGyroX = avgGyroX;
+                                if (avgGyroX > maxGyroX) maxGyroX = avgGyroX;
+                                if (avgGyroY < minGyroY) minGyroY = avgGyroY;
+                                if (avgGyroY > maxGyroY) maxGyroY = avgGyroY;
+                                if (avgGyroZ < minGyroZ) minGyroZ = avgGyroZ;
+                                if (avgGyroZ > maxGyroZ) maxGyroZ = avgGyroZ;
+
                                 calSamples++;
-                                if (calSamples >= 20)
+                                if (calSamples >= 100)
                                 {
-                                    centerLX = (int)(sumLX / 20);
-                                    centerLY = (int)(sumLY / 20);
-                                    centerRX = (int)(sumRX / 20);
-                                    centerRY = (int)(sumRY / 20);
-                                    gyroBiasX = sumGyroX / 20.0;
-                                    gyroBiasY = sumGyroY / 20.0;
-                                    gyroBiasZ = sumGyroZ / 20.0;
-                                    calibrated = true;
-                                    Log($"[SwitchPro HID] Simple calibration complete: CenterLX={centerLX}, CenterLY={centerLY}, CenterRX={centerRX}, CenterRY={centerRY}, GyroBiasX={gyroBiasX:F2}, GyroBiasY={gyroBiasY:F2}, GyroBiasZ={gyroBiasZ:F2}");
+                                    double diffX = maxGyroX - minGyroX;
+                                    double diffY = maxGyroY - minGyroY;
+                                    double diffZ = maxGyroZ - minGyroZ;
+                                    const double calStillnessThreshold = 30.0; // ~2 deg/s stillness window
+
+                                    if (diffX < calStillnessThreshold && diffY < calStillnessThreshold && diffZ < calStillnessThreshold)
+                                    {
+                                        centerLX = (int)(sumLX / 100);
+                                        centerLY = (int)(sumLY / 100);
+                                        centerRX = (int)(sumRX / 100);
+                                        centerRY = (int)(sumRY / 100);
+                                        gyroBiasX = sumGyroX / 100.0;
+                                        gyroBiasY = sumGyroY / 100.0;
+                                        gyroBiasZ = sumGyroZ / 100.0;
+                                        calibrated = true;
+                                        Log($"[SwitchPro HID] Calibration complete (controller still): CenterLX={centerLX}, CenterLY={centerLY}, CenterRX={centerRX}, CenterRY={centerRY}, GyroBiasX={gyroBiasX:F2}, GyroBiasY={gyroBiasY:F2}, GyroBiasZ={gyroBiasZ:F2}");
+                                    }
+                                    else
+                                    {
+                                        // Discard and retry if moving
+                                        calSamples = 0;
+                                        sumLX = sumLY = sumRX = sumRY = 0;
+                                        sumGyroX = sumGyroY = sumGyroZ = 0;
+                                        minGyroX = double.MaxValue; maxGyroX = double.MinValue;
+                                        minGyroY = double.MaxValue; maxGyroY = double.MinValue;
+                                        minGyroZ = double.MaxValue; maxGyroZ = double.MinValue;
+
+                                        if ((DateTime.UtcNow - lastCalRetryLogTime).TotalSeconds >= 3)
+                                        {
+                                            Log($"[SwitchPro HID] Controller moving during calibration (diffX={diffX:F1}, diffY={diffY:F1}, diffZ={diffZ:F1}). Retrying calibration...");
+                                            lastCalRetryLogTime = DateTime.UtcNow;
+                                        }
+                                    }
+                                }
+                            }
+                            else if (_config.GyroAutoCalibrate)
+                            {
+                                // Continuous drift correction: while the controller is held
+                                // still (gyro near the current bias), slowly track the bias
+                                // toward the live reading. Motion exceeds the window and
+                                // freezes adaptation, so it never eats real input.
+                                double dX = avgGyroX - gyroBiasX;
+                                double dY = avgGyroY - gyroBiasY;
+                                double dZ = avgGyroZ - gyroBiasZ;
+                                if (Math.Abs(dX) < SwitchStillRaw && Math.Abs(dY) < SwitchStillRaw && Math.Abs(dZ) < SwitchStillRaw)
+                                {
+                                    const double a = 0.02;
+                                    gyroBiasX += dX * a;
+                                    gyroBiasY += dY * a;
+                                    gyroBiasZ += dZ * a;
                                 }
                             }
 
@@ -4511,37 +4849,33 @@ namespace JoyGlide
                                     double calPitch = avgGyroY - gyroBiasY;
                                     double calYaw   = avgGyroZ - gyroBiasZ;
 
-                                    double deadzone = _config.GyroDeadzone;
-
-                                    if (Math.Abs(calRoll) < deadzone) calRoll = 0;
-                                    if (Math.Abs(calPitch) < deadzone) calPitch = 0;
-                                    if (Math.Abs(calYaw) < deadzone) calYaw = 0;
-
-                                    // Horizontal cursor = turning (Yaw) by default, or tilting
-                                    // sideways (Roll). Vertical cursor = tilting forward/back (Pitch).
-                                    double rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? calRoll : calYaw;
+                                    // Horizontal source: Player space mixes yaw + roll so turning
+                                    // works at any device tilt; otherwise pure Yaw (or Roll).
+                                    double rawHoriz;
+                                    if (_config.GyroSpace.Equals("player", StringComparison.OrdinalIgnoreCase))
+                                        rawHoriz = calYaw + calRoll;
+                                    else
+                                        rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? calRoll : calYaw;
                                     double rawVert = calPitch;
 
                                     double signX = _config.GyroInvertX ? 1.0 : -1.0;
                                     double signY = _config.GyroInvertY ? 1.0 : -1.0;
 
-                                    // 0.005 is a standard fine-scaling factor for raw gyro velocities
+                                    // 0.005 is a standard fine-scaling factor for raw gyro velocities.
                                     double moveX = signX * rawHoriz * 0.005 * _config.GyroSensitivityX;
                                     double moveY = signY * rawVert * 0.005 * _config.GyroSensitivityY;
 
-                                    _gyroRemainderX += moveX;
-                                    _gyroRemainderY += moveY;
+                                    // Angular speed in deg/s drives the pipeline's tightening /
+                                    // sensitivity-curve / smoothing thresholds (report-rate independent).
+                                    double speedDps = Math.Sqrt(rawHoriz * rawHoriz + rawVert * rawVert) * SwitchDpsPerLsb;
 
-                                    int intMoveX = (int)Math.Truncate(_gyroRemainderX);
-                                    int intMoveY = (int)Math.Truncate(_gyroRemainderY);
-
-                                    _gyroRemainderX -= intMoveX;
-                                    _gyroRemainderY -= intMoveY;
-
-                                    if (intMoveX != 0 || intMoveY != 0)
-                                    {
-                                        InputSimulator.MoveMouse(intMoveX, intMoveY);
-                                    }
+                                    var (dx, dy) = _switchGyroPipeline.Process(moveX, moveY, speedDps, _config, GetGyroAppSensitivity());
+                                    if (dx != 0 || dy != 0)
+                                        InputSimulator.MoveMouse(dx, dy);
+                                }
+                                else
+                                {
+                                    _switchGyroPipeline.Reset();
                                 }
                             }
 
@@ -4556,6 +4890,27 @@ namespace JoyGlide
                                 _switchState.Gamepad.bRightTrigger = rtVal;
                                 _switchStateConnected = true;
                                 _lastSwitchActiveTime = DateTime.UtcNow;
+                            }
+                        }
+                        else
+                        {
+                            consecutiveNon30Reports++;
+                            if (consecutiveNon30Reports >= 120 && (DateTime.UtcNow - lastSubcommandRetryTime).TotalSeconds >= 2)
+                            {
+                                Log($"[SwitchPro HID] Received {consecutiveNon30Reports} consecutive non-0x30 reports (Report ID: 0x{data[0]:X2}). Controller might be in simple HID mode. Re-sending initialization subcommands...");
+                                try
+                                {
+                                    SendSwitchProSubcommand(readStream, 0x40, new byte[] { 0x01 });
+                                    Thread.Sleep(20);
+                                    SendSwitchProSubcommand(readStream, 0x03, new byte[] { 0x30 });
+                                    Thread.Sleep(20);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log($"[SwitchPro HID] Failed to re-send initialization subcommands: {ex.Message}");
+                                }
+                                consecutiveNon30Reports = 0;
+                                lastSubcommandRetryTime = DateTime.UtcNow;
                             }
                         }
                     }

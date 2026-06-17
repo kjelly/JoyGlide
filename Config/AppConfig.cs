@@ -195,6 +195,32 @@ namespace JoyGlide
         public string GyroActivationMode { get; set; } = "AlwaysOn"; // AlwaysOn, HoldToActivate, HoldToPause, LTwithRStick
         public string GyroActivationButton { get; set; } = "LT"; // LT, RT, LB, RB, etc.
 
+        // Shared gyro mouse pipeline — applies to BOTH the Switch-Pro gyro and
+        // the ROG Ally built-in gyro so they feel consistent. All thresholds are
+        // in degrees/second so they behave identically across both sources.
+        //
+        // Gyro "space": "local" = horizontal is pure yaw (turn). "player" mixes
+        // yaw + roll so turning works regardless of how the device is tilted —
+        // handy on a handheld held at an angle.
+        public string GyroSpace { get; set; } = "local"; // local | player
+        // Continuous auto-calibration: track and cancel gyro drift while the
+        // controller is held still (Switch-Pro; the Ally gyro is OS-calibrated).
+        public bool GyroAutoCalibrate { get; set; } = true;
+        // Soft tightening — a smooth low-speed deadzone (deg/s) that fades out
+        // jitter instead of a hard cut-off.
+        public bool GyroEnableTightening { get; set; } = true;
+        public double GyroTighteningThreshold { get; set; } = 4.0;
+        // Two-point sensitivity curve (gain multipliers at the two speeds, deg/s).
+        public bool GyroEnableAcceleration { get; set; } = true;
+        public double GyroSlowSens { get; set; } = 1.0;       // gain at/below slow speed
+        public double GyroFastSens { get; set; } = 2.0;       // gain at/above fast speed
+        public double GyroSlowThreshold { get; set; } = 5.0;  // deg/s
+        public double GyroFastThreshold { get; set; } = 75.0; // deg/s (also smoothing reference)
+        public bool GyroEnableSmoothing { get; set; } = true;
+        public double GyroSmoothingStrength { get; set; } = 0.4; // 0 = off, up to 0.95 = heavier smoothing when slow
+        // Per-process gyro sensitivity multiplier (process name, lowercase, no .exe).
+        public Dictionary<string, double> AppSpecificGyroSensitivity { get; set; } = new();
+
         // ROG Ally built-in IMU gyro (via Windows.Devices.Sensors.Gyrometer).
         // Independent of the Switch-Pro gyro above. When enabled, fully pressing
         // LT (past TriggerHardThreshold) lets you tilt/turn the device to make

@@ -53,6 +53,7 @@ namespace JoyGlide
             public DateTime CommitFlashUntil = DateTime.MinValue;
             // Status text (e.g. "L → D") for the live label bar.
             public string LiveLabel = "";
+            public string PreviewLabel = "";
         }
 
         private readonly Dictionary<Stick, StickState> _sticks;
@@ -129,6 +130,7 @@ namespace JoyGlide
                 s.History.Clear();
                 s.CurrentDir = Direction.None;
                 s.LiveLabel = "";
+                s.PreviewLabel = "";
             }
             Invalidate();
         }
@@ -145,12 +147,13 @@ namespace JoyGlide
         /// <paramref name="normalisedY"/> are in [-1, 1] and represent the stick's
         /// current deflection; pass (0, 0) when the stick is at rest.
         /// </summary>
-        public void UpdateStroke(Stick stick, float normalisedX, float normalisedY, Direction dir)
+        public void UpdateStroke(Stick stick, float normalisedX, float normalisedY, Direction dir, string previewLabel = "")
         {
             if (!IsHandleCreated) return;
             if (!_sticks.TryGetValue(stick, out var s)) return;
 
             s.CurrentDir = dir;
+            s.PreviewLabel = previewLabel;
 
             // Decide whether to extend the stroke with a new vertex, or just
             // move the last one (rubber-band effect).
@@ -297,7 +300,6 @@ namespace JoyGlide
                 }
             }
 
-            // Commit flash overlay.
             bool flashActive = s.CommitFlash && DateTime.UtcNow < s.CommitFlashUntil;
             if (flashActive)
             {
@@ -315,21 +317,38 @@ namespace JoyGlide
                         padRect.Y + (padRect.Height - size.Height) / 2f);
                 }
             }
-            else if (s.CommitFlash && !flashActive)
+            else
             {
-                // Auto-clear expired flash.
-                s.CommitFlash = false;
-            }
-            else if (!string.IsNullOrEmpty(s.LiveLabel))
-            {
-                // Show the live arrow sequence at the top of the pad.
-                using (var liveFont = new Font("Segoe UI Symbol", 12F, FontStyle.Bold))
-                using (var liveBrush = new SolidBrush(Color.FromArgb(220, 220, 245)))
+                if (s.CommitFlash)
                 {
-                    var size = g.MeasureString(s.LiveLabel, liveFont);
-                    g.DrawString(s.LiveLabel, liveFont, liveBrush,
-                        padRect.X + (padRect.Width  - size.Width)  / 2f,
-                        padRect.Y + 6);
+                    // Auto-clear expired flash.
+                    s.CommitFlash = false;
+                }
+
+                if (!string.IsNullOrEmpty(s.LiveLabel))
+                {
+                    // Show the live arrow sequence at the top of the pad.
+                    using (var liveFont = new Font("Segoe UI Symbol", 12F, FontStyle.Bold))
+                    using (var liveBrush = new SolidBrush(Color.FromArgb(220, 220, 245)))
+                    {
+                        var size = g.MeasureString(s.LiveLabel, liveFont);
+                        g.DrawString(s.LiveLabel, liveFont, liveBrush,
+                            padRect.X + (padRect.Width  - size.Width)  / 2f,
+                            padRect.Y + 6);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(s.PreviewLabel))
+                {
+                    // Show the live action preview in the center of the pad.
+                    using (var previewFont = new Font("Segoe UI", 9.5F, FontStyle.Bold))
+                    using (var previewBrush = new SolidBrush(Color.FromArgb(160, 150, 180, 220)))
+                    {
+                        var size = g.MeasureString(s.PreviewLabel, previewFont);
+                        g.DrawString(s.PreviewLabel, previewFont, previewBrush,
+                            padRect.X + (padRect.Width  - size.Width)  / 2f,
+                            padRect.Y + (padRect.Height - size.Height) / 2f);
+                    }
                 }
             }
         }
