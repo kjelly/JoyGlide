@@ -13,6 +13,10 @@ namespace JoyGlide
         private ContextMenuStrip _contextMenu;
 
         private ToolStripMenuItem _modeItem;
+        private ToolStripMenuItem _baseModeMenu;
+        private ToolStripMenuItem _baseModeAutoItem;
+        private ToolStripMenuItem _baseModeMouseItem;
+        private ToolStripMenuItem _baseModeGamepadItem;
         private Form _messageWindow;
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
@@ -60,6 +64,16 @@ namespace JoyGlide
 
             _modeItem = new ToolStripMenuItem("按壓鍵: 方向鍵 (ArrowKeys)", null, ToggleMode);
             _contextMenu.Items.Add(_modeItem);
+
+            // Base-mode switcher: pick Auto / Mouse / Gamepad directly from the tray.
+            _baseModeAutoItem = new ToolStripMenuItem("自動 (Auto)", null, (s, e) => SetBaseMode(HelperMode.Auto));
+            _baseModeMouseItem = new ToolStripMenuItem("滑鼠 (Mouse)", null, (s, e) => SetBaseMode(HelperMode.Mouse));
+            _baseModeGamepadItem = new ToolStripMenuItem("手把 (Gamepad)", null, (s, e) => SetBaseMode(HelperMode.Gamepad));
+            _baseModeMenu = new ToolStripMenuItem("模式");
+            _baseModeMenu.DropDownItems.Add(_baseModeAutoItem);
+            _baseModeMenu.DropDownItems.Add(_baseModeMouseItem);
+            _baseModeMenu.DropDownItems.Add(_baseModeGamepadItem);
+            _contextMenu.Items.Add(_baseModeMenu);
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) =>
             {
@@ -162,6 +176,12 @@ namespace JoyGlide
                 HelperMode.Auto => "自動 (Auto)",
                 _ => "未知"
             };
+
+            // Reflect the current base mode in the switcher submenu.
+            _baseModeMenu.Text = $"模式: {modeText}";
+            _baseModeAutoItem.Checked = Program._baseMode == HelperMode.Auto;
+            _baseModeMouseItem.Checked = Program._baseMode == HelperMode.Mouse;
+            _baseModeGamepadItem.Checked = Program._baseMode == HelperMode.Gamepad;
 
             string activeStateText = Program._mappingActive ? "映射中 (Active)" : (Program._manualSuspend ? "手動暫停 (Paused)" : "暫停映射 (Suspended)");
             string activeProc = Program.GetActiveProcessName();

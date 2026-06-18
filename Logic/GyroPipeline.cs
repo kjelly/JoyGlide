@@ -25,6 +25,25 @@ namespace JoyGlide
     /// </summary>
     public sealed class GyroPipeline
     {
+        /// <summary>
+        /// Convert an angular velocity (deg/s, per axis) into this frame's base
+        /// pixel velocity, shared by BOTH gyro sources so they are guaranteed
+        /// identical. Integrates over the real elapsed time (deg/s × dt = degrees
+        /// actually rotated) and scales by px-per-degree sensitivity, so the result
+        /// is independent of how fast the source reports. The vertical axis gets the
+        /// same widescreen aspect-ratio correction the stick-mouse path uses, so a
+        /// given rotation feels equally fast horizontally and vertically.
+        /// </summary>
+        public static (double mx, double my) BaseVelocity(
+            double horizDps, double vertDps, double dt,
+            double signX, double signY,
+            double sensX, double sensY, double yAspectRatio)
+        {
+            double mx = signX * horizDps * dt * sensX;
+            double my = signY * vertDps * dt * sensY * yAspectRatio;
+            return (mx, my);
+        }
+
         private double _smoothX, _smoothY;
         private double _remX, _remY;
 

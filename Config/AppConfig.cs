@@ -99,7 +99,6 @@ namespace JoyGlide
         public bool EnableRightStickMouse { get; set; } = true;    // Map Right Stick to Mouse Cursor (enabled for Joyxoff migration)
         public bool EnableButtonMappings { get; set; } = true;     // Map buttons to mouse clicks (enabled for Joyxoff migration)
 
-        public bool AutoSuspendWithGHelper { get; set; } = true;  // Set true to cooperate with GHelper
         public bool EnableStartBackToggle { get; set; } = true;    // Press Start+Back to toggle active/inactive mapping
         public bool EnableOskRtSwitchInputMethod { get; set; } = true; // While the on-screen keyboard is open, press RT to send Win+Space (cycle input methods)
         public bool EnableOskCcSwitchInputMethod { get; set; } = true; // While the on-screen keyboard is open, press Command Center button to send Win+Space (cycle input methods)
@@ -199,8 +198,14 @@ namespace JoyGlide
 
         // Gyro Mouse settings
         public bool EnableGyroMouse { get; set; } = false;
-        public double GyroSensitivityX { get; set; } = 1.0;
-        public double GyroSensitivityY { get; set; } = 1.0;
+        // Pixels of cursor movement per degree of device rotation (per axis).
+        // SHARED by BOTH the Switch-Pro gyro and the ROG Ally built-in gyro: both
+        // paths integrate angular velocity over real elapsed time (deg/s × dt =
+        // degrees) and multiply by this, so the same physical wrist motion moves
+        // the cursor the same distance on either controller, independent of each
+        // source's report rate.
+        public double GyroSensitivityX { get; set; } = 8.0;
+        public double GyroSensitivityY { get; set; } = 8.0;
         public double GyroDeadzone { get; set; } = 40.0;
         public string GyroHorizontalAxis { get; set; } = "Yaw"; // Yaw or Roll
         public bool GyroInvertX { get; set; } = false; // flip horizontal direction
@@ -239,9 +244,8 @@ namespace JoyGlide
         // LT (past TriggerHardThreshold) lets you tilt/turn the device to make
         // fine mouse adjustments. Velocity-mapped, so it never drifts.
         public bool EnableAllyGyro { get; set; } = true;
-        // Pixels of cursor movement per degree of device rotation (per axis).
-        public double AllyGyroSensitivityX { get; set; } = 8.0;
-        public double AllyGyroSensitivityY { get; set; } = 8.0;
+        // Sensitivity is the shared GyroSensitivityX/Y above (px per degree) — the
+        // Ally no longer has its own sensitivity so both controllers feel identical.
         // Ignore angular velocity below this (deg/s) to reject hand-tremor / sensor noise.
         public double AllyGyroDeadzoneDegPerSec { get; set; } = 1.5;
         public bool AllyGyroInvertX { get; set; } = false;

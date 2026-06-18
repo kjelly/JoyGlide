@@ -927,23 +927,21 @@ namespace JoyGlide
                         {
                             _mappingActive = false;
                         }
+                        else if (resolvedMode == HelperMode.Mouse)
+                        {
+                            // Mouse mode forces mapping ON everywhere — even over a
+                            // fullscreen game. This is the explicit difference from Auto:
+                            // the user has chosen keyboard/mouse and we never auto-suspend
+                            // for a game (manual suspend and per-app Gamepad still win above).
+                            _mappingActive = true;
+                        }
                         else
                         {
-                            // Decide whether to send keyboard/mouse signals or directly send gamepad signals
-                            // based on GHelper's auto mode logic and fullscreen detection.
-                            bool isGame = IsForegroundWindowFullscreen();
-                            bool shouldSuspend = isGame;
-
-                            if (_config.AutoSuspendWithGHelper)
-                            {
-                                // If GHelper is in Auto Mode, coordinate with GHelper's decision (Gamepad mode = game)
-                                if (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
-                                {
-                                    shouldSuspend = true;
-                                }
-                            }
-
-                            if (shouldSuspend)
+                            // Auto mode: map on the desktop, but auto-suspend for an actual
+                            // fullscreen game in the foreground. We deliberately do NOT
+                            // consult GHelper's mouse/gamepad state here — only the app/OSK
+                            // rules above and a real fullscreen game.
+                            if (IsForegroundWindowFullscreen())
                             {
                                 _mappingActive = false; // Directly send gamepad signals
                             }
@@ -1184,11 +1182,10 @@ namespace JoyGlide
                                 Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
                             if (nowPressed && !wasPressed && !_mappingActive)
                             {
-                                // Suppress in game context: GHelper auto-mode switched to Gamepad (= game running)
-                                // or fullscreen app detected. Only show overlay in desktop/suspended contexts.
-                                bool isGameContext = (_ghelperConfigMode == 2 && _ghelperPhysicalMode == 1)
-                                                     || IsForegroundWindowFullscreen();
-                                if (!isGameContext)
+                                // Suppress only when an actual fullscreen game is in the
+                                // foreground. GHelper's gamepad-mode state is no longer
+                                // consulted. Show the overlay in every other context.
+                                if (!IsForegroundWindowFullscreen())
                                     ShowQuickActionOverlay();
                             }
                             _prevButtonStates[alwaysKey] = nowPressed;
@@ -2597,11 +2594,9 @@ namespace JoyGlide
             // Default signs: turn device right -> cursor right; tilt top edge down -> cursor down.
             double signX = _config.AllyGyroInvertX ? 1.0 : -1.0;
             double signY = _config.AllyGyroInvertY ? -1.0 : 1.0;
-            double moveX = signX * horiz * dt * _config.AllyGyroSensitivityX;
-            // Apply the same widescreen aspect-ratio correction the stick-mouse path
-            // uses, so equal device rotation feels equally fast on both axes
-            // (otherwise vertical/pitch reads faster than horizontal/yaw).
-            double moveY = signY * vert * dt * _config.AllyGyroSensitivityY * GetEffectiveYAxisRatio();
+            var (moveX, moveY) = GyroPipeline.BaseVelocity(
+                horiz, vert, dt, signX, signY,
+                _config.GyroSensitivityX, _config.GyroSensitivityY, GetEffectiveYAxisRatio());
 
             // Angular speed (deg/s) for the pipeline's deg/s thresholds.
             double speedDps = Math.Sqrt(horiz * horiz + vert * vert);
@@ -3841,7 +3836,6 @@ namespace JoyGlide
             _config = new AppConfig();
             _config.BaseMode = "Auto";
             _config.ControlHardwareMode = true;
-            _config.AutoSuspendWithGHelper = true;
             _config.EnableLStickDynamicRepeat = true;
             _config.LStickRepeatIntervalMaxMs = 400;
             _config.LStickRepeatDelayMaxMs = 400;
@@ -4069,8 +4063,6 @@ namespace JoyGlide
             if (source.AppSpecificGyroSensitivity != null && source.AppSpecificGyroSensitivity.Count > 0)
                 _config.AppSpecificGyroSensitivity = source.AppSpecificGyroSensitivity;
             _config.EnableAllyGyro = source.EnableAllyGyro;
-            _config.AllyGyroSensitivityX = source.AllyGyroSensitivityX;
-            _config.AllyGyroSensitivityY = source.AllyGyroSensitivityY;
             _config.AllyGyroDeadzoneDegPerSec = source.AllyGyroDeadzoneDegPerSec;
             _config.AllyGyroInvertX = source.AllyGyroInvertX;
             _config.AllyGyroInvertY = source.AllyGyroInvertY;
@@ -4123,7 +4115,6 @@ namespace JoyGlide
             _config.EnableRightStickMouse = source.EnableRightStickMouse;
             _config.EnableButtonMappings = source.EnableButtonMappings;
 
-            _config.AutoSuspendWithGHelper = source.AutoSuspendWithGHelper;
             _config.EnableStartBackToggle = source.EnableStartBackToggle;
 
             // Note: EnablePiecewiseMouseCurve is no longer consumed at runtime; it is preserved
@@ -4892,6 +4883,10 @@ namespace JoyGlide
                     const int MaxConsecutiveTimeouts = 5;
                     int consecutiveNon30Reports = 0;
                     DateTime lastSubcommandRetryTime = DateTime.UtcNow;
+                    // Real elapsed time between gyro frames, so the Switch cursor
+                    // displacement integrates angle (deg/s × dt) exactly like the Ally
+                    // path — report-rate independent. 0 = no previous frame yet.
+                    long lastGyroTickMs = 0;
 
                     while (_running)
                     {
@@ -5134,32 +5129,49 @@ namespace JoyGlide
                                     double calPitch = avgGyroY - gyroBiasY;
                                     double calYaw   = avgGyroZ - gyroBiasZ;
 
+                                    // Convert to deg/s up front so the displacement is
+                                    // angle-based (deg/s × dt), identical to the Ally path.
+                                    double rollDps  = calRoll  * SwitchDpsPerLsb;
+                                    double pitchDps = calPitch * SwitchDpsPerLsb;
+                                    double yawDps   = calYaw   * SwitchDpsPerLsb;
+
                                     // Horizontal source: Player space mixes yaw + roll so turning
                                     // works at any device tilt; otherwise pure Yaw (or Roll).
-                                    double rawHoriz;
+                                    double horizDps;
                                     if (_config.GyroSpace.Equals("player", StringComparison.OrdinalIgnoreCase))
-                                        rawHoriz = calYaw + calRoll;
+                                        horizDps = yawDps + rollDps;
                                     else
-                                        rawHoriz = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? calRoll : calYaw;
-                                    double rawVert = calPitch;
+                                        horizDps = _config.GyroHorizontalAxis.Equals("Roll", StringComparison.OrdinalIgnoreCase) ? rollDps : yawDps;
+                                    double vertDps = pitchDps;
 
                                     double signX = _config.GyroInvertX ? 1.0 : -1.0;
                                     double signY = _config.GyroInvertY ? 1.0 : -1.0;
 
-                                    // 0.005 is a standard fine-scaling factor for raw gyro velocities.
-                                    double moveX = signX * rawHoriz * 0.005 * _config.GyroSensitivityX;
-                                    double moveY = signY * rawVert * 0.005 * _config.GyroSensitivityY;
+                                    // Real elapsed time since the previous gyro frame (seconds).
+                                    long nowMs = Environment.TickCount64;
+                                    double gyroDt = lastGyroTickMs == 0 ? 0.0 : (nowMs - lastGyroTickMs) / 1000.0;
+                                    lastGyroTickMs = nowMs;
 
-                                    // Angular speed in deg/s drives the pipeline's tightening /
-                                    // sensitivity-curve / smoothing thresholds (report-rate independent).
-                                    double speedDps = Math.Sqrt(rawHoriz * rawHoriz + rawVert * rawVert) * SwitchDpsPerLsb;
+                                    // Angular speed (deg/s) drives the pipeline's tightening /
+                                    // sensitivity-curve / smoothing thresholds.
+                                    double speedDps = Math.Sqrt(horizDps * horizDps + vertDps * vertDps);
 
-                                    var (dx, dy) = _switchGyroPipeline.Process(moveX, moveY, speedDps, _config, GetGyroAppSensitivity());
-                                    if (dx != 0 || dy != 0)
-                                        InputSimulator.MoveMouse(dx, dy);
+                                    // Skip the first frame and any long stall so re-activation
+                                    // doesn't produce a jump (mirrors the Ally path).
+                                    if (gyroDt > 0.0 && gyroDt <= 0.2)
+                                    {
+                                        var (moveX, moveY) = GyroPipeline.BaseVelocity(
+                                            horizDps, vertDps, gyroDt, signX, signY,
+                                            _config.GyroSensitivityX, _config.GyroSensitivityY, GetEffectiveYAxisRatio());
+
+                                        var (dx, dy) = _switchGyroPipeline.Process(moveX, moveY, speedDps, _config, GetGyroAppSensitivity());
+                                        if (dx != 0 || dy != 0)
+                                            InputSimulator.MoveMouse(dx, dy);
+                                    }
                                 }
                                 else
                                 {
+                                    lastGyroTickMs = 0; // reset dt so re-activation doesn't jump
                                     _switchGyroPipeline.Reset();
                                 }
                             }
