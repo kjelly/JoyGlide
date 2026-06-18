@@ -133,8 +133,12 @@ namespace JoyGlide
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
         private static double _smoothedMoveX = 0.0;
         private static double _smoothedMoveY = 0.0;
-        private static double _rStickMaxObservedMag = 32767.0;
-        private static readonly List<double> _rStickRecentMags = new();
+        // Per-source right-stick range normalizers. Each controller is rescaled to
+        // the canonical ±32767 full-scale at the source (before MergeState), so the
+        // downstream mouse math is device-independent. See StickRangeCalibrator.
+        private static readonly StickRangeCalibrator _xinputRStickCal = new();
+        private static readonly StickRangeCalibrator _switchRStickCal = new();
+        private static readonly Dictionary<Guid, StickRangeCalibrator> _dinputRStickCals = new();
         private static DateTime _lastStickProcessTime = DateTime.MinValue;
 
         // Best-effort cursor position tracker. JoyGlide itself never sets the
@@ -655,6 +659,15 @@ namespace JoyGlide
                         }
                     }
 
+                    // Normalize the XInput right stick to the canonical full-scale at
+                    // the source, before any DInput/Switch state is merged in.
+                    if (connected)
+                    {
+                        var (nrx, nry) = _xinputRStickCal.Normalize(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
+                        state.Gamepad.sThumbRX = nrx;
+                        state.Gamepad.sThumbRY = nry;
+                    }
+
                     // --- Read from DInput controllers ---
                     if ((DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
                     {
@@ -742,8 +755,16 @@ namespace JoyGlide
                                 XInputNative.XINPUT_STATE diStateConverted = default;
                                 diStateConverted.Gamepad.sThumbLX = diState.sThumbLX;
                                 diStateConverted.Gamepad.sThumbLY = diState.sThumbLY;
-                                diStateConverted.Gamepad.sThumbRX = diState.sThumbRX;
-                                diStateConverted.Gamepad.sThumbRY = diState.sThumbRY;
+                                // Normalize this DInput pad's right stick to the canonical
+                                // full-scale at the source (own calibrator per device GUID).
+                                if (!_dinputRStickCals.TryGetValue(dev.Guid, out var diCal))
+                                {
+                                    diCal = new StickRangeCalibrator();
+                                    _dinputRStickCals[dev.Guid] = diCal;
+                                }
+                                var (diNrx, diNry) = diCal.Normalize(diState.sThumbRX, diState.sThumbRY);
+                                diStateConverted.Gamepad.sThumbRX = diNrx;
+                                diStateConverted.Gamepad.sThumbRY = diNry;
                                 diStateConverted.Gamepad.wButtons = diState.wButtons;
                                 diStateConverted.Gamepad.bLeftTrigger = diState.bLeftTrigger;
                                 diStateConverted.Gamepad.bRightTrigger = diState.bRightTrigger;
@@ -776,6 +797,14 @@ namespace JoyGlide
                         {
                             switchStateCopy = _switchState;
                         }
+
+                        // Normalize the Switch Pro right stick to the canonical full-scale
+                        // at the source. This is what makes the Pro Controller's shorter
+                        // 12-bit reach (~27000) drive the cursor at the same speed as the
+                        // built-in pad's full 32767.
+                        var (snrx, snry) = _switchRStickCal.Normalize(switchStateCopy.Gamepad.sThumbRX, switchStateCopy.Gamepad.sThumbRY);
+                        switchStateCopy.Gamepad.sThumbRX = snrx;
+                        switchStateCopy.Gamepad.sThumbRY = snry;
 
                         if (!connected)
                         {
@@ -2098,41 +2127,13 @@ namespace JoyGlide
             if (dt <= 0.0 || dt > 0.1) dt = 0.01;
             double tickFactor = dt * 100.0;
 
-            // Auto-calibration of outer mechanical range
-            if (rawMag > _rStickMaxObservedMag)
-            {
-                _rStickMaxObservedMag = Math.Min(rawMag, 32767.0);
-            }
-
-            if (rawMag > 20000.0)
-            {
-                _rStickRecentMags.Add(rawMag);
-                if (_rStickRecentMags.Count > 15) _rStickRecentMags.RemoveAt(0);
-
-                if (_rStickRecentMags.Count == 15)
-                {
-                    double min = double.MaxValue;
-                    double max = double.MinValue;
-                    foreach (var m in _rStickRecentMags)
-                    {
-                        if (m < min) min = m;
-                        if (m > max) max = m;
-                    }
-
-                    if (max - min < 150.0)
-                    {
-                        double stableMax = max;
-                        if (stableMax >= 24000.0 && stableMax <= 32767.0)
-                        {
-                            _rStickMaxObservedMag = stableMax;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                _rStickRecentMags.Clear();
-            }
+            // The incoming value is already normalized to the canonical full-scale
+            // by the per-source StickRangeCalibrator (applied before MergeState), so
+            // every controller reaches RStickFullScale at full physical deflection.
+            // Normalize against that fixed reference — identical treatment to the
+            // left stick — instead of the old per-session, only-grows, cross-device
+            // global learner.
+            const double RStickFullScale = 32767.0;
 
             // Direction vector normalization
             double dirX = 0.0;
@@ -2148,7 +2149,7 @@ namespace JoyGlide
 
             bool isInsideDeadzone = false;
             double adjustedMag = 0.0;
-            double magnitude = rawMag / _rStickMaxObservedMag;
+            double magnitude = rawMag / RStickFullScale;
 
             if (_config.EnableEllipticalDeadzone)
             {
@@ -2166,7 +2167,7 @@ namespace JoyGlide
                     }
                     else
                     {
-                        adjustedMag = (rawMag - rTheta) / (_rStickMaxObservedMag - rTheta);
+                        adjustedMag = (rawMag - rTheta) / (RStickFullScale - rTheta);
                         if (adjustedMag > 1.0) adjustedMag = 1.0;
                         if (adjustedMag < 0.0) adjustedMag = 0.0;
                     }
@@ -2185,7 +2186,7 @@ namespace JoyGlide
                 }
                 else
                 {
-                    adjustedMag = (rawMag - circularDeadzone) / (_rStickMaxObservedMag - circularDeadzone);
+                    adjustedMag = (rawMag - circularDeadzone) / (RStickFullScale - circularDeadzone);
                     if (adjustedMag > 1.0) adjustedMag = 1.0;
                     if (adjustedMag < 0.0) adjustedMag = 0.0;
                 }
@@ -3554,8 +3555,9 @@ namespace JoyGlide
             Log("[Calibration] Starting ??keep both sticks at rest for 2 seconds...");
             _calibrateCount = 0;
             _calibrateSumRX = _calibrateSumRY = _calibrateSumLX = _calibrateSumLY = 0;
-            _rStickMaxObservedMag = 32767.0;
-            _rStickRecentMags.Clear();
+            _xinputRStickCal.Reset();
+            _switchRStickCal.Reset();
+            lock (_diDevices) { foreach (var c in _dinputRStickCals.Values) c.Reset(); }
             _lastStickProcessTime = DateTime.MinValue;
             _calibrating = true;
             try { Console.Beep(1000, 200); } catch { }
