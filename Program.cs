@@ -1150,6 +1150,20 @@ namespace JoyGlide
                     {
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
+                        // Controller vanished mid-session: tear down Layer-2 state too,
+                        // otherwise held modifiers (Alt/Ctrl/Win) stay logically pressed
+                        // in Windows with no controller left to release them. Mirrors the
+                        // suspend/shutdown cleanup paths.
+                        if (_layer2Active)
+                        {
+                            _lbHoldTimer?.Dispose();
+                            _lbHoldTimer = null;
+                            _layer2Active = false;
+                            ReleaseLayer2Modifiers();
+                            HideL2HintOverlay();
+                            CancelStickGestures();
+                            HideStickGestureOverlay();
+                        }
                     }
 
                     // Always-on button processing: runs regardless of _mappingActive or GHelper mode.
@@ -4839,6 +4853,12 @@ namespace JoyGlide
                 try
                 {
                     readStream = targetDevice.Open();
+                    // Bound writes too. Without a WriteTimeout, the heartbeat/subcommand
+                    // Write() below can block indefinitely on a dead Bluetooth handle
+                    // (controller asleep/out of range), so consecutiveTimeouts would
+                    // never reach the reconnect threshold — the read-side reconnect fix
+                    // would be defeated by a stuck write.
+                    readStream.WriteTimeout = 1000;
                     Log("[SwitchPro HID] Read stream opened successfully.");
 
                     // Initialize the controller
