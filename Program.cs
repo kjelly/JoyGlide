@@ -810,15 +810,17 @@ namespace JoyGlide
                             // (OSK: osk.exe / TabTip / TextInputHost) does NOT expose
                             // itself as a XInput / GameController target, so the Switch
                             // Pro Controller (and other native XInput pads) CANNOT be
-                            // used "as a gamepad" to navigate the OSK — there is no
-                            // gamepad cursor you can move over the virtual keys.
-                            // JoyGlide bridges this gap by translating the controller
-                            // into keyboard / mouse / combo events aimed at the OSK
-                            // window, so the user can e.g. move the left stick to
-                            // position the mouse cursor over a key and press RB to
-                            // "click" it. Do NOT add a "native gamepad OSK mode" — it
-                            // cannot work; the OSK will simply ignore the controller.
-                            resolvedMode = HelperMode.Gamepad;
+                            // used "as a gamepad" to navigate the OSK directly.
+                            //
+                            // JoyGlide bridges this gap by KEEPING the right-stick
+                            // mouse and button mappings active so the user can move
+                            // the right stick to drive the mouse cursor over a key
+                            // and press RB to "click" it. resolvedMode stays at
+                            // _baseMode and _mappingActive stays true for the same
+                            // reason — switching to HelperMode.Gamepad here would
+                            // silence the controller, which is exactly what we do
+                            // NOT want while the OSK is up. RT is the only exception
+                            // (handled below in SwitchInputMethod).
                             _lastActiveProcess = "tabtip (osk)";
                         }
                         else if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var appModeStr))
@@ -2964,6 +2966,38 @@ namespace JoyGlide
                 Log($"[Trigger] {name} = {value}");
         }
 
+        /// <summary>
+        /// Cycle the input method by calling ActivateKeyboardLayout(HKL_NEXT) and then
+        /// synthesising Win+Space via keybd_event. Win+Space alone is unreliable while
+        /// the OSK is the foreground window because TabTip / TextInputHost intercept
+        /// the hotkey before it reaches the shell — so we also flip the keyboard
+        /// layout on the calling thread, which always succeeds regardless of the
+        /// foreground window.
+        ///
+        /// This is the ONLY on-screen-keyboard-aware shortcut and the only situation
+        /// in which RT does not behave as a mouse right-click (see AGENTS.md §3).
+        /// </summary>
+        private static void SwitchInputMethod(string source)
+        {
+            try
+            {
+                IntPtr prevHkl = InputSimulator.GetKeyboardLayout(0);
+                IntPtr nextHkl = InputSimulator.ActivateKeyboardLayout(
+                    InputSimulator.HKL_NEXT, InputSimulator.KLF_REPLACELANG);
+                Log($"[OskRt] {source}: ActivateKeyboardLayout(HKL_NEXT) 0x{prevHkl.ToInt64():X} -> 0x{nextHkl.ToInt64():X}");
+
+                // Also synthesize Win+Space as a belt-and-braces signal: some Windows
+                // builds ignore the per-thread layout change for the OSK's input
+                // surface and only react to the hotkey.
+                InputSimulator.SendWinSpace();
+                Log($"[OskRt] {source}: sent Win+Space");
+            }
+            catch (Exception ex)
+            {
+                Log($"[OskRt] {source}: switch input method failed: {ex.Message}");
+            }
+        }
+
         private static void ProcessButtonState(string btnName, bool isPressed)
         {
             if (!_prevButtonStates.TryGetValue(btnName, out bool prevPressed))
@@ -2973,6 +3007,21 @@ namespace JoyGlide
             }
 
             if (isPressed == prevPressed) return; // No change
+
+            // ── OSK-only RT special case (AGENTS.md §3 exception) ──
+            // While the on-screen keyboard is visible, RT cycles the input method
+            // (Win+Space) instead of acting as a mouse right-click. The OSK eats
+            // generic hotkeys sent via SendInput, so we have to fire the
+            // activation on this thread before synthesising the key combo. This
+            // only fires on the rising edge of the trigger.
+            if (btnName == "RT" && isPressed && _config.EnableOskRtSwitchInputMethod &&
+                IsTouchKeyboardVisible())
+            {
+                _prevButtonStates[btnName] = true;
+                Log($"[OskRt] RT pressed while OSK visible -> switching input method");
+                SwitchInputMethod("RT");
+                return;
+            }
 
             if (btnName == "LB")
             {

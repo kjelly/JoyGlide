@@ -22,6 +22,7 @@
 - `RT` 按鍵的 `Action` **永遠且唯一**是 `MouseRightClick`。
 - 任何情況下（包含 Layer2、應用程式專用映射、Game Mode）都不得將 RT 改為其他行為。
 - RT 不得觸發鍵盤按鍵、組合鍵、或任何非滑鼠右鍵的動作。
+- **唯一例外**：當螢幕鍵盤（OSK）可見且 `EnableOskRtSwitchInputMethod = true` 時，按下 RT 會在 RT「按下」那一刻週期切換輸入法（呼叫 `ActivateKeyboardLayout(HKL_NEXT)` 並合成 `Win+Space`），並**不會**執行滑鼠右鍵。此例外**僅**在 OSK 可見時生效；OSK 一旦關閉，RT 立刻恢復為滑鼠右鍵。實作於 `Program.ProcessButtonState` 的 OSK 攔截與 `Program.SwitchInputMethod`。
 
 ## 4. 對稱規則
 
@@ -56,4 +57,7 @@
 - 修改 `config.json` 前必須確認上述規則未被破壞。
 - 若需要對違反上述規則的現有設定進行修正，必須一併更新所有相關的應用程式專用映射。
 - 新增應用程式專用映射時，必須檢查是否不小心覆蓋了全域跨應用程式按鍵。
-- **已知限制：Pro Controller 無法以「手把」身分控制螢幕鍵盤（OSK）**。螢幕鍵盤（`osk.exe` / `TabTip` / `TextInputHost`）**並未**將自己暴露為 XInput / GameController 目標，因此 Switch Pro Controller（以及其他原生 XInput 控制器）**無法**直接以「手把」身分操作 OSK——OSK 上不存在可由手把推動的虛擬游標，使用者**不能**用搖桿把焦點移到某個按鍵上後再按 A 確認。**不要**嘗試新增「原生手把 OSK 模式」之類的功能：它**無法**運作，OSK 會直接忽略手把輸入。JoyGlide 之所以能讓使用者在 OSK 開啟時「操作」OSK，是因為我們把控制器轉譯成鍵盤 / 滑鼠 / 組合鍵事件送進前景的 OSK 視窗（例如左搖桿移動滑鼠游標、RB 滑鼠左鍵點擊按鍵），這是 OSK 唯一可行的控制方式。
+- **Pro Controller 可以操控螢幕鍵盤（OSK）**。螢幕鍵盤（`osk.exe` / `TabTip` / `TextInputHost`）**並未**將自己暴露為 XInput / GameController 目標，因此 Switch Pro Controller（以及其他原生 XInput 控制器）**無法**直接以「手把」身分操作 OSK——OSK 上沒有可由手把推動的虛擬游標，使用者**不能**用搖桿把焦點移到某個按鍵上後再按 A 確認。**不要**嘗試新增「原生手把 OSK 模式」之類的功能：它**無法**運作，OSK 會直接忽略手把輸入。
+  - JoyGlide 採用「OSK 開啟時保持控制器轉譯」的方式讓 Pro Controller 可以操作 OSK：右搖桿推動滑鼠游標在 OSK 按鍵上移動、RB 點擊按鍵、ABXY 送出 `Enter`/`Esc`/`Backspace`/`Space`（與一般全域映射相同），所有按鍵仍然各自執行其在 `ButtonMappings` 中的設定，**不**會被切到 Gamepad 模式。
+  - 唯一的例外是 RT（見 §3）：在 OSK 可見時 RT 會切換輸入法而非送出滑鼠右鍵，因為對 OSK 而言滑鼠右鍵沒有意義。
+  - 設定細節：`EnableOskRtSwitchInputMethod`（預設 `true`）位於「進階」分頁，使用者可以關閉以讓 RT 在 OSK 期間仍送出滑鼠右鍵。OSK 偵測見 `Program.IsTouchKeyboardVisible()`。
