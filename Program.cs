@@ -806,6 +806,18 @@ namespace JoyGlide
                         bool isOskVisible = IsTouchKeyboardVisible();
                         if (isOskVisible)
                         {
+                            // AGENTS.md §6: Known limitation — the on-screen keyboard
+                            // (OSK: osk.exe / TabTip / TextInputHost) does NOT expose
+                            // itself as a XInput / GameController target, so the Switch
+                            // Pro Controller (and other native XInput pads) CANNOT be
+                            // used "as a gamepad" to navigate the OSK — there is no
+                            // gamepad cursor you can move over the virtual keys.
+                            // JoyGlide bridges this gap by translating the controller
+                            // into keyboard / mouse / combo events aimed at the OSK
+                            // window, so the user can e.g. move the left stick to
+                            // position the mouse cursor over a key and press RB to
+                            // "click" it. Do NOT add a "native gamepad OSK mode" — it
+                            // cannot work; the OSK will simply ignore the controller.
                             resolvedMode = HelperMode.Gamepad;
                             _lastActiveProcess = "tabtip (osk)";
                         }
