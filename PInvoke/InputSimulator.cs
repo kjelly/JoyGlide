@@ -214,10 +214,66 @@ namespace JoyGlide
         public static void SendMouseScrollH(int scrollAmount)
         {
             INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT { type = INPUT_MOUSE, u = new UINPUT { mi = new MOUSEINPUT {
-                mouseData = unchecked((uint)scrollAmount), dwFlags = MOUSEEVENTF_HWHEEL,
-                dwExtraInfo = UIntPtr.Zero } } };
+            inputs[0] = new INPUT
+            {
+                type = INPUT_MOUSE,
+                u = new UINPUT
+                {
+                    mi = new MOUSEINPUT
+                    {
+                        mouseData = unchecked((uint)scrollAmount),
+                        dwFlags = MOUSEEVENTF_HWHEEL,
+                        dwExtraInfo = UIntPtr.Zero
+                    }
+                }
+            };
             SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        [DllImport("user32.dll")]
+        public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+        // ActivateKeyboardLayout: directly activate the next keyboard layout.
+        // Unlike Win+Space, this does not require the foreground window to
+        // cooperate — it manipulates the calling thread's input locale. The
+        // KLF_REPLACELANG (0x10) flag replaces the previous layout instead of
+        // adding it, and a non-zero return value signals success.
+        public const uint KLF_REPLACELANG = 0x00000010;
+        public const IntPtr HKL_NEXT = (IntPtr)1;
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr ActivateKeyboardLayout(IntPtr hkl, uint flags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+        public const uint KLF_SETFORPROCESS = 0x00000100;
+
+        /// <summary>
+        /// Simulate Win+Space using keybd_event (legacy API).
+        /// keybd_event can bypass UIPI restrictions that block SendInput
+        /// when the foreground window belongs to a higher-privilege process
+        /// (e.g., TextInputHost, TabTip).
+        /// Small delays between events ensure the OS registers the hotkey combo.
+        /// </summary>
+        public static void SendWinSpace()
+        {
+            const ushort VK_LWIN = 0x5B;
+            const ushort VK_SPACE = 0x20;
+            const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+            const uint KEYEVENTF_KEYUP = 0x0002;
+
+            // LWin down
+            keybd_event((byte)VK_LWIN, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            Thread.Sleep(15);
+            // Space down
+            keybd_event((byte)VK_SPACE, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(15);
+            // Space up
+            keybd_event((byte)VK_SPACE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            Thread.Sleep(15);
+            // LWin up
+            keybd_event((byte)VK_LWIN, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
         }
     }
 }

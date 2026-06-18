@@ -107,6 +107,14 @@ namespace JoyGlide
 
             UpdateTrayUI();
             _trayIcon.DoubleClick += ToggleMappingStatus;
+
+            // Create a timer to check input pane visibility periodically on the UI thread (STA)
+            var inputPaneTimer = new System.Windows.Forms.Timer();
+            inputPaneTimer.Interval = 250; // check 4 times a second
+            inputPaneTimer.Tick += (s, e) => {
+                Program.UpdateInputPaneState();
+            };
+            inputPaneTimer.Start();
         }
 
         private void ToggleMappingStatus(object? sender, EventArgs e)

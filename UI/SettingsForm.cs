@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -45,6 +45,10 @@ namespace JoyGlide
         private bool _snapRtSpeedTransition;
         private double _snapRtDecel;
         private double _snapRtAccel;
+        private bool _snapEnableOskRtSwitchInputMethod;
+        private bool _snapEnableOskCcSwitchInputMethod;
+        private bool _snapEnableOskAcSwitchInputMethod;
+        private uint _snapOskSwitchInputMethodVK;
         private bool _snapDualStickPrecision;
         private double _snapPrecisionLimit;
         private bool _snapDualStickDirectional;
@@ -53,8 +57,8 @@ namespace JoyGlide
         // ── Stick Gestures snapshots ─────────────────────────────────────────
         private bool _snapEnableStickGestures;
         private bool _snapShowStickGestureOverlay;
-        private int  _snapGestureStartThreshold;
-        private int  _snapGestureReleaseThreshold;
+        private int _snapGestureStartThreshold;
+        private int _snapGestureReleaseThreshold;
         // Per-(stick, direction) snapshot: action type + argument text.
         private readonly Dictionary<(StickGestureOverlay.Stick, Direction), (string Action, string Arg)>
             _snapStickGestures = new();
@@ -132,6 +136,10 @@ namespace JoyGlide
             _snapRtSpeedTransition = c.EnableRtMouseSpeedTransition;
             _snapRtDecel = c.RtMouseDecelFactor;
             _snapRtAccel = c.RtMouseAccelFactor;
+            _snapEnableOskRtSwitchInputMethod = c.EnableOskRtSwitchInputMethod;
+            _snapEnableOskCcSwitchInputMethod = c.EnableOskCcSwitchInputMethod;
+            _snapEnableOskAcSwitchInputMethod = c.EnableOskAcSwitchInputMethod;
+            _snapOskSwitchInputMethodVK = c.OskSwitchInputMethodVK;
             _snapDualStickPrecision = c.EnableDualStickPrecision;
             _snapPrecisionLimit = c.DualStickPrecisionReductionLimit;
             _snapDualStickDirectional = c.EnableDualStickDirectionalSpeed;
@@ -146,17 +154,17 @@ namespace JoyGlide
                 _snapStickGestures[(StickGestureOverlay.Stick.Left, kv.Key)] = (kv.Value.Action, kv.Value.Label);
             foreach (var kv in c.RightStickGestures)
                 _snapStickGestures[(StickGestureOverlay.Stick.Right, kv.Key)] = (kv.Value.Action, kv.Value.Label);
-            _snapLeftStickSequences  = CloneSequences(c.LeftStickGestureSequences);
+            _snapLeftStickSequences = CloneSequences(c.LeftStickGestureSequences);
             _snapRightStickSequences = CloneSequences(c.RightStickGestureSequences);
             _snapButtonMappings = CloneJson(c.ButtonMappings);
-            _snapAppMappings    = CloneJson(c.AppSpecificMappings);
-            _snapLayer2         = CloneJson(c.Layer2Mappings);
-            _snapAppLayer2      = CloneJson(c.AppSpecificLayer2Mappings);
-            _snapAppLeftG       = CloneJson(c.AppSpecificLeftStickGestures);
-            _snapAppRightG      = CloneJson(c.AppSpecificRightStickGestures);
-            _snapAppLeftS       = CloneJson(c.AppSpecificLeftStickGestureSequences);
-            _snapAppRightS      = CloneJson(c.AppSpecificRightStickGestureSequences);
-            _snapProcessGroups  = CloneJson(c.ProcessGroups);
+            _snapAppMappings = CloneJson(c.AppSpecificMappings);
+            _snapLayer2 = CloneJson(c.Layer2Mappings);
+            _snapAppLayer2 = CloneJson(c.AppSpecificLayer2Mappings);
+            _snapAppLeftG = CloneJson(c.AppSpecificLeftStickGestures);
+            _snapAppRightG = CloneJson(c.AppSpecificRightStickGestures);
+            _snapAppLeftS = CloneJson(c.AppSpecificLeftStickGestureSequences);
+            _snapAppRightS = CloneJson(c.AppSpecificRightStickGestureSequences);
+            _snapProcessGroups = CloneJson(c.ProcessGroups);
         }
 
         // Generic deep clone via JSON round-trip (used for Discard snapshots).
@@ -214,6 +222,10 @@ namespace JoyGlide
             c.EnableRtMouseSpeedTransition = _snapRtSpeedTransition;
             c.RtMouseDecelFactor = _snapRtDecel;
             c.RtMouseAccelFactor = _snapRtAccel;
+            c.EnableOskRtSwitchInputMethod = _snapEnableOskRtSwitchInputMethod;
+            c.EnableOskCcSwitchInputMethod = _snapEnableOskCcSwitchInputMethod;
+            c.EnableOskAcSwitchInputMethod = _snapEnableOskAcSwitchInputMethod;
+            c.OskSwitchInputMethodVK = _snapOskSwitchInputMethodVK;
             c.EnableDualStickPrecision = _snapDualStickPrecision;
             c.DualStickPrecisionReductionLimit = _snapPrecisionLimit;
             c.EnableDualStickDirectionalSpeed = _snapDualStickDirectional;
@@ -233,17 +245,17 @@ namespace JoyGlide
                 else
                     c.RightStickGestures[kv.Key.Item2] = act;
             }
-            c.LeftStickGestureSequences  = CloneSequences(_snapLeftStickSequences);
+            c.LeftStickGestureSequences = CloneSequences(_snapLeftStickSequences);
             c.RightStickGestureSequences = CloneSequences(_snapRightStickSequences);
-            c.ButtonMappings                       = CloneJson(_snapButtonMappings);
-            c.AppSpecificMappings                  = CloneJson(_snapAppMappings);
-            c.Layer2Mappings                       = CloneJson(_snapLayer2);
-            c.AppSpecificLayer2Mappings            = CloneJson(_snapAppLayer2);
-            c.AppSpecificLeftStickGestures         = CloneJson(_snapAppLeftG);
-            c.AppSpecificRightStickGestures        = CloneJson(_snapAppRightG);
+            c.ButtonMappings = CloneJson(_snapButtonMappings);
+            c.AppSpecificMappings = CloneJson(_snapAppMappings);
+            c.Layer2Mappings = CloneJson(_snapLayer2);
+            c.AppSpecificLayer2Mappings = CloneJson(_snapAppLayer2);
+            c.AppSpecificLeftStickGestures = CloneJson(_snapAppLeftG);
+            c.AppSpecificRightStickGestures = CloneJson(_snapAppRightG);
             c.AppSpecificLeftStickGestureSequences = CloneJson(_snapAppLeftS);
-            c.AppSpecificRightStickGestureSequences= CloneJson(_snapAppRightS);
-            c.ProcessGroups                        = CloneJson(_snapProcessGroups);
+            c.AppSpecificRightStickGestureSequences = CloneJson(_snapAppRightS);
+            c.ProcessGroups = CloneJson(_snapProcessGroups);
             // Re-parse: JSON clones drop the [JsonIgnore] ParsedVirtualKeys, so
             // rebuild them or restored button mappings won't fire at runtime.
             Program.ParseConfigurationKeys(c);
@@ -470,8 +482,37 @@ namespace JoyGlide
         private TabPage BuildAdvancedTab()
         {
             var page = MakeTabPage("進階");
-            var t = MakeTable(16);
+            var t = MakeTable(20);
             int r = 0;
+
+            // ── On-Screen Keyboard: RT → switch input method ──
+            var chkOskRt = new CheckBox { Text = "螢幕鍵盤開啟時按 RT 切換輸入法 (OskRtSwitchInputMethod)", AutoSize = true };
+            chkOskRt.Checked = Program._config.EnableOskRtSwitchInputMethod;
+            chkOskRt.CheckedChanged += (_, _) =>
+            { Program._config.EnableOskRtSwitchInputMethod = chkOskRt.Checked; };
+            t.Controls.Add(chkOskRt, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkOskRt, 2);
+
+            // ── On-Screen Keyboard: Command Center → switch input method ──
+            var chkOskCc = new CheckBox { Text = "螢幕鍵盤開啟時按 Command Center 鍵切換輸入法 (OskCcSwitchInputMethod)", AutoSize = true };
+            chkOskCc.Checked = Program._config.EnableOskCcSwitchInputMethod;
+            chkOskCc.CheckedChanged += (_, _) =>
+            { Program._config.EnableOskCcSwitchInputMethod = chkOskCc.Checked; };
+            t.Controls.Add(chkOskCc, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkOskCc, 2);
+
+            // ── On-Screen Keyboard: Armoury Crate → switch input method ──
+            var chkOskAc = new CheckBox { Text = "螢幕鍵盤開啟時按 Armoury Crate 鍵切換輸入法 (OskAcSwitchInputMethod)", AutoSize = true };
+            chkOskAc.Checked = Program._config.EnableOskAcSwitchInputMethod;
+            chkOskAc.CheckedChanged += (_, _) =>
+            { Program._config.EnableOskAcSwitchInputMethod = chkOskAc.Checked; };
+            t.Controls.Add(chkOskAc, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkOskAc, 2);
+
+            // ── On-Screen Keyboard: Keyboard Hook VK code → switch input method ──
+            AddNumeric(t, r++, "  螢幕鍵盤開啟時切換輸入法虛擬鍵碼 (OskSwitchInputMethodVK, 例如 135=F24)", 0, 255, 1, 0,
+                (decimal)Program._config.OskSwitchInputMethodVK,
+                v => { Program._config.OskSwitchInputMethodVK = (uint)v; });
 
             // ── LT Frequency Scaling ──
             var chkLtFreq = new CheckBox { Text = "LT 深度影響重複頻率 (LtFrequencyScaling)", AutoSize = true };
@@ -695,7 +736,7 @@ namespace JoyGlide
                 };
                 cmb.Items.AddRange(actionOptions);
                 string currentAction = "None";
-                string currentArg    = "";
+                string currentArg = "";
                 if (dict.TryGetValue(dir, out var existing))
                 {
                     currentAction = string.IsNullOrEmpty(existing.Action) ? "None" : existing.Action;
@@ -754,8 +795,13 @@ namespace JoyGlide
                 t.Controls.Add(cmb, 1, r);
 
                 r++;
-                var lblArg = new Label { Text = "    ?", AutoSize = true, Anchor = AnchorStyles.Left,
-                    ForeColor = Color.DimGray };
+                var lblArg = new Label
+                {
+                    Text = "    ?",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    ForeColor = Color.DimGray
+                };
                 t.Controls.Add(lblArg, 0, r);
                 t.Controls.Add(txt, 1, r);
                 r++;
@@ -870,11 +916,11 @@ namespace JoyGlide
 
         private static string SeqArrow(Direction d) => d switch
         {
-            Direction.Up    => "↑",
-            Direction.Down  => "↓",
-            Direction.Left  => "←",
+            Direction.Up => "↑",
+            Direction.Down => "↓",
+            Direction.Left => "←",
             Direction.Right => "→",
-            _               => "·",
+            _ => "·",
         };
 
         // Parse a free-form direction sequence into an ordered Direction list.
@@ -899,9 +945,9 @@ namespace JoyGlide
             {
                 switch (ch)
                 {
-                    case '↑': case '上': Flush(); AddSeqDir(result, Direction.Up);    break;
-                    case '↓': case '下': Flush(); AddSeqDir(result, Direction.Down);  break;
-                    case '←': case '左': Flush(); AddSeqDir(result, Direction.Left);  break;
+                    case '↑': case '上': Flush(); AddSeqDir(result, Direction.Up); break;
+                    case '↓': case '下': Flush(); AddSeqDir(result, Direction.Down); break;
+                    case '←': case '左': Flush(); AddSeqDir(result, Direction.Left); break;
                     case '→': case '右': Flush(); AddSeqDir(result, Direction.Right); break;
                     default:
                         if (char.IsLetter(ch)) token.Append(ch);
@@ -922,11 +968,11 @@ namespace JoyGlide
 
         private static Direction ResolveDirectionToken(string token) => token.Trim().ToLower() switch
         {
-            "up"    or "u" => Direction.Up,
-            "down"  or "d" => Direction.Down,
-            "left"  or "l" => Direction.Left,
+            "up" or "u" => Direction.Up,
+            "down" or "d" => Direction.Down,
+            "left" or "l" => Direction.Left,
             "right" or "r" => Direction.Right,
-            _              => Direction.None,
+            _ => Direction.None,
         };
 
         // Parse a "Ctrl+Shift+A"-style string into a ButtonAction's
@@ -978,33 +1024,33 @@ namespace JoyGlide
             switch (token.ToLowerInvariant())
             {
                 case "ctrl": case "control": vk = 0x11; return true;
-                case "shift":               vk = 0x10; return true;
-                case "alt":                 vk = 0x12; return true;
-                case "win": case "lwin":    vk = 0x5B; return true;
-                case "enter": case "return":vk = 0x0D; return true;
-                case "esc": case "escape":  vk = 0x1B; return true;
-                case "tab":                 vk = 0x09; return true;
-                case "space":               vk = 0x20; return true;
-                case "backspace":           vk = 0x08; return true;
-                case "delete": case "del":  vk = 0x2E; return true;
-                case "home":                vk = 0x24; return true;
-                case "end":                 vk = 0x23; return true;
-                case "pageup":              vk = 0x21; return true;
-                case "pagedown":            vk = 0x22; return true;
-                case "left":                vk = 0x25; return true;
-                case "up":                  vk = 0x26; return true;
-                case "right":               vk = 0x27; return true;
-                case "down":                vk = 0x28; return true;
-                case "insert":              vk = 0x2D; return true;
-                case "f1":  vk = 0x70; return true;
-                case "f2":  vk = 0x71; return true;
-                case "f3":  vk = 0x72; return true;
-                case "f4":  vk = 0x73; return true;
-                case "f5":  vk = 0x74; return true;
-                case "f6":  vk = 0x75; return true;
-                case "f7":  vk = 0x76; return true;
-                case "f8":  vk = 0x77; return true;
-                case "f9":  vk = 0x78; return true;
+                case "shift": vk = 0x10; return true;
+                case "alt": vk = 0x12; return true;
+                case "win": case "lwin": vk = 0x5B; return true;
+                case "enter": case "return": vk = 0x0D; return true;
+                case "esc": case "escape": vk = 0x1B; return true;
+                case "tab": vk = 0x09; return true;
+                case "space": vk = 0x20; return true;
+                case "backspace": vk = 0x08; return true;
+                case "delete": case "del": vk = 0x2E; return true;
+                case "home": vk = 0x24; return true;
+                case "end": vk = 0x23; return true;
+                case "pageup": vk = 0x21; return true;
+                case "pagedown": vk = 0x22; return true;
+                case "left": vk = 0x25; return true;
+                case "up": vk = 0x26; return true;
+                case "right": vk = 0x27; return true;
+                case "down": vk = 0x28; return true;
+                case "insert": vk = 0x2D; return true;
+                case "f1": vk = 0x70; return true;
+                case "f2": vk = 0x71; return true;
+                case "f3": vk = 0x72; return true;
+                case "f4": vk = 0x73; return true;
+                case "f5": vk = 0x74; return true;
+                case "f6": vk = 0x75; return true;
+                case "f7": vk = 0x76; return true;
+                case "f8": vk = 0x77; return true;
+                case "f9": vk = 0x78; return true;
                 case "f10": vk = 0x79; return true;
                 case "f11": vk = 0x7A; return true;
                 case "f12": vk = 0x7B; return true;
@@ -1063,7 +1109,10 @@ namespace JoyGlide
 
             var top = new FlowLayoutPanel
             {
-                Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(6, 6, 6, 4),
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                WrapContents = false,
+                Padding = new Padding(6, 6, 6, 4),
             };
             var cmbCat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
             cmbCat.Items.AddRange(new object[] { "一般按鍵", "Layer 2 按鍵", "左搖桿手勢", "右搖桿手勢" });
@@ -1106,7 +1155,9 @@ namespace JoyGlide
                 {
                     Text = app == "" ? "範圍：全域（所有程式預設）"
                                      : $"範圍：{app}（覆寫全域；未設定的鍵沿用全域）",
-                    AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(3, 2, 3, 6),
+                    AutoSize = true,
+                    ForeColor = Color.Gray,
+                    Margin = new Padding(3, 2, 3, 6),
                 };
                 t.Controls.Add(info, 0, r); t.SetColumnSpan(info, 2); r++;
 
@@ -1201,15 +1252,21 @@ namespace JoyGlide
             {
                 Text = "群組讓一組程序共用同一套對應（在「按鍵對應」分頁選該群組來編輯動作）。\n" +
                        "程序名請用小寫、不含 .exe，例如 chrome、notepad、windowsterminal。",
-                AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(3, 2, 3, 8),
+                AutoSize = true,
+                ForeColor = Color.Gray,
+                Margin = new Padding(3, 2, 3, 8),
             };
             t.Controls.Add(lblInfo, 0, r); t.SetColumnSpan(lblInfo, 2); r++;
 
             var cmbGroup = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 200 };
             var txtMembers = new TextBox
             {
-                Multiline = true, Width = 380, Height = 170,
-                ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, WordWrap = false,
+                Multiline = true,
+                Width = 380,
+                Height = 170,
+                ScrollBars = ScrollBars.Vertical,
+                AcceptsReturn = true,
+                WordWrap = false,
             };
 
             void ReloadGroups(string? sel = null)
@@ -1314,8 +1371,10 @@ namespace JoyGlide
         {
             var lblTitle = new Label
             {
-                Text = "多段組合 (依序方向 → 動作)：", AutoSize = true,
-                Anchor = AnchorStyles.Left, ForeColor = Color.FromArgb(0, 150, 90),
+                Text = "多段組合 (依序方向 → 動作)：",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = Color.FromArgb(0, 150, 90),
                 Margin = new Padding(3, 8, 3, 2),
             };
             t.Controls.Add(lblTitle, 0, r); t.SetColumnSpan(lblTitle, 2); r++;

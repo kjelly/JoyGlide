@@ -101,6 +101,10 @@ namespace JoyGlide
 
         public bool AutoSuspendWithGHelper { get; set; } = true;  // Set true to cooperate with GHelper
         public bool EnableStartBackToggle { get; set; } = true;    // Press Start+Back to toggle active/inactive mapping
+        public bool EnableOskRtSwitchInputMethod { get; set; } = true; // While the on-screen keyboard is open, press RT to send Win+Space (cycle input methods)
+        public bool EnableOskCcSwitchInputMethod { get; set; } = true; // While the on-screen keyboard is open, press Command Center button to send Win+Space (cycle input methods)
+        public bool EnableOskAcSwitchInputMethod { get; set; } = false; // While the on-screen keyboard is open, press Armoury Crate button to send Win+Space (cycle input methods)
+        public uint OskSwitchInputMethodVK { get; set; } = 0x87; // Keyboard hook VK shortcut (e.g. F24 = 0x87) to switch input method when OSK is visible
         public string KeyMode { get; set; } = "ArrowKeys";        // ArrowKeys, WASD, Custom
 
         public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto

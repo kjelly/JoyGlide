@@ -494,8 +494,15 @@ namespace JoyGlide
 
         private bool _hasX, _hasY, _hasZ, _hasRx, _hasRy, _hasRz, _hasSlider0, _hasSlider1;
         private int _numButtons;
+        private bool _loggedTriggerAutoDetect;
+        private DateTime _lastStateHrLogTime = DateTime.MinValue;
 
         public bool IsConnected => _device != null;
+
+        public bool IsAsusAllyController =>
+            !string.IsNullOrEmpty(_productName) &&
+            (_productName.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
+             _productName.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Enumerate all attached DInput game controllers.
@@ -655,7 +662,8 @@ namespace JoyGlide
             AxisSource mapRY = AxisSource.Rz,
             AxisSource mapLT = AxisSource.None,
             AxisSource mapRT = AxisSource.None,
-            bool trigIsCombined = false)
+            bool trigIsCombined = false,
+            bool logDiag = false)
         {
             DI_STATE result = default;
             if (_device == null)
@@ -685,10 +693,30 @@ namespace JoyGlide
                 var js = new DIJOYSTATE2();
                 int stateHr = _device.GetDeviceState(Marshal.SizeOf<DIJOYSTATE2>(), ref js);
 
+                if (stateHr >= 0 && logDiag)
+                {
+                    string buttonStr = "";
+                    if (js.rgbButtons != null)
+                    {
+                        var pressed = new System.Collections.Generic.List<int>();
+                        for (int i = 0; i < js.rgbButtons.Length; i++)
+                        {
+                            if (js.rgbButtons[i] != 0) pressed.Add(i);
+                        }
+                        buttonStr = string.Join(",", pressed);
+                    }
+                    Program.Log($"[DInput Diag] \"{_productName}\" raw axes: X={js.lX}, Y={js.lY}, Z={js.lZ}, Rx={js.lRx}, Ry={js.lRy}, Rz={js.lRz}. Pressed Buttons: [{buttonStr}]");
+                }
+
                 if (stateHr == DIERR_INPUTLOST || stateHr == DIERR_NOTACQUIRED)
                 {
                     _acquired = false;
                     result.Connected = true; // still connected, will re-acquire next poll
+                    if ((DateTime.UtcNow - _lastStateHrLogTime).TotalMilliseconds >= 1000)
+                    {
+                        _lastStateHrLogTime = DateTime.UtcNow;
+                        Program.Log($"[DInput] GetDeviceState returned error: 0x{stateHr:X8} (Not Acquired/Input Lost) for \"{_productName}\"");
+                    }
                     return result;
                 }
 
@@ -702,6 +730,23 @@ namespace JoyGlide
 
                 // --- Map axes ---
                 AutoDetectRightStick(ref mapRX, ref mapRY);
+
+                // Auto-detect triggers if they are configured as None
+                if (mapLT == AxisSource.None && mapRT == AxisSource.None)
+                {
+                    if (_hasZ && mapRX != AxisSource.Z && mapRY != AxisSource.Z)
+                    {
+                        mapLT = AxisSource.Z;
+                        mapRT = AxisSource.Z;
+                        trigIsCombined = true;
+                        if (!_loggedTriggerAutoDetect)
+                        {
+                            _loggedTriggerAutoDetect = true;
+                            Program.Log($"[DInput] Auto-detected triggers for \"{_productName}\" on combined Z axis.");
+                        }
+                    }
+                }
+
                 result.sThumbLX = MapAxis(js, mapLX, deadzone);
                 result.sThumbLY = MapAxis(js, mapLY, deadzone);
                 result.sThumbRX = MapAxis(js, mapRX, deadzone);

@@ -91,6 +91,7 @@
   "GyroActivationButton": "LT",
   "AutoSuspendWithGHelper": true,
   "EnableStartBackToggle": true,
+  "EnableOskRtSwitchInputMethod": true,
   "KeyMode": "ArrowKeys",
   "BaseMode": "Auto",
   "ControlHardwareMode": true,
