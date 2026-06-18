@@ -105,6 +105,15 @@ namespace JoyGlide
         public bool EnableOskCcSwitchInputMethod { get; set; } = true; // While the on-screen keyboard is open, press Command Center button to send Win+Space (cycle input methods)
         public bool EnableOskAcSwitchInputMethod { get; set; } = false; // While the on-screen keyboard is open, press Armoury Crate button to send Win+Space (cycle input methods)
         public uint OskSwitchInputMethodVK { get; set; } = 0x87; // Keyboard hook VK shortcut (e.g. F24 = 0x87) to switch input method when OSK is visible
+
+        // OSK cursor precision: while the on-screen keyboard is visible, the
+        // right-stick mouse is slowed down inside the OSK rect so the user can
+        // aim at the small key targets. AGENTS.md §1 (RStick = mouse) and §6
+        // (Pro Controller / OSK) still apply — this is a *speed* modifier, not
+        // a behavior change.
+        public bool EnableOskCursorPrecision { get; set; } = true;
+        public double OskCursorSpeedMultiplier { get; set; } = 0.40; // 0.40 = 40% of normal MouseSpeed
+        public int OskCursorEdgePaddingPx { get; set; } = 8;         // Inward padding on the OSK hit-rect (px)
         public string KeyMode { get; set; } = "ArrowKeys";        // ArrowKeys, WASD, Custom
 
         public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto

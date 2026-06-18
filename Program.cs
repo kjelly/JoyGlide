@@ -137,15 +137,25 @@ namespace JoyGlide
         private static readonly List<double> _rStickRecentMags = new();
         private static DateTime _lastStickProcessTime = DateTime.MinValue;
 
+        // Best-effort cursor position tracker. JoyGlide itself never sets the
+        // cursor (the OS does, after our MoveMouse input is delivered), so we
+        // can only update this by reading GetCursorPos at strategic points
+        // (controller tick + when the OSK appears/moves). Used by the OSK
+        // cursor-precision slowdown to decide whether the mouse is currently
+        // over the on-screen keyboard rect.
+        private static int _cursorX = 0;
+        private static int _cursorY = 0;
+        private static bool _cursorPosKnown = false;
+
         // ── Layer 2 Stick Gesture state (mouse-gesture style) ────────────────
         internal static StickGestureOverlay? _stickGestureOverlay = null;
 
         private enum GesturePhase { Idle, Active }
-                private class StickGestureState
+        private class StickGestureState
         {
             public GesturePhase Phase = GesturePhase.Idle;
             public Direction CurrentDir = Direction.None;
-            public Direction PrevDir    = Direction.None; // last segment appended to history
+            public Direction PrevDir = Direction.None; // last segment appended to history
             public float    LastNx = 0f;                  // last normalised X (deadzone-corrected)
             public float    LastNy = 0f;
             // Ordered direction sequence for the current stroke (no consecutive
@@ -296,7 +306,13 @@ namespace JoyGlide
         }
 
         [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT { public int X; public int Y; }
 
         [DllImport("user32.dll")]
         internal static extern IntPtr GetDesktopWindow();
@@ -333,6 +349,35 @@ namespace JoyGlide
             public int Top;
             public int Right;
             public int Bottom;
+        }
+
+        // ── OSK cursor-precision state ──────────────────────────────────────────
+        // IsTouchKeyboardVisible() is an expensive FindWindow loop; cache the
+        // most recent result so the per-tick right-stick pipeline can apply the
+        // slowdown multiplier without re-scanning every frame. _oskHitRect is
+        // the screen-space rect of the on-screen keyboard (zeroed when hidden).
+        // Both are refreshed once per PollControllerLoop tick.
+        private static bool _oskVisibleCached = false;
+        private static RECT _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
+        private static IntPtr _oskHitRectHwnd = IntPtr.Zero;
+
+        /// <summary>
+        /// Pure point-in-rect test with symmetric inward padding. Used by the
+        /// OSK cursor-precision mode to decide whether the mouse cursor is
+        /// currently sitting inside the on-screen keyboard, and therefore
+        /// whether the right-stick / gyro mouse should be slowed down.
+        /// Public for unit testing.
+        /// </summary>
+        public static bool IsPointInsidePaddedRect(int x, int y, RECT r, int padding)
+        {
+            if (padding < 0) padding = 0; // negative padding would only expand; clamp to 0
+            int left = r.Left + padding;
+            int top = r.Top + padding;
+            int right = r.Right - padding;
+            int bottom = r.Bottom - padding;
+            // Degenerate rect (padding ate the whole region) — treat as empty.
+            if (right < left || bottom < top) return false;
+            return x >= left && x <= right && y >= top && y <= bottom;
         }
 
         private static bool IsForegroundWindowFullscreen()
@@ -803,7 +848,19 @@ namespace JoyGlide
                         _lastActiveProcess = activeProcess;
 
                         HelperMode resolvedMode = _baseMode;
-                        bool isOskVisible = IsTouchKeyboardVisible();
+                        // Single OSK scan per tick. RefreshOskState() fills the
+                        // cached _oskVisibleCached / _oskHitRect fields that
+                        // ProcessRightStickInput / ProcessAllyGyroMouse consume
+                        // for cursor-precision slowdown (AGENTS.md §1 — RStick
+                        // is still the mouse, just slower over the OSK).
+                        RefreshOskState();
+                        // Refresh the cursor position too so the slowdown
+                        // helper has a fresh sample to decide "are we over
+                        // the OSK right now?". Cheap Win32 call, runs only
+                        // when the OSK is actually visible (see early-out
+                        // inside GetOskSpeedMultiplier).
+                        if (_oskVisibleCached) RefreshCursorPos();
+                        bool isOskVisible = _oskVisibleCached;
                         if (isOskVisible)
                         {
                             // AGENTS.md §6: Known limitation — the on-screen keyboard
@@ -1266,6 +1323,21 @@ namespace JoyGlide
 
         private static bool IsTouchKeyboardVisible()
         {
+            // Thin wrapper — the heavy FindWindow / DwmGetWindowAttribute scan
+            // lives in TryFindVisibleOskHwnd so PollControllerLoop can reuse the
+            // same scan to also refresh the cached hit-rect (see RefreshOskState).
+            return TryFindVisibleOskHwnd(out _);
+        }
+
+        /// <summary>
+        /// Run the OSK detection scan and return the visible on-screen keyboard
+        /// window handle (IntPtr.Zero if none). Single source of truth for
+        /// "is the OSK up right now" — also used to refresh the cached
+        /// hit-rect that powers cursor-precision slowdown.
+        /// </summary>
+        private static bool TryFindVisibleOskHwnd(out IntPtr hwnd)
+        {
+            hwnd = IntPtr.Zero;
             bool logThisTick = (DateTime.UtcNow - _lastOskLogTime).TotalMilliseconds >= 2000;
             try
             {
@@ -1278,14 +1350,14 @@ namespace JoyGlide
                 IntPtr hwndTip = FindWindow("IPTip_Main_Window", null);
                 if (hwndTip != IntPtr.Zero)
                 {
-                    bool isVis = IsWindowReallyVisible(hwndTip, "IPTip_Main_Window", logThisTick);
-                    if (isVis)
+                    if (IsWindowReallyVisible(hwndTip, "IPTip_Main_Window", logThisTick))
                     {
                         if (!_lastLoggedOskState)
                         {
                             Log("[KeyboardDetect] Touch Keyboard (legacy) became visible");
                             _lastLoggedOskState = true;
                         }
+                        hwnd = hwndTip;
                         return true;
                     }
                 }
@@ -1297,18 +1369,16 @@ namespace JoyGlide
                     IntPtr child = FindWindowEx(parent, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
                     if (child != IntPtr.Zero)
                     {
-                        if (IsTextInputHostWindow(child))
+                        if (IsTextInputHostWindow(child) &&
+                            IsWindowReallyVisible(child, "Microsoft Text Input Application (child of ApplicationFrameWindow)", logThisTick))
                         {
-                            bool isVis = IsWindowReallyVisible(child, "Microsoft Text Input Application (child of ApplicationFrameWindow)", logThisTick);
-                            if (isVis)
+                            if (!_lastLoggedOskState)
                             {
-                                if (!_lastLoggedOskState)
-                                {
-                                    Log("[KeyboardDetect] Touch Keyboard (UWP child) became visible");
-                                    _lastLoggedOskState = true;
-                                }
-                                return true;
+                                Log("[KeyboardDetect] Touch Keyboard (UWP child) became visible");
+                                _lastLoggedOskState = true;
                             }
+                            hwnd = child;
+                            return true;
                         }
                     }
                 }
@@ -1317,18 +1387,16 @@ namespace JoyGlide
                 IntPtr hwndDirect = IntPtr.Zero;
                 while ((hwndDirect = FindWindowEx(IntPtr.Zero, hwndDirect, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero)
                 {
-                    if (IsTextInputHostWindow(hwndDirect))
+                    if (IsTextInputHostWindow(hwndDirect) &&
+                        IsWindowReallyVisible(hwndDirect, "Microsoft Text Input Application (Direct)", logThisTick))
                     {
-                        bool isVis = IsWindowReallyVisible(hwndDirect, "Microsoft Text Input Application (Direct)", logThisTick);
-                        if (isVis)
+                        if (!_lastLoggedOskState)
                         {
-                            if (!_lastLoggedOskState)
-                            {
-                                Log("[KeyboardDetect] Touch Keyboard (UWP direct) became visible");
-                                _lastLoggedOskState = true;
-                            }
-                            return true;
+                            Log("[KeyboardDetect] Touch Keyboard (UWP direct) became visible");
+                            _lastLoggedOskState = true;
                         }
+                        hwnd = hwndDirect;
+                        return true;
                     }
                 }
 
@@ -1351,6 +1419,113 @@ namespace JoyGlide
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// Refresh the cached OSK visibility + screen-space hit-rect. Called
+        /// once per PollControllerLoop tick so the per-frame stick / gyro
+        /// pipeline can decide whether to slow down without re-scanning the
+        /// desktop for OSK windows. Cheap when the OSK isn't up (early-out
+        /// after the first miss).
+        /// </summary>
+        internal static void RefreshOskState()
+        {
+            if (TryFindVisibleOskHwnd(out IntPtr hwnd))
+            {
+                if (_oskHitRectHwnd != hwnd || !_oskVisibleCached)
+                {
+                    // OSK just appeared (or its window handle changed — e.g.
+                    // host process restarted). Re-read the screen rect.
+                    if (GetWindowRect(hwnd, out RECT r))
+                    {
+                        _oskHitRect = r;
+                        _oskHitRectHwnd = hwnd;
+                        _oskVisibleCached = true;
+                        Log($"[OskCursorPrecision] OSK hit-rect updated: L={r.Left},T={r.Top},R={r.Right},B={r.Bottom}");
+                    }
+                    else
+                    {
+                        // GetWindowRect failed — fall back to "visible" without a rect
+                        // so other OSK code paths (RT input-method switch) still work,
+                        // but the cursor-precision slowdown is disabled for this frame.
+                        _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
+                        _oskHitRectHwnd = hwnd;
+                        _oskVisibleCached = true;
+                    }
+                }
+            }
+            else if (_oskVisibleCached)
+            {
+                _oskVisibleCached = false;
+                _oskHitRectHwnd = IntPtr.Zero;
+                _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
+            }
+        }
+
+        /// <summary>
+        /// Read the current cursor position from the OS. Called on demand
+        /// (right before we evaluate OSK cursor-precision) so we don't pay
+        /// the Win32 round-trip on every controller tick. Updates
+        /// <see cref="_cursorX"/>, <see cref="_cursorY"/>, and
+        /// <see cref="_cursorPosKnown"/>.
+        /// </summary>
+        internal static void RefreshCursorPos()
+        {
+            if (GetCursorPos(out POINT p))
+            {
+                _cursorX = p.X;
+                _cursorY = p.Y;
+                _cursorPosKnown = true;
+            }
+        }
+
+        /// <summary>
+        /// Compute the OSK cursor-precision slowdown multiplier for the
+        /// current frame. Returns 1.0 (no change) when:
+        ///   - the feature is disabled,
+        ///   - the OSK isn't visible, or
+        ///   - we don't yet know the cursor position.
+        /// Otherwise returns <see cref="AppConfig.OskCursorSpeedMultiplier"/>
+        /// (e.g. 0.40) if the cursor is currently inside the OSK hit-rect
+        /// (with the configured inward padding), or 1.0 if it's outside.
+        /// Public for unit testing.
+        /// </summary>
+        internal static double GetOskSpeedMultiplier()
+        {
+            if (!_config.EnableOskCursorPrecision) return 1.0;
+            if (!_oskVisibleCached) return 1.0;
+            // The caller is expected to have refreshed the cursor position
+            // already (we don't do it here to keep this method pure for
+            // unit testing — and to avoid a per-call GetCursorPos Win32
+            // round-trip on the hot path).
+            if (!_cursorPosKnown) return 1.0;
+            // Degenerate rect — GetWindowRect failed earlier, or the OSK is
+            // a 0x0 region. Treat as "not in OSK" so the multiplier stays 1.0.
+            if (_oskHitRect.Right <= _oskHitRect.Left || _oskHitRect.Bottom <= _oskHitRect.Top)
+                return 1.0;
+
+            int padding = _config.OskCursorEdgePaddingPx;
+            if (padding < 0) padding = 0;
+
+            bool inside = IsPointInsidePaddedRect(_cursorX, _cursorY, _oskHitRect, padding);
+            return inside ? _config.OskCursorSpeedMultiplier : 1.0;
+        }
+
+        /// <summary>
+        /// Test-only helper: poke the cached OSK state directly so unit tests
+        /// can exercise <see cref="GetOskSpeedMultiplier"/> without spinning
+        /// up the real FindWindow / GetCursorPos scan (which is impossible
+        /// in headless test runs). Not part of the public API — only
+        /// JoyGlide.Tests is allowed to call this.
+        /// </summary>
+        internal static void SetOskStateForTest(bool visible, RECT rect, int cursorX, int cursorY)
+        {
+            _oskVisibleCached = visible;
+            _oskHitRect = rect;
+            _oskHitRectHwnd = visible ? new IntPtr(0x1) : IntPtr.Zero;
+            _cursorX = cursorX;
+            _cursorY = cursorY;
+            _cursorPosKnown = true;
         }
 
         /// <summary>
@@ -2290,6 +2465,14 @@ namespace JoyGlide
             if (!string.IsNullOrEmpty(activeProc) && _config.AppSpecificMouseSpeed.TryGetValue(activeProc, out double appSpd))
                 speed = appSpd;
 
+            // OSK cursor precision: when the on-screen keyboard is visible and
+            // the cursor is currently sitting inside it, slow the right-stick
+            // mouse down so the user can aim at the small key targets. This
+            // composes multiplicatively AFTER every other modifier (LT/RT
+            // transition, per-app override, edge boost) so it's purely an
+            // OSK-region precision nudge.
+            speed *= GetOskSpeedMultiplier();
+
             // Apply polling-rate/dt scale factor to speed
             speed *= tickFactor;
 
@@ -2409,6 +2592,14 @@ namespace JoyGlide
             double speedDps = Math.Sqrt(horiz * horiz + vert * vert);
 
             var (intX, intY) = _allyGyroPipeline.Process(moveX, moveY, speedDps, _config, GetGyroAppSensitivity());
+            // OSK cursor precision: same slowdown as the right-stick path, so
+            // gyro fine-aim also becomes precise when the cursor is over the OSK.
+            double oskMult = GetOskSpeedMultiplier();
+            if (oskMult != 1.0)
+            {
+                intX = (int)Math.Round(intX * oskMult);
+                intY = (int)Math.Round(intY * oskMult);
+            }
             if (intX != 0 || intY != 0)
                 InputSimulator.MoveMouse(intX, intY);
         }
@@ -3690,6 +3881,13 @@ namespace JoyGlide
             _config.EnableLtSmoothingControl = true;
             _config.LtExtremeSmoothingTarget = 0.03;
 
+            // OSK cursor precision (AGENTS.md §1, §6): slow the right-stick
+            // mouse down while the cursor is over the on-screen keyboard, so
+            // the small key targets are easier to aim at.
+            _config.EnableOskCursorPrecision = true;
+            _config.OskCursorSpeedMultiplier = 0.40;
+            _config.OskCursorEdgePaddingPx = 8;
+
             _config.AppSpecificModes["tabtip"] = "Gamepad";
             _config.AppSpecificModes["textinputhost"] = "Gamepad";
             _config.AppSpecificModes["osk"] = "Gamepad";
@@ -3900,6 +4098,10 @@ namespace JoyGlide
 
             _config.EnableLtSmoothingControl = source.EnableLtSmoothingControl;
             _config.LtExtremeSmoothingTarget = source.LtExtremeSmoothingTarget;
+
+            _config.EnableOskCursorPrecision = source.EnableOskCursorPrecision;
+            _config.OskCursorSpeedMultiplier = source.OskCursorSpeedMultiplier;
+            _config.OskCursorEdgePaddingPx = source.OskCursorEdgePaddingPx;
 
             _config.EnableLeftStickMapping = source.EnableLeftStickMapping;
             _config.EnableRightStickMouse = source.EnableRightStickMouse;

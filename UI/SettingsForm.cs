@@ -49,6 +49,9 @@ namespace JoyGlide
         private bool _snapEnableOskCcSwitchInputMethod;
         private bool _snapEnableOskAcSwitchInputMethod;
         private uint _snapOskSwitchInputMethodVK;
+        private bool _snapEnableOskCursorPrecision;
+        private double _snapOskCursorSpeedMultiplier;
+        private int _snapOskCursorEdgePaddingPx;
         private bool _snapDualStickPrecision;
         private double _snapPrecisionLimit;
         private bool _snapDualStickDirectional;
@@ -140,6 +143,9 @@ namespace JoyGlide
             _snapEnableOskCcSwitchInputMethod = c.EnableOskCcSwitchInputMethod;
             _snapEnableOskAcSwitchInputMethod = c.EnableOskAcSwitchInputMethod;
             _snapOskSwitchInputMethodVK = c.OskSwitchInputMethodVK;
+            _snapEnableOskCursorPrecision = c.EnableOskCursorPrecision;
+            _snapOskCursorSpeedMultiplier = c.OskCursorSpeedMultiplier;
+            _snapOskCursorEdgePaddingPx = c.OskCursorEdgePaddingPx;
             _snapDualStickPrecision = c.EnableDualStickPrecision;
             _snapPrecisionLimit = c.DualStickPrecisionReductionLimit;
             _snapDualStickDirectional = c.EnableDualStickDirectionalSpeed;
@@ -226,6 +232,9 @@ namespace JoyGlide
             c.EnableOskCcSwitchInputMethod = _snapEnableOskCcSwitchInputMethod;
             c.EnableOskAcSwitchInputMethod = _snapEnableOskAcSwitchInputMethod;
             c.OskSwitchInputMethodVK = _snapOskSwitchInputMethodVK;
+            c.EnableOskCursorPrecision = _snapEnableOskCursorPrecision;
+            c.OskCursorSpeedMultiplier = _snapOskCursorSpeedMultiplier;
+            c.OskCursorEdgePaddingPx = _snapOskCursorEdgePaddingPx;
             c.EnableDualStickPrecision = _snapDualStickPrecision;
             c.DualStickPrecisionReductionLimit = _snapPrecisionLimit;
             c.EnableDualStickDirectionalSpeed = _snapDualStickDirectional;
@@ -513,6 +522,25 @@ namespace JoyGlide
             AddNumeric(t, r++, "  螢幕鍵盤開啟時切換輸入法虛擬鍵碼 (OskSwitchInputMethodVK, 例如 135=F24)", 0, 255, 1, 0,
                 (decimal)Program._config.OskSwitchInputMethodVK,
                 v => { Program._config.OskSwitchInputMethodVK = (uint)v; });
+
+            // ── On-Screen Keyboard: cursor precision (slowdown) ──
+            // When the cursor is over the OSK, the right-stick mouse is slowed
+            // down so the small key targets are easier to aim at (AGENTS.md
+            // §1 — RStick is still the mouse, just slower over the OSK).
+            var chkOskCursor = new CheckBox { Text = "螢幕鍵盤區域減速（右搖桿滑鼠在 OSK 上方時減速） (OskCursorPrecision)", AutoSize = true };
+            chkOskCursor.Checked = Program._config.EnableOskCursorPrecision;
+            chkOskCursor.CheckedChanged += (_, _) =>
+            { Program._config.EnableOskCursorPrecision = chkOskCursor.Checked; };
+            t.Controls.Add(chkOskCursor, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(chkOskCursor, 2);
+
+            AddNumeric(t, r++, "  螢幕鍵盤區域減速倍率 (OskCursorSpeedMultiplier, 0.05–1.0)", 0.05m, 1.0m, 0.05m, 2,
+                (decimal)Program._config.OskCursorSpeedMultiplier,
+                v => { Program._config.OskCursorSpeedMultiplier = (double)v; });
+
+            AddNumeric(t, r++, "  螢幕鍵盤邊緣內收像素（OskCursorEdgePaddingPx）", 0, 64, 1, 0,
+                (decimal)Program._config.OskCursorEdgePaddingPx,
+                v => { Program._config.OskCursorEdgePaddingPx = (int)v; });
 
             // ── LT Frequency Scaling ──
             var chkLtFreq = new CheckBox { Text = "LT 深度影響重複頻率 (LtFrequencyScaling)", AutoSize = true };
