@@ -10,6 +10,10 @@ namespace JoyGlide
         // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.
         public byte TriggerLightThreshold { get; set; } = 30;
         public byte TriggerHardThreshold { get; set; } = 180;
+        // On digital triggers (no analog travel, e.g. Switch ZL/ZR) the hard zone
+        // can't be a pressure threshold, so holding past this many milliseconds
+        // counts as a "hard" press instead, keeping LT_Hard/RT_Hard usable.
+        public double TriggerDigitalHardDwellMs { get; set; } = 350.0;
         public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
         public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release
         public int RepeatDelayMs { get; set; } = 200;

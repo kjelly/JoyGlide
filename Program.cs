@@ -111,11 +111,12 @@ namespace JoyGlide
         private static byte _modeBeforeKeyboardOverride = 3;
         private static byte _currentLtVal = 0;
         private static byte _currentRtVal = 0;
-        // Whether LT has ever reported an intermediate (non 0/255) value this
-        // session — i.e. it is an analog trigger. Switch Pro ZL is digital and
-        // only ever reports 0 or 255, so we fall back to a hold-time ramp there.
-        private static bool _ltSeenAnalog = false;
-        private static long _ltHoldStartMs = 0; // when LT crossed the light threshold (digital ramp)
+        // Per-trigger state that abstracts analog-vs-digital trigger hardware so LT
+        // and RT behave identically across controllers (see TriggerState). On a
+        // digital trigger (Switch ZL/ZR) intensity is graduated by hold-time and the
+        // hard zone becomes a dwell.
+        private static readonly TriggerState _ltTrigger = new();
+        private static readonly TriggerState _rtTrigger = new();
         private const double LtAbsFloorMs = 8.0; // hard floor on any repeat interval
 
         // Layer 2 (held by LB) — switches button lookup to Layer2Mappings / AppSpecificLayer2Mappings.
@@ -825,9 +826,11 @@ namespace JoyGlide
 
                     _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
                     _currentRtVal = connected ? state.Gamepad.bRightTrigger : (byte)0;
-                    // An intermediate value can only come from an analog trigger;
-                    // once seen we trust LT pressure, otherwise we ramp by hold-time.
-                    if (_currentLtVal > 8 && _currentLtVal < 248) _ltSeenAnalog = true;
+                    // Per-tick trigger bookkeeping (analog/digital classification +
+                    // hold-time tracking) so LT and RT behave the same on every pad.
+                    long triggerNowMs = Environment.TickCount64;
+                    _ltTrigger.Update(_currentLtVal, _config.TriggerLightThreshold, triggerNowMs);
+                    _rtTrigger.Update(_currentRtVal, _config.TriggerLightThreshold, triggerNowMs);
 
                     // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
                     if (connected && _config.EnableStartBackToggle)
@@ -2083,34 +2086,13 @@ namespace JoyGlide
 
         #region Mouse Emulation (Right Stick)
 
+        // Both triggers share the same analog/digital abstraction (TriggerState):
+        // analog → pressure, digital (Switch ZL/ZR) → hold-time ramp.
         private static double GetLtFactor()
-        {
-            double threshold = _config.TriggerLightThreshold;
-            if (_currentLtVal < threshold)
-            {
-                _ltHoldStartMs = 0; // released — reset the digital hold ramp
-                return 0.0;
-            }
-
-            if (_ltSeenAnalog)
-            {
-                // Analog trigger: graduated by pressure.
-                return LtTuning.AnalogFactor(_currentLtVal, threshold);
-            }
-
-            // Digital trigger (e.g. Switch Pro ZL): graduated by hold-time instead.
-            long now = Environment.TickCount64;
-            if (_ltHoldStartMs == 0) _ltHoldStartMs = now;
-            return LtTuning.DigitalRampFactor(now - _ltHoldStartMs, _config.LtDigitalRampMs);
-        }
+            => _ltTrigger.Factor(_currentLtVal, _config.TriggerLightThreshold, _config.LtDigitalRampMs, Environment.TickCount64);
 
         private static double GetRtFactor()
-        {
-            double threshold = _config.TriggerLightThreshold;
-            if (_currentRtVal < threshold) return 0.0;
-            double factor = (double)(_currentRtVal - threshold) / (255.0 - threshold);
-            return Math.Clamp(factor, 0.0, 1.0);
-        }
+            => _rtTrigger.Factor(_currentRtVal, _config.TriggerLightThreshold, _config.LtDigitalRampMs, Environment.TickCount64);
 
         // Scale (≤1) to apply to a base repeat interval so LT speeds up key repeat.
         // Rate-based with a hard floor — see LtTuning.RepeatIntervalScale.
@@ -3137,9 +3119,14 @@ namespace JoyGlide
             // Hard zone fires as an additional event on top of the light zone.
             // Do NOT use mutually-exclusive ranges ??that would cause a spurious
             // release + re-press of the light-zone action when crossing the threshold.
-            ProcessButtonState("LT_Hard", lt >= ltHard);
+            // On analog triggers the hard zone is a pressure threshold; on digital
+            // triggers (Switch ZL/ZR) it becomes a hold-dwell so two-stage bindings
+            // still work — both handled by TriggerState.IsHard.
+            long triggerHardNowMs = Environment.TickCount64;
+            double hardDwell = _config.TriggerDigitalHardDwellMs;
+            ProcessButtonState("LT_Hard", _ltTrigger.IsHard(lt, ltLight, ltHard, hardDwell, triggerHardNowMs));
             ProcessButtonState("LT", lt >= ltLight);
-            ProcessButtonState("RT_Hard", rt >= ltHard);
+            ProcessButtonState("RT_Hard", _rtTrigger.IsHard(rt, ltLight, ltHard, hardDwell, triggerHardNowMs));
             ProcessButtonState("RT", rt >= ltLight);
 
             LogTriggerValue("LT", lt);
@@ -4026,6 +4013,7 @@ namespace JoyGlide
             _config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
             _config.TriggerLightThreshold = source.TriggerLightThreshold;
             _config.TriggerHardThreshold = source.TriggerHardThreshold;
+            _config.TriggerDigitalHardDwellMs = source.TriggerDigitalHardDwellMs;
 
             // Gyro settings (Switch-Pro raw gyro + ROG Ally built-in IMU gyro)
             _config.EnableGyroMouse = source.EnableGyroMouse;
