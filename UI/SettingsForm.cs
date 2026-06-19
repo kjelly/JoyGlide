@@ -36,7 +36,8 @@ namespace JoyGlide
         private int _snapRepeatDelay;
         private int _snapRepeatInterval;
         private bool _snapLtFreqScaling;
-        private double _snapLtFreqBoostLimit;
+        private double _snapLtMaxRepeatRateHz;
+        private double _snapLtDigitalRampMs;
         private bool _snapLtSmoothing;
         private double _snapLtExtremeSmoothTarget;
         private bool _snapLtSpeedTransition;
@@ -130,7 +131,8 @@ namespace JoyGlide
             _snapRepeatDelay = c.RepeatDelayMs;
             _snapRepeatInterval = c.RepeatIntervalMs;
             _snapLtFreqScaling = c.EnableLtFrequencyScaling;
-            _snapLtFreqBoostLimit = c.LtFrequencyBoostLimit;
+            _snapLtMaxRepeatRateHz = c.LtMaxRepeatRateHz;
+            _snapLtDigitalRampMs = c.LtDigitalRampMs;
             _snapLtSmoothing = c.EnableLtSmoothingControl;
             _snapLtExtremeSmoothTarget = c.LtExtremeSmoothingTarget;
             _snapLtSpeedTransition = c.EnableLtMouseSpeedTransition;
@@ -219,7 +221,8 @@ namespace JoyGlide
             c.RepeatDelayMs = _snapRepeatDelay;
             c.RepeatIntervalMs = _snapRepeatInterval;
             c.EnableLtFrequencyScaling = _snapLtFreqScaling;
-            c.LtFrequencyBoostLimit = _snapLtFreqBoostLimit;
+            c.LtMaxRepeatRateHz = _snapLtMaxRepeatRateHz;
+            c.LtDigitalRampMs = _snapLtDigitalRampMs;
             c.EnableLtSmoothingControl = _snapLtSmoothing;
             c.LtExtremeSmoothingTarget = _snapLtExtremeSmoothTarget;
             c.EnableLtMouseSpeedTransition = _snapLtSpeedTransition;
@@ -550,9 +553,12 @@ namespace JoyGlide
             t.Controls.Add(chkLtFreq, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkLtFreq, 2);
 
-            AddNumeric(t, r++, "  LT 滿壓時頻率縮放上限 (LtFrequencyBoostLimit)", 0, 1, 0.05m, 2,
-                (decimal)Program._config.LtFrequencyBoostLimit,
-                v => { Program._config.LtFrequencyBoostLimit = (double)v; });
+            AddNumeric(t, r++, "  LT 滿壓時最高重複頻率 (LtMaxRepeatRateHz, 次/秒)", 1, 60, 1m, 0,
+                (decimal)Program._config.LtMaxRepeatRateHz,
+                v => { Program._config.LtMaxRepeatRateHz = (double)v; });
+            AddNumeric(t, r++, "  數位扳機漸進時間 (LtDigitalRampMs, 毫秒)", 0, 3000, 50m, 0,
+                (decimal)Program._config.LtDigitalRampMs,
+                v => { Program._config.LtDigitalRampMs = (double)v; });
 
             // ── LT Smoothing Control ──
             var chkLtSmooth = new CheckBox { Text = "LT 深度控制平滑度 (LtSmoothingControl)", AutoSize = true };

@@ -111,6 +111,12 @@ namespace JoyGlide
         private static byte _modeBeforeKeyboardOverride = 3;
         private static byte _currentLtVal = 0;
         private static byte _currentRtVal = 0;
+        // Whether LT has ever reported an intermediate (non 0/255) value this
+        // session — i.e. it is an analog trigger. Switch Pro ZL is digital and
+        // only ever reports 0 or 255, so we fall back to a hold-time ramp there.
+        private static bool _ltSeenAnalog = false;
+        private static long _ltHoldStartMs = 0; // when LT crossed the light threshold (digital ramp)
+        private const double LtAbsFloorMs = 8.0; // hard floor on any repeat interval
 
         // Layer 2 (held by LB) — switches button lookup to Layer2Mappings / AppSpecificLayer2Mappings.
         // Layer 2 activates after a 300 ms hold; a quicker tap triggers ShowQuickActions instead.
@@ -819,6 +825,9 @@ namespace JoyGlide
 
                     _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
                     _currentRtVal = connected ? state.Gamepad.bRightTrigger : (byte)0;
+                    // An intermediate value can only come from an analog trigger;
+                    // once seen we trust LT pressure, otherwise we ramp by hold-time.
+                    if (_currentLtVal > 8 && _currentLtVal < 248) _ltSeenAnalog = true;
 
                     // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
                     if (connected && _config.EnableStartBackToggle)
@@ -1087,7 +1096,7 @@ namespace JoyGlide
                                     if (_activeButtonMappings.TryGetValue(_repeatingButtonName, out var mapping))
                                     {
                                         double elapsed = (DateTime.UtcNow - _buttonLastEventTime).TotalMilliseconds;
-                                        double freqScale = GetLtFrequencyScale();
+                                        double freqScale = GetLtFrequencyScale(_config.RepeatIntervalMs);
                                         double targetDelay = _config.RepeatDelayMs * freqScale;
                                         double targetInterval = _config.RepeatIntervalMs * freqScale;
 
@@ -1962,7 +1971,7 @@ namespace JoyGlide
                     currentInterval = maxInterval - (maxInterval - minInterval) * scaledMagnitude;
                 }
 
-                double freqScale = GetLtFrequencyScale();
+                double freqScale = GetLtFrequencyScale(currentInterval);
                 currentDelay *= freqScale;
                 currentInterval *= freqScale;
 
@@ -2077,9 +2086,22 @@ namespace JoyGlide
         private static double GetLtFactor()
         {
             double threshold = _config.TriggerLightThreshold;
-            if (_currentLtVal < threshold) return 0.0;
-            double factor = (double)(_currentLtVal - threshold) / (255.0 - threshold);
-            return Math.Clamp(factor, 0.0, 1.0);
+            if (_currentLtVal < threshold)
+            {
+                _ltHoldStartMs = 0; // released — reset the digital hold ramp
+                return 0.0;
+            }
+
+            if (_ltSeenAnalog)
+            {
+                // Analog trigger: graduated by pressure.
+                return LtTuning.AnalogFactor(_currentLtVal, threshold);
+            }
+
+            // Digital trigger (e.g. Switch Pro ZL): graduated by hold-time instead.
+            long now = Environment.TickCount64;
+            if (_ltHoldStartMs == 0) _ltHoldStartMs = now;
+            return LtTuning.DigitalRampFactor(now - _ltHoldStartMs, _config.LtDigitalRampMs);
         }
 
         private static double GetRtFactor()
@@ -2090,11 +2112,12 @@ namespace JoyGlide
             return Math.Clamp(factor, 0.0, 1.0);
         }
 
-        private static double GetLtFrequencyScale()
+        // Scale (≤1) to apply to a base repeat interval so LT speeds up key repeat.
+        // Rate-based with a hard floor — see LtTuning.RepeatIntervalScale.
+        private static double GetLtFrequencyScale(double baseIntervalMs)
         {
             if (!_config.EnableLtFrequencyScaling) return 1.0;
-            double ltFactor = GetLtFactor();
-            return 1.0 - ltFactor * _config.LtFrequencyBoostLimit;
+            return LtTuning.RepeatIntervalScale(baseIntervalMs, GetLtFactor(), _config.LtMaxRepeatRateHz, LtAbsFloorMs);
         }
 
         private static double GetEffectiveYAxisRatio()
@@ -2345,50 +2368,11 @@ namespace JoyGlide
                 }
             }
 
-            double speed;
-            switch (_config.MouseCurveMode)
-            {
-                case MouseCurveMode.Linear:
-                    speed = adjustedMag * _config.MouseSpeed * timeMultiplier;
-                    break;
-
-                case MouseCurveMode.Piecewise:
-                    {
-                        double threshold = _config.PiecewiseMouseThreshold;
-                        double lowSpeedMax = _config.PiecewiseMouseLowSpeedMax;
-                        double curveMultiplier;
-                        if (adjustedMag <= threshold)
-                        {
-                            curveMultiplier = threshold > 0
-                                ? (adjustedMag / threshold) * lowSpeedMax
-                                : lowSpeedMax;
-                        }
-                        else
-                        {
-                            double t = (1.0 - threshold) > 0
-                                ? (adjustedMag - threshold) / (1.0 - threshold)
-                                : 0.0;
-                            curveMultiplier = lowSpeedMax + t * (1.0 - lowSpeedMax);
-                        }
-                        speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
-                        break;
-                    }
-
-                case MouseCurveMode.SCurve:
-                    {
-                        // Smoothstep S-curve: 3m^2 - 2m^3, then a steeper end via 1-(1-m)^2.
-                        // This gives a gentle start, a near-linear middle, and a soft top.
-                        double s = adjustedMag * adjustedMag * (3.0 - 2.0 * adjustedMag);
-                        double curveMultiplier = s * s; // bias toward ends while staying smooth
-                        speed = curveMultiplier * _config.MouseSpeed * timeMultiplier;
-                        break;
-                    }
-
-                case MouseCurveMode.Exponential:
-                default:
-                    speed = Math.Pow(adjustedMag, _config.MouseSpeedExponent) * _config.MouseSpeed * timeMultiplier;
-                    break;
-            }
+            double mouseSpeed = Math.Max(0.0, _config.MouseSpeed);
+            double curveMult = MouseCurve.Multiplier(
+                _config.MouseCurveMode, adjustedMag, _config.MouseSpeedExponent,
+                _config.PiecewiseMouseThreshold, _config.PiecewiseMouseLowSpeedMax);
+            double speed = curveMult * mouseSpeed * timeMultiplier;
 
             // Apply dual-stick directional speed scaling or precision modifier
             if (_config.EnableDualStickDirectionalSpeed)
@@ -2455,7 +2439,7 @@ namespace JoyGlide
             {
                 double ltFactor = GetLtFactor();
                 double ltSpeedMultiplier = _config.LtMouseDecelFactor + ltFactor * (_config.LtMouseAccelFactor - _config.LtMouseDecelFactor);
-                speed *= ltSpeedMultiplier;
+                speed *= Math.Max(0.0, ltSpeedMultiplier); // never invert the cursor on misconfig
             }
 
             // Apply RT speed transition (precision menu navigation when right click dragging)
@@ -2463,19 +2447,23 @@ namespace JoyGlide
             {
                 double rtFactor = GetRtFactor();
                 double rtSpeedMultiplier = _config.RtMouseDecelFactor + rtFactor * (_config.RtMouseAccelFactor - _config.RtMouseDecelFactor);
-                speed *= rtSpeedMultiplier;
+                speed *= Math.Max(0.0, rtSpeedMultiplier); // never invert the cursor on misconfig
             }
 
-            // Edge boost acceleration (if pushed past threshold, e.g. 95% deflection)
-            if (magnitude >= _config.MouseEdgeBoostThreshold)
+            // Edge boost acceleration (if pushed past threshold, e.g. 95% deflection).
+            // Uses adjustedMag (deadzone-removed, same domain as the curve) so the
+            // threshold means the same thing the curve does — not the raw magnitude.
+            if (adjustedMag >= _config.MouseEdgeBoostThreshold)
             {
                 speed *= _config.MouseEdgeBoostMultiplier;
             }
 
-            // Per-app mouse speed override
+            // Per-app mouse speed override. Applied as a MULTIPLIER (rescaling the
+            // base speed to the app's desired value) so the curve shape, dual-stick,
+            // LT/RT and edge-boost work is preserved instead of being discarded.
             string activeProc = GetActiveProcessName().ToLower();
             if (!string.IsNullOrEmpty(activeProc) && _config.AppSpecificMouseSpeed.TryGetValue(activeProc, out double appSpd))
-                speed = appSpd;
+                speed *= mouseSpeed > 0.0 ? appSpd / mouseSpeed : 1.0;
 
             // OSK cursor precision: when the on-screen keyboard is visible and
             // the cursor is currently sitting inside it, slow the right-stick
@@ -2497,7 +2485,7 @@ namespace JoyGlide
             if (_config.EnableDynamicMouseSmoothing)
             {
                 double minSmooth = _config.MinMouseSmoothingFactor;
-                double maxSmooth = _config.MaxMouseSmoothingFactor;
+                double maxSmooth = Math.Max(minSmooth, _config.MaxMouseSmoothingFactor); // guard min<=max
                 smoothingFactor = minSmooth + (maxSmooth - minSmooth) * adjustedMag;
             }
 
@@ -3857,7 +3845,6 @@ namespace JoyGlide
             _config.MinMouseSmoothingFactor = 0.05;
             _config.MaxMouseSmoothingFactor = 0.85;
             _config.MouseCurveMode = MouseCurveMode.Linear;
-            _config.EnablePiecewiseMouseCurve = false;
             _config.PiecewiseMouseThreshold = 0.60;
             _config.PiecewiseMouseLowSpeedMax = 0.30;
             _config.EnableAmplitudeDependentAcceleration = true;
@@ -3879,7 +3866,8 @@ namespace JoyGlide
             _config.DualStickOppositeDirectionReductionLimit = 0.70;
 
             _config.EnableLtFrequencyScaling = true;
-            _config.LtFrequencyBoostLimit = 0.80;
+            _config.LtMaxRepeatRateHz = 30.0;
+            _config.LtDigitalRampMs = 600.0;
             _config.EnableLtMouseSpeedTransition = false;
             _config.LtMouseDecelFactor = 1.00;
             _config.LtMouseAccelFactor = 2.00;
@@ -4073,7 +4061,6 @@ namespace JoyGlide
             _config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
             _config.MinMouseSmoothingFactor = source.MinMouseSmoothingFactor;
             _config.MaxMouseSmoothingFactor = source.MaxMouseSmoothingFactor;
-            _config.EnablePiecewiseMouseCurve = source.EnablePiecewiseMouseCurve;
             _config.PiecewiseMouseThreshold = source.PiecewiseMouseThreshold;
             _config.PiecewiseMouseLowSpeedMax = source.PiecewiseMouseLowSpeedMax;
             _config.EnableAmplitudeDependentAcceleration = source.EnableAmplitudeDependentAcceleration;
@@ -4095,7 +4082,8 @@ namespace JoyGlide
             _config.DualStickOppositeDirectionReductionLimit = source.DualStickOppositeDirectionReductionLimit;
 
             _config.EnableLtFrequencyScaling = source.EnableLtFrequencyScaling;
-            _config.LtFrequencyBoostLimit = source.LtFrequencyBoostLimit;
+            _config.LtMaxRepeatRateHz = source.LtMaxRepeatRateHz;
+            _config.LtDigitalRampMs = source.LtDigitalRampMs;
             _config.EnableLtMouseSpeedTransition = source.EnableLtMouseSpeedTransition;
             _config.LtMouseDecelFactor = source.LtMouseDecelFactor;
             _config.LtMouseAccelFactor = source.LtMouseAccelFactor;
@@ -4116,10 +4104,6 @@ namespace JoyGlide
             _config.EnableButtonMappings = source.EnableButtonMappings;
 
             _config.EnableStartBackToggle = source.EnableStartBackToggle;
-
-            // Note: EnablePiecewiseMouseCurve is no longer consumed at runtime; it is preserved
-            // here so older config files keep their key. Set MouseCurveMode = "Piecewise" to
-            // actually use the piecewise curve.
 
             if (!string.IsNullOrEmpty(source.KeyMode))
                 _config.KeyMode = source.KeyMode;

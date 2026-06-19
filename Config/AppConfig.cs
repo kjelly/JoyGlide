@@ -52,7 +52,6 @@ namespace JoyGlide
         public double MinMouseSmoothingFactor { get; set; } = 0.05;
         public double MaxMouseSmoothingFactor { get; set; } = 0.85;
         // Piecewise-curve parameters used when MouseCurveMode = Piecewise.
-        public bool EnablePiecewiseMouseCurve { get; set; } = false;
         public double PiecewiseMouseThreshold { get; set; } = 0.60;
         public double PiecewiseMouseLowSpeedMax { get; set; } = 0.30;
         public bool EnableAmplitudeDependentAcceleration { get; set; } = true;
@@ -66,7 +65,10 @@ namespace JoyGlide
         public double MouseInertiaDeceleration { get; set; } = 300.0;
         public double MouseInertiaThreshold { get; set; } = 5.0;
 
-        public bool EnableDualStickPrecision { get; set; } = true;
+        // Mutually exclusive with EnableDualStickDirectionalSpeed below; directional
+        // speed takes precedence when both are on. Default off so the active
+        // behaviour is unambiguous (directional speed governs by default).
+        public bool EnableDualStickPrecision { get; set; } = false;
         public double DualStickPrecisionReductionLimit { get; set; } = 0.70;
 
         public bool EnableDualStickDirectionalSpeed { get; set; } = true;
@@ -74,7 +76,15 @@ namespace JoyGlide
         public double DualStickOppositeDirectionReductionLimit { get; set; } = 0.70;
 
         public bool EnableLtFrequencyScaling { get; set; } = true;
-        public double LtFrequencyBoostLimit { get; set; } = 0.80;
+        // Key-repeat rate (presses/second) when LT is fully engaged. The repeat
+        // rate is interpolated linearly from the base rate up to this value, then
+        // hard-capped — so pulling LT speeds up key repeat predictably and can
+        // never flood the target app. Replaces the old LtFrequencyBoostLimit.
+        public double LtMaxRepeatRateHz { get; set; } = 30.0;
+        // On controllers WITHOUT analog triggers (e.g. Switch Pro ZL), LT intensity
+        // ramps from 0 to 1 over this many milliseconds of holding, since pressure
+        // is unavailable. Lower = reaches full boost faster.
+        public double LtDigitalRampMs { get; set; } = 600.0;
         public bool EnableLtMouseSpeedTransition { get; set; } = false;
         public double LtMouseDecelFactor { get; set; } = 1.00;
         public double LtMouseAccelFactor { get; set; } = 2.00;
