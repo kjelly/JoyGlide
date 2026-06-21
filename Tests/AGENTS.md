@@ -14,8 +14,8 @@
 ## 2. RB 只能是滑鼠左鍵
 
 - `RB` 按鍵的 `Action` **永遠且唯一**是 `MouseLeftClick`。
-- 任何情況下（包含 Layer2、應用程式專用映射 `AppSpecificMappings`、`AppSpecificLayer2Mappings`、Game Mode）都不得將 RB 改為其他行為。
-- RB 不得觸發鍵盤按鍵、組合鍵、或任何非滑鼠左鍵的動作。
+- **唯一例外**：此規則不適用於第2層按鍵（例如 `Layer2Mappings`、`AppSpecificLayer2Mappings`）。在此例外下，第2層的 RB 可以改為其他行為（如開啟自製螢幕小鍵盤）。
+- 在第1層（包含第1層的應用程式專用映射 `AppSpecificMappings`、Game Mode）中，RB 依然不得改為其他行為，也不得觸發鍵盤按鍵、組合鍵、或任何非滑鼠左鍵的動作。
 
 ## 3. RT 只能是滑鼠右鍵
 

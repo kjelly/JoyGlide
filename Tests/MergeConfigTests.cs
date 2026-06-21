@@ -24,6 +24,7 @@ public class MergeConfigTests
             [Direction.Left] = TestHelpers.Combo("prevtab", "Ctrl", "Shift", "Tab"),
         };
         source.ProcessGroups["browser"] = new List<string> { "chrome", "firefox" };
+        source.ActiveControllers = new List<string> { "XInput #1", "Switch Pro (HID)" };
 
         // Mimic the load path: deserialize a fresh copy, merge into a clean _config.
         var loaded = TestHelpers.RoundTrip(source);
@@ -38,5 +39,6 @@ public class MergeConfigTests
         Assert.Single(c.LeftStickGestureSequences);
         Assert.True(c.AppSpecificLeftStickGestures.ContainsKey("terminal"));
         Assert.Equal(new List<string> { "chrome", "firefox" }, c.ProcessGroups["browser"]);
+        Assert.Equal(new List<string> { "XInput #1", "Switch Pro (HID)" }, c.ActiveControllers);
     }
 }

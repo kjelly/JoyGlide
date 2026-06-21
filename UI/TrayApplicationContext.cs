@@ -1,9 +1,11 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using HidSharp;
 
 namespace JoyGlide
 {
@@ -75,6 +77,15 @@ namespace JoyGlide
             _baseModeMenu.DropDownItems.Add(_baseModeGamepadItem);
             _contextMenu.Items.Add(_baseModeMenu);
 
+            // Active Gamepads Submenu
+            var activeGamepadsMenu = new ToolStripMenuItem("生效手把");
+            _contextMenu.Items.Add(activeGamepadsMenu);
+
+            _contextMenu.Opening += (s, e) =>
+            {
+                RefreshActiveGamepadsSubmenu(activeGamepadsMenu);
+            };
+
             _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) =>
             {
                 Program.LoadConfiguration();
@@ -88,6 +99,15 @@ namespace JoyGlide
                 Program.RequestGyroRecalibration();
                 try { Console.Beep(1200, 120); } catch { }
             }));
+
+            _contextMenu.Items.Add(new ToolStripMenuItem("重置搖桿範圍校準", null, (s, e) =>
+            {
+                Program.ResetStickRangeCalibration();
+                try { Console.Beep(1000, 150); } catch { }
+            }));
+
+            _contextMenu.Items.Add(new ToolStripSeparator());
+
 
             _contextMenu.Items.Add(new ToolStripSeparator());
 
@@ -250,6 +270,132 @@ namespace JoyGlide
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             Application.Exit();
+        }
+
+        private void RefreshActiveGamepadsSubmenu(ToolStripMenuItem parentMenu)
+        {
+            parentMenu.DropDownItems.Clear();
+
+            var c = Program._config;
+            if (c.ActiveControllers == null)
+            {
+                c.ActiveControllers = new List<string> { "All" };
+            }
+            bool isAll = c.ActiveControllers.Count == 0 || c.ActiveControllers.Contains("All");
+
+            // 1. "全部" (All)
+            var allItem = new ToolStripMenuItem("全部 (All)", null, (s, e) =>
+            {
+                if (isAll) return;
+                c.ActiveControllers = new List<string> { "All" };
+                Program.SaveConfiguration();
+                RefreshActiveGamepadsSubmenu(parentMenu);
+            });
+            allItem.Checked = isAll;
+            parentMenu.DropDownItems.Add(allItem);
+
+            parentMenu.DropDownItems.Add(new ToolStripSeparator());
+
+            // Helper to toggle a specific controller
+            Action<string, bool> toggleController = (id, currentVal) =>
+            {
+                if (isAll)
+                {
+                    c.ActiveControllers = new List<string> { id };
+                }
+                else
+                {
+                    if (currentVal)
+                    {
+                        c.ActiveControllers.Remove(id);
+                    }
+                    else
+                    {
+                        if (!c.ActiveControllers.Contains(id))
+                            c.ActiveControllers.Add(id);
+                    }
+                }
+                Program.SaveConfiguration();
+                RefreshActiveGamepadsSubmenu(parentMenu);
+            };
+
+            // 2. XInput controllers 1-4
+            for (uint i = 0; i < 4; i++)
+            {
+                string id = $"XInput #{i + 1}";
+                bool isConnected = XInputNative.XInputGetState(i, out _) == 0;
+                bool isChecked = !isAll && c.ActiveControllers.Contains(id);
+                string displayText = $"XInput 手把 {i + 1}" + (isConnected ? "" : " (未連接)");
+
+                var xiItem = new ToolStripMenuItem(displayText, null, (s, e) => toggleController(id, isChecked));
+                xiItem.Checked = isChecked;
+                xiItem.Enabled = !isAll;
+                parentMenu.DropDownItems.Add(xiItem);
+            }
+
+            // 3. Switch Pro (HID)
+            {
+                string id = "Switch Pro (HID)";
+                bool isConnected = Program._switchStateConnected || DeviceList.Local.GetHidDevices(0x057E).Any(d => d.ProductID == 0x2009);
+                bool isChecked = !isAll && c.ActiveControllers.Contains(id);
+                string displayText = "Switch Pro 手把 (HID)" + (isConnected ? "" : " (未連接)");
+
+                var swItem = new ToolStripMenuItem(displayText, null, (s, e) => toggleController(id, isChecked));
+                swItem.Checked = isChecked;
+                swItem.Enabled = !isAll;
+                parentMenu.DropDownItems.Add(swItem);
+            }
+
+            // 4. DInput controllers
+            var connectedDInput = DInputDevice.EnumerateDevices();
+            if (connectedDInput.Count > 0 || (!isAll && c.ActiveControllers.Any(x => x.StartsWith("DInput: "))))
+            {
+                parentMenu.DropDownItems.Add(new ToolStripSeparator());
+
+                var processedGuids = new HashSet<Guid>();
+
+                foreach (var dev in connectedDInput)
+                {
+                    string guidStr = dev.Guid.ToString();
+                    string id = $"DInput: {guidStr}|{dev.Name}";
+
+                    bool isChecked = !isAll && c.ActiveControllers.Any(x => x.StartsWith($"DInput: {guidStr}", StringComparison.OrdinalIgnoreCase));
+
+                    string actualId = isChecked
+                        ? (c.ActiveControllers.FirstOrDefault(x => x.StartsWith($"DInput: {guidStr}", StringComparison.OrdinalIgnoreCase)) ?? id)
+                        : id;
+
+                    var diItem = new ToolStripMenuItem(dev.Name, null, (s, e) => toggleController(actualId, isChecked));
+                    diItem.Checked = isChecked;
+                    diItem.Enabled = !isAll;
+                    parentMenu.DropDownItems.Add(diItem);
+
+                    processedGuids.Add(dev.Guid);
+                }
+
+                // Add disconnected saved DInput controllers
+                if (!isAll)
+                {
+                    foreach (var activeId in c.ActiveControllers)
+                    {
+                        if (activeId.StartsWith("DInput: ", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var parts = activeId.Substring(8).Split('|');
+                            if (parts.Length > 0 && Guid.TryParse(parts[0], out var guid))
+                            {
+                                if (!processedGuids.Contains(guid))
+                                {
+                                    string name = parts.Length > 1 ? parts[1] : "未知 DInput 手把";
+                                    var diItem = new ToolStripMenuItem($"{name} (未連接)", null, (s, e) => toggleController(activeId, true));
+                                    diItem.Checked = true;
+                                    diItem.Enabled = !isAll;
+                                    parentMenu.DropDownItems.Add(diItem);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

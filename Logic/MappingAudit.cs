@@ -15,7 +15,7 @@ namespace JoyGlide
     {
         private static readonly string[] Layer2Buttons =
         {
-            "A", "B", "X", "Y",
+            "A", "B", "X", "Y", "RB",
             "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
             "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
         };

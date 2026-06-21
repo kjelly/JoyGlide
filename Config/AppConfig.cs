@@ -137,6 +137,7 @@ namespace JoyGlide
         public bool ControlHardwareMode { get; set; } = true;
         public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox" };
         public Dictionary<string, string> AppSpecificModes { get; set; } = new();
+        public List<string> ActiveControllers { get; set; } = new() { "All" };
 
         public Dictionary<string, ButtonAction> ButtonMappings { get; set; } = new();
         public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificMappings { get; set; } = new();

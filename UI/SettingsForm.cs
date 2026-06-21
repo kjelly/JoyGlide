@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
+using HidSharp;
 
 namespace JoyGlide
 {
@@ -86,6 +88,7 @@ namespace JoyGlide
         private Dictionary<string, List<StickGestureSequence>> _snapAppLeftS = new();
         private Dictionary<string, List<StickGestureSequence>> _snapAppRightS = new();
         private Dictionary<string, List<string>> _snapProcessGroups = new();
+        private List<string> _snapActiveControllers = new();
 
         // ── conditional controls (shown / hidden dynamically) ──────────────
         private NumericUpDown? _nudExponent;
@@ -185,6 +188,7 @@ namespace JoyGlide
             _snapAppLeftS = CloneJson(c.AppSpecificLeftStickGestureSequences);
             _snapAppRightS = CloneJson(c.AppSpecificRightStickGestureSequences);
             _snapProcessGroups = CloneJson(c.ProcessGroups);
+            _snapActiveControllers = new List<string>(c.ActiveControllers ?? new List<string> { "All" });
         }
 
         // Generic deep clone via JSON round-trip (used for Discard snapshots).
@@ -286,6 +290,7 @@ namespace JoyGlide
             c.AppSpecificLeftStickGestureSequences = CloneJson(_snapAppLeftS);
             c.AppSpecificRightStickGestureSequences = CloneJson(_snapAppRightS);
             c.ProcessGroups = CloneJson(_snapProcessGroups);
+            c.ActiveControllers = new List<string>(_snapActiveControllers);
             // Re-parse: JSON clones drop the [JsonIgnore] ParsedVirtualKeys, so
             // rebuild them or restored button mappings won't fire at runtime.
             Program.ParseConfigurationKeys(c);
@@ -308,6 +313,7 @@ namespace JoyGlide
             };
 
             _tabs.TabPages.Add(BuildBasicTab());
+            _tabs.TabPages.Add(BuildGamepadsTab());
             _tabs.TabPages.Add(BuildMouseTab());
             _tabs.TabPages.Add(BuildTriggerTab());
             _tabs.TabPages.Add(BuildAdvancedTab());
@@ -315,6 +321,7 @@ namespace JoyGlide
             _tabs.TabPages.Add(BuildStickGesturesTab());
             _tabs.TabPages.Add(BuildMappingsTab());
             _tabs.TabPages.Add(BuildProcessGroupsTab());
+
 
             Controls.Add(_tabs);
 
@@ -1714,6 +1721,178 @@ namespace JoyGlide
             var lbl = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
             table.Controls.Add(lbl, 0, row);
             table.Controls.Add(ctrl, 1, row);
+        }
+
+        private TabPage BuildGamepadsTab()
+        {
+            var page = MakeTabPage("生效手把");
+
+            var layout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(12)
+            };
+
+            var chkAll = new CheckBox
+            {
+                Text = "套用到所有連線的手把 (全部)",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 11F, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 12)
+            };
+
+            var lblList = new Label
+            {
+                Text = "選擇生效的手把：",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10F),
+                Margin = new Padding(0, 0, 0, 6)
+            };
+
+            var clbControllers = new CheckedListBox
+            {
+                Width = 460,
+                Height = 250,
+                Font = new Font("Segoe UI", 10F),
+                CheckOnClick = true
+            };
+
+            layout.Controls.Add(chkAll);
+            layout.Controls.Add(lblList);
+            layout.Controls.Add(clbControllers);
+
+            // Populate the checklist
+            var c = Program._config;
+            if (c.ActiveControllers == null)
+            {
+                c.ActiveControllers = new List<string> { "All" };
+            }
+            bool isAll = c.ActiveControllers.Count == 0 || c.ActiveControllers.Contains("All");
+            chkAll.Checked = isAll;
+            clbControllers.Enabled = !isAll;
+
+            // Define items list
+            var items = new List<ControllerItem>();
+
+            // 1. XInput 1-4
+            for (uint i = 0; i < 4; i++)
+            {
+                string id = $"XInput #{i + 1}";
+                bool isConnected = XInputNative.XInputGetState(i, out _) == 0;
+                items.Add(new ControllerItem
+                {
+                    DisplayName = $"XInput 手把 {i + 1}",
+                    Identifier = id,
+                    IsConnected = isConnected
+                });
+            }
+
+            // 2. Switch Pro (HID)
+            {
+                string id = "Switch Pro (HID)";
+                bool isConnected = Program._switchStateConnected || DeviceList.Local.GetHidDevices(0x057E).Any(d => d.ProductID == 0x2009);
+                items.Add(new ControllerItem
+                {
+                    DisplayName = "Switch Pro 手把 (HID)",
+                    Identifier = id,
+                    IsConnected = isConnected
+                });
+            }
+
+            // 3. DInput controllers
+            var connectedDInput = DInputDevice.EnumerateDevices();
+            var processedGuids = new HashSet<Guid>();
+            foreach (var dev in connectedDInput)
+            {
+                string guidStr = dev.Guid.ToString();
+                string id = $"DInput: {guidStr}|{dev.Name}";
+                items.Add(new ControllerItem
+                {
+                    DisplayName = dev.Name,
+                    Identifier = id,
+                    IsConnected = true
+                });
+                processedGuids.Add(dev.Guid);
+            }
+
+            // Disconnected saved DInput controllers
+            foreach (var activeId in c.ActiveControllers)
+            {
+                if (activeId.StartsWith("DInput: ", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parts = activeId.Substring(8).Split('|');
+                    if (parts.Length > 0 && Guid.TryParse(parts[0], out var guid))
+                    {
+                        if (!processedGuids.Contains(guid))
+                        {
+                            string name = parts.Length > 1 ? parts[1] : "未知 DInput 手把";
+                            items.Add(new ControllerItem
+                            {
+                                DisplayName = name,
+                                Identifier = activeId,
+                                IsConnected = false
+                            });
+                        }
+                    }
+                }
+            }
+
+            // Add to CheckedListBox
+            foreach (var item in items)
+            {
+                clbControllers.Items.Add(item);
+                // Set checked status
+                bool isChecked = !isAll && 
+                    (item.Identifier.StartsWith("DInput: ") 
+                        ? c.ActiveControllers.Any(x => x.StartsWith("DInput: " + item.Identifier.Substring(8).Split('|')[0], StringComparison.OrdinalIgnoreCase))
+                        : c.ActiveControllers.Contains(item.Identifier));
+                clbControllers.SetItemChecked(clbControllers.Items.Count - 1, isChecked);
+            }
+
+            // Update configuration when items checked
+            Action updateConfig = () =>
+            {
+                if (chkAll.Checked)
+                {
+                    c.ActiveControllers = new List<string> { "All" };
+                    clbControllers.Enabled = false;
+                }
+                else
+                {
+                    clbControllers.Enabled = true;
+                    c.ActiveControllers = new List<string>();
+                    for (int i = 0; i < clbControllers.CheckedItems.Count; i++)
+                    {
+                        if (clbControllers.CheckedItems[i] is ControllerItem item)
+                        {
+                            c.ActiveControllers.Add(item.Identifier);
+                        }
+                    }
+                }
+            };
+
+            chkAll.CheckedChanged += (s, e) => updateConfig();
+            clbControllers.ItemCheck += (s, e) =>
+            {
+                BeginInvoke(new Action(() => updateConfig()));
+            };
+
+            page.Controls.Add(layout);
+            return page;
+        }
+
+        private class ControllerItem
+        {
+            public string DisplayName { get; set; } = "";
+            public string Identifier { get; set; } = "";
+            public bool IsConnected { get; set; }
+
+            public override string ToString()
+            {
+                return IsConnected ? DisplayName : $"{DisplayName} (未連接)";
+            }
         }
     }
 }

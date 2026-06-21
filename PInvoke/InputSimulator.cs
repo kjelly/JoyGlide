@@ -144,6 +144,28 @@ namespace JoyGlide
             SendInput(2, inputs, Marshal.SizeOf<INPUT>());
         }
 
+        public const uint KEYEVENTF_UNICODE = 0x0004;
+
+        public static void SendUnicodeChar(char ch)
+        {
+            INPUT[] inputs = new INPUT[2];
+            inputs[0].type = INPUT_KEYBOARD;
+            inputs[0].u.ki.wVk = 0;
+            inputs[0].u.ki.wScan = (ushort)ch;
+            inputs[0].u.ki.dwFlags = KEYEVENTF_UNICODE;
+            inputs[0].u.ki.time = 0;
+            inputs[0].u.ki.dwExtraInfo = UIntPtr.Zero;
+
+            inputs[1].type = INPUT_KEYBOARD;
+            inputs[1].u.ki.wVk = 0;
+            inputs[1].u.ki.wScan = (ushort)ch;
+            inputs[1].u.ki.dwFlags = KEYEVENTF_KEYUP | KEYEVENTF_UNICODE;
+            inputs[1].u.ki.time = 0;
+            inputs[1].u.ki.dwExtraInfo = UIntPtr.Zero;
+
+            SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+        }
+
         public static void MoveMouse(int deltaX, int deltaY)
         {
             INPUT[] inputs = new INPUT[1];

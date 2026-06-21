@@ -156,6 +156,7 @@ namespace JoyGlide
         // Layer 2 activates after a 300 ms hold; a quicker tap triggers ShowQuickActions instead.
         private static bool _layer2Active = false;
         private static DateTime _lbPressStart = DateTime.MinValue;
+        private static DateTime _lastLbReleaseTime = DateTime.MinValue;
         private static bool _lbComboTriggered = false;
         private static System.Threading.Timer? _lbHoldTimer = null;
 
@@ -164,7 +165,7 @@ namespace JoyGlide
 
         private static readonly HashSet<string> _layer2Eligible = new()
         {
-            "A", "B", "X", "Y",
+            "A", "B", "X", "Y", "RB",
             "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
             "DPadLeftUp", "DPadLeftDown", "DPadRightUp", "DPadRightDown"
         };
@@ -249,6 +250,19 @@ namespace JoyGlide
         internal static volatile bool _quickActionOverlayVisible = false;
         public static IntPtr TrayWindowHandle = IntPtr.Zero;
         private static bool _ovPrevUp, _ovPrevDown, _ovPrevLeft, _ovPrevRight, _ovPrevA, _ovPrevB;
+
+        // Custom Keyboard Overlay state
+        internal static CustomKeyboardOverlay? _customKeyboardOverlay;
+        internal static volatile bool _customKeyboardOverlayVisible = false;
+        private static bool _ckPrevUp, _ckPrevDown, _ckPrevLeft, _ckPrevRight, _ckPrevA, _ckPrevB, _ckPrevX, _ckPrevY;
+        private static DateTime _ckLastRepeatTime = DateTime.MinValue;
+        private static string? _ckActiveRepeatKey = null;
+        private static DateTime _ckRepeatStartTime = DateTime.MinValue;
+        private static int _ckPrevRing = -1;
+        private static int _ckPrevSector = -1;
+        private static bool _ckPrevShiftActive = false;
+        private static bool _ckRbReleased = true;
+
 
         private static readonly object _logLock = new object();
         internal static void Log(string message)
@@ -759,16 +773,19 @@ namespace JoyGlide
                     // --- Read from all XInput controllers ---
                     for (uint i = 0; i < 4; i++)
                     {
-                        if (XInputNative.XInputGetState(i, out var xiState) == 0)
+                        if (IsControllerEnabled($"XInput #{i + 1}"))
                         {
-                            if (!connected)
+                            if (XInputNative.XInputGetState(i, out var xiState) == 0)
                             {
-                                state = xiState;
-                                connected = true;
-                            }
-                            else
-                            {
-                                MergeState(ref state, xiState);
+                                if (!connected)
+                                {
+                                    state = xiState;
+                                    connected = true;
+                                }
+                                else
+                                {
+                                    MergeState(ref state, xiState);
+                                }
                             }
                         }
                     }
@@ -859,6 +876,11 @@ namespace JoyGlide
                                 Log($"[DInput] Skipping and removing DInput device \"{dev.ProductName}\" ({dev.Guid}) because native Switch Pro HID is active.");
                                 dev.Dispose();
                                 _diDevices.RemoveAt(d);
+                                continue;
+                            }
+
+                            if (!IsControllerEnabled($"DInput: {dev.Guid}"))
+                            {
                                 continue;
                             }
 
@@ -953,7 +975,7 @@ namespace JoyGlide
                     }
 
                     // --- Read from Switch Pro Native HID ---
-                    if (_switchStateConnected)
+                    if (_switchStateConnected && IsControllerEnabled("Switch Pro (HID)"))
                     {
                         XInputNative.XINPUT_STATE switchStateCopy;
                         lock (_switchStateLock)
@@ -1217,7 +1239,15 @@ namespace JoyGlide
                             // sticks are REPURPOSED for gesture input ??they no longer
                             // emit arrow keys or move the mouse.  ProcessStickGestures
                             // internally calls EnsureStickGestureOverlay() on first use.
-                            if (_layer2Active && _config.EnableStickGestures)
+                            if (_customKeyboardOverlayVisible)
+                            {
+                                TransitionTo(Direction.None);
+                                if (_config.EnableRightStickMouse)
+                                {
+                                    ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
+                                }
+                            }
+                            else if (_layer2Active && _config.EnableStickGestures)
                             {
                                 ProcessStickGestures(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
                                                      state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
@@ -1797,7 +1827,7 @@ namespace JoyGlide
             var scopeKeys = GetScopeKeys(activeProcess);
 
             // --- Layer 2 lookup (only when LB held and button is eligible) ---
-            if (_layer2Active && _layer2Eligible.Contains(btnName))
+            if (!_customKeyboardOverlayVisible && _layer2Active && _layer2Eligible.Contains(btnName))
             {
                 // 1. App-specific / group Layer 2 (process key wins over group key)
                 foreach (var key in scopeKeys)
@@ -3237,6 +3267,13 @@ namespace JoyGlide
 
         private static void ProcessButtons(ushort wButtons, byte lt, byte rt, short thumbLX = 0, short thumbLY = 0)
         {
+            // If custom keyboard overlay is open, redirect input and skip normal processing
+            if (_customKeyboardOverlayVisible)
+            {
+                HandleCustomKeyboardInput(wButtons, lt, rt, thumbLX, thumbLY);
+                return;
+            }
+
             // If quick action overlay is open, redirect input and skip normal processing
             if (_quickActionOverlayVisible)
             {
@@ -3390,21 +3427,38 @@ namespace JoyGlide
                     _lbPressStart = DateTime.UtcNow;
                     _lbComboTriggered = false;
 
-                    // Start a 300 ms hold timer; if it fires, activate Layer 2.
-                    // If LB is released before it fires, it's a quick tap → ShowQuickActions.
-                    _lbHoldTimer?.Dispose();
-                    _lbHoldTimer = new System.Threading.Timer(_ =>
+                    // Check for Double-Tap
+                    double msSinceLastRelease = (DateTime.UtcNow - _lastLbReleaseTime).TotalMilliseconds;
+                    if (msSinceLastRelease < 400)
                     {
-                        if (!_layer2Active)
+                        Log("[Buttons] LB Double Tap detected -> showing custom keyboard");
+                        _lbComboTriggered = true; // Prevents triggering quick tap action on release
+                        if (_quickActionOverlayVisible)
                         {
-                            _layer2Active = true;
-                            Log("[Buttons] LB Hold 300ms -> activating Layer 2");
-                            ShowL2HintOverlay();
+                            _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
                         }
-                    }, null, 300, Timeout.Infinite);
+                        ShowCustomKeyboardOverlay();
+                    }
+                    else
+                    {
+                        // Start a 300 ms hold timer; if it fires, activate Layer 2.
+                        // If LB is released before it fires, it's a quick tap → ShowQuickActions.
+                        _lbHoldTimer?.Dispose();
+                        _lbHoldTimer = new System.Threading.Timer(_ =>
+                        {
+                            if (!_layer2Active)
+                            {
+                                _layer2Active = true;
+                                Log("[Buttons] LB Hold 300ms -> activating Layer 2");
+                                ShowL2HintOverlay();
+                            }
+                        }, null, 300, Timeout.Infinite);
+                    }
                 }
                 else
                 {
+                    _lastLbReleaseTime = DateTime.UtcNow;
+
                     // Cancel the hold timer
                     _lbHoldTimer?.Dispose();
                     _lbHoldTimer = null;
@@ -3633,6 +3687,13 @@ namespace JoyGlide
                 {
                     Log($"[QuickAction] ShowQuickActions triggered, uiCtx={_uiSyncContext != null}, actions={_config.QuickActions.Count}");
                     ShowQuickActionOverlay();
+                }
+            }
+            else if (mapping.Action.Equals("ShowCustomKeyboard", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed)
+                {
+                    ShowCustomKeyboardOverlay();
                 }
             }
             else if (mapping.Action.Equals("ShowOSK", StringComparison.OrdinalIgnoreCase))
@@ -3882,6 +3943,206 @@ namespace JoyGlide
             else
             {
                 _ovStickLastMove = DateTime.MinValue;
+            }
+        }
+
+        private static void ShowCustomKeyboardOverlay()
+        {
+            // Release all inputs before showing overlay
+            TransitionTo(Direction.None);
+            ReleaseAllButtons();
+            // Clean up Layer 2 and Gestures state when overlay is shown
+            _lbHoldTimer?.Dispose();
+            _lbHoldTimer = null;
+            _layer2Active = false;
+            _lbPressStart = DateTime.MinValue;
+            _lbComboTriggered = true;
+            ReleaseLayer2Modifiers();
+            HideL2HintOverlay();
+            CancelStickGestures();
+            HideStickGestureOverlay();
+
+            _ckPrevUp = _ckPrevDown = _ckPrevLeft = _ckPrevRight = _ckPrevA = _ckPrevB = _ckPrevX = _ckPrevY = false;
+            _ckActiveRepeatKey = null;
+            _ckPrevRing = -1;
+            _ckPrevSector = -1;
+            _ckPrevShiftActive = false;
+            _ckRbReleased = false;
+
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    _customKeyboardOverlay?.Close();
+                    _customKeyboardOverlay = new CustomKeyboardOverlay();
+                    _customKeyboardOverlay.FormClosed += (s, e) =>
+                    {
+                        _customKeyboardOverlayVisible = false;
+                        _customKeyboardOverlay = null;
+                        Log("[CustomKeyboard] Overlay closed.");
+                    };
+
+                    // Reset tracking variables to force synchronisation on next poll tick
+                    _ckPrevRing = -1;
+                    _ckPrevSector = -1;
+                    _ckPrevShiftActive = false;
+
+                    _customKeyboardOverlay.Show();
+                    _customKeyboardOverlayVisible = true;
+                    TrayApplicationContext.HideFromAltTab(_customKeyboardOverlay.Handle);
+                    Log("[CustomKeyboard] Overlay shown successfully.");
+                }
+                catch (Exception ex)
+                {
+                    Log($"[CustomKeyboard] Failed to show overlay: {ex.Message}\n{ex.StackTrace}");
+                    _customKeyboardOverlayVisible = false;
+                    _customKeyboardOverlay = null;
+                }
+            }, null);
+        }
+
+        private static void HandleCustomKeyboardInput(ushort wButtons, byte lt, byte rt, short thumbLX, short thumbLY)
+        {
+            bool dUp = (wButtons & 0x0001) != 0;
+            bool dDown = (wButtons & 0x0002) != 0;
+            bool dLeft = (wButtons & 0x0004) != 0;
+            bool dRight = (wButtons & 0x0008) != 0;
+            bool a = (wButtons & 0x1000) != 0;
+            bool b = (wButtons & 0x2000) != 0;
+            bool x = (wButtons & 0x4000) != 0;
+            bool y = (wButtons & 0x8000) != 0;
+
+            // Shift detection: LB is 0x0100, or Left Trigger is pulled (lt > 50)
+            bool shiftActive = (lt > 50) || ((wButtons & 0x0100) != 0);
+            if (shiftActive != _ckPrevShiftActive)
+            {
+                _ckPrevShiftActive = shiftActive;
+                _uiSyncContext?.Post(_ => _customKeyboardOverlay?.SetShift(shiftActive), null);
+            }
+
+            // Calculate selection from stick coords
+            double rawR = Math.Sqrt((double)thumbLX * thumbLX + (double)thumbLY * thumbLY);
+            double r = rawR / 32768.0;
+            if (r > 1.0) r = 1.0;
+
+            int ring = -1;
+            int sector = -1;
+
+            if (r >= 0.15)
+            {
+                double rNorm = (r - 0.15) / 0.85;
+                ring = (int)(rNorm * 6.0);
+                if (ring < 0) ring = 0;
+                if (ring > 5) ring = 5;
+
+                double angle = Math.Atan2(thumbLY, thumbLX) * 180.0 / Math.PI;
+                double shiftedAngle = (90.0 - angle) + 15.0;
+                if (shiftedAngle < 0) shiftedAngle += 360.0;
+                if (shiftedAngle >= 360.0) shiftedAngle -= 360.0;
+                sector = (int)(shiftedAngle / 30.0) % 12;
+            }
+
+            if (ring != _ckPrevRing || sector != _ckPrevSector)
+            {
+                _ckPrevRing = ring;
+                _ckPrevSector = sector;
+                _uiSyncContext?.Post(_ => _customKeyboardOverlay?.UpdateSelection(ring, sector), null);
+            }
+
+            // Repeating buttons logic (DPad, X, Y)
+            string? currentHeldKey = null;
+            if (dUp) currentHeldKey = "Up";
+            else if (dDown) currentHeldKey = "Down";
+            else if (dLeft) currentHeldKey = "Left";
+            else if (dRight) currentHeldKey = "Right";
+            else if (x) currentHeldKey = "Back";
+            else if (y) currentHeldKey = "Space";
+
+            if (currentHeldKey != null)
+            {
+                if (_ckActiveRepeatKey != currentHeldKey)
+                {
+                    // Newly pressed
+                    _ckActiveRepeatKey = currentHeldKey;
+                    _ckRepeatStartTime = DateTime.UtcNow;
+                    _ckLastRepeatTime = DateTime.UtcNow;
+                    SendCkKey(currentHeldKey);
+                }
+                else
+                {
+                    // Held down
+                    double totalMs = (DateTime.UtcNow - _ckRepeatStartTime).TotalMilliseconds;
+                    if (totalMs >= 400) // repeat delay
+                    {
+                        double repeatIntervalMs = 50; // repeat rate
+                        double elapsedMs = (DateTime.UtcNow - _ckLastRepeatTime).TotalMilliseconds;
+                        if (elapsedMs >= repeatIntervalMs)
+                        {
+                            _ckLastRepeatTime = DateTime.UtcNow;
+                            SendCkKey(currentHeldKey);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _ckActiveRepeatKey = null;
+            }
+
+            // A: Confirm/Type selected symbol
+            if (a && !_ckPrevA)
+            {
+                _prevButtonStates["A"] = true;
+                _uiSyncContext?.Post(_ => _customKeyboardOverlay?.TypeSelectedKey(), null);
+            }
+
+            // B: Cancel/Close
+            if (b && !_ckPrevB)
+            {
+                _prevButtonStates["B"] = true;
+                _uiSyncContext?.Post(_ => _customKeyboardOverlay?.Close(), null);
+            }
+
+            // Forward RB and RT to ProcessButtonState to preserve standard mouse click functionality
+            bool rbPressed = (wButtons & 0x0200) != 0;
+            if (!rbPressed)
+            {
+                _ckRbReleased = true;
+            }
+
+            if (_ckRbReleased)
+            {
+                ProcessButtonState("RB", rbPressed);
+            }
+            else
+            {
+                _prevButtonStates["RB"] = false;
+            }
+
+            byte ltLight = _config.TriggerLightThreshold;
+            bool rtPressed = rt >= ltLight;
+            ProcessButtonState("RT", rtPressed);
+
+            _ckPrevUp = dUp;
+            _ckPrevDown = dDown;
+            _ckPrevLeft = dLeft;
+            _ckPrevRight = dRight;
+            _ckPrevA = a;
+            _ckPrevB = b;
+            _ckPrevX = x;
+            _ckPrevY = y;
+        }
+
+        private static void SendCkKey(string key)
+        {
+            switch (key)
+            {
+                case "Up": InputSimulator.SendKeyTap(0x26, true); break;
+                case "Down": InputSimulator.SendKeyTap(0x28, true); break;
+                case "Left": InputSimulator.SendKeyTap(0x25, true); break;
+                case "Right": InputSimulator.SendKeyTap(0x27, true); break;
+                case "Back": InputSimulator.SendKeyTap(0x08, false); break;
+                case "Space": InputSimulator.SendKeyTap(0x20, false); break;
             }
         }
 
@@ -4301,6 +4562,12 @@ namespace JoyGlide
                 {
                     _config.AppSpecificModes[kvp.Key] = kvp.Value;
                 }
+            }
+
+            // Merge ActiveControllers
+            if (source.ActiveControllers != null)
+            {
+                _config.ActiveControllers = new List<string>(source.ActiveControllers);
             }
 
             // Merge AppSpecificMouseSpeed
@@ -4994,6 +5261,20 @@ namespace JoyGlide
             {
                 return false;
             }
+        }
+
+        internal static bool IsControllerEnabled(string identifier)
+        {
+            if (_config.ActiveControllers == null || _config.ActiveControllers.Count == 0 || _config.ActiveControllers.Contains("All"))
+            {
+                return true;
+            }
+            if (identifier.StartsWith("DInput: "))
+            {
+                string guid = identifier.Substring(8);
+                return _config.ActiveControllers.Any(x => x.StartsWith("DInput: " + guid, StringComparison.OrdinalIgnoreCase));
+            }
+            return _config.ActiveControllers.Contains(identifier);
         }
 
         internal static void ApplyModeMappings(AppConfig config)
