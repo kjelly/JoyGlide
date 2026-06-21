@@ -77,4 +77,14 @@ public class StickRangeCalibratorTests
         cal.Reset();
         Assert.Equal(0.0, cal.LearnedMax);
     }
+
+    [Fact] // Reaching a new higher plateau must fire LearnedMaxChanged.
+    public void LearnedMaxChanged_firesOnNewReach()
+    {
+        var cal = new StickRangeCalibrator();
+        double observed = -1;
+        cal.LearnedMaxChanged += v => observed = v;
+        DriveToPlateau(cal, 27000);
+        Assert.InRange(observed, 26900, 27100);
+    }
 }

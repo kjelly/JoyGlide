@@ -102,11 +102,15 @@ namespace JoyGlide
 
         public Dictionary<string, double> AppSpecificMouseSpeed { get; set; } = new();
 
-        // Stick drift calibration offsets
-        public int RStickDriftOffsetX { get; set; } = 0;
-        public int RStickDriftOffsetY { get; set; } = 0;
-        public int LStickDriftOffsetX { get; set; } = 0;
-        public int LStickDriftOffsetY { get; set; } = 0;
+        // NOTE: stick drift offsets and stick range reaches used to live here, but they
+        // are machine-learned at runtime (not hand-edited) and are now persisted in a
+        // separate file via LearnedConfig.  See Config/LearnedConfig.cs.
+
+        // Stick range calibration parameters (hand-tunable algorithm knobs, not learned)
+        public int StickCalPlateauWindow { get; set; } = 15;
+        public double StickCalPlateauTightness { get; set; } = 0.02;
+        public double StickCalActiveRegionFraction { get; set; } = 0.35;
+        public double StickCalMaxBoost { get; set; } = 1.8;
 
         // Modular mapping toggles
         public bool EnableLeftStickMapping { get; set; } = true;   // Snap locking Left Stick to Arrows

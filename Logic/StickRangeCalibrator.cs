@@ -29,19 +29,17 @@ namespace JoyGlide
     {
         public const double FullScale = 32767.0;
 
-        // Never amplify more than this. Bounds the factor so a device with an
-        // unusually small reach (or a transient under-read) can't make the cursor
-        // explode; the divisor is floored at FullScale / MaxBoost.
-        private const double MaxBoost = 1.8;
-
-        // A sustained, tight, high-deflection plateau means the stick is resting
-        // against its mechanical stop — that magnitude IS this device's true reach.
-        private const int PlateauWindow = 15;
-        private const double PlateauTightness = 0.02;   // (max-min)/max across the window
-        private const double ActiveRegionFraction = 0.35; // ignore near-center noise
+        // Configuration properties initialized to defaults
+        public double MaxBoost { get; set; } = 1.8;
+        public int PlateauWindow { get; set; } = 15;
+        public double PlateauTightness { get; set; } = 0.02;
+        public double ActiveRegionFraction { get; set; } = 0.35;
 
         private double _learnedMax = 0.0;               // 0 => not yet learned
         private readonly List<double> _recent = new();
+
+        /// <summary>Fires when a new, higher maximum range/reach is successfully learned.</summary>
+        public event Action<double>? LearnedMaxChanged;
 
         /// <summary>The largest sustained reach observed so far (0 if unlearned).</summary>
         public double LearnedMax => _learnedMax;
@@ -58,6 +56,7 @@ namespace JoyGlide
             _learnedMax = 0.0;
             _recent.Clear();
         }
+
 
         // Until we've learned a reach we trust the nominal full-scale (so an
         // un-learned device behaves exactly as before — no early over-boost).
@@ -113,7 +112,9 @@ namespace JoyGlide
             if (max > 0 && (max - min) <= max * PlateauTightness && max > _learnedMax)
             {
                 _learnedMax = max;
+                LearnedMaxChanged?.Invoke(_learnedMax);
             }
+
         }
     }
 }

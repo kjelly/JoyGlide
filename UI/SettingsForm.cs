@@ -58,9 +58,16 @@ namespace JoyGlide
         private bool _snapDualStickDirectional;
         private bool _snapAmplitudeDependentAccel;
 
+        // ── Stick Range Calibration snapshots ───────────────────────────────
+        private int _snapStickCalPlateauWindow;
+        private double _snapStickCalPlateauTightness;
+        private double _snapStickCalActiveRegionFraction;
+        private double _snapStickCalMaxBoost;
+
         // ── Stick Gestures snapshots ─────────────────────────────────────────
         private bool _snapEnableStickGestures;
         private bool _snapShowStickGestureOverlay;
+
         private int _snapGestureStartThreshold;
         private int _snapGestureReleaseThreshold;
         // Per-(stick, direction) snapshot: action type + argument text.
@@ -152,9 +159,14 @@ namespace JoyGlide
             _snapPrecisionLimit = c.DualStickPrecisionReductionLimit;
             _snapDualStickDirectional = c.EnableDualStickDirectionalSpeed;
             _snapAmplitudeDependentAccel = c.EnableAmplitudeDependentAcceleration;
+            _snapStickCalPlateauWindow = c.StickCalPlateauWindow;
+            _snapStickCalPlateauTightness = c.StickCalPlateauTightness;
+            _snapStickCalActiveRegionFraction = c.StickCalActiveRegionFraction;
+            _snapStickCalMaxBoost = c.StickCalMaxBoost;
             // Stick gesture snapshots.
             _snapEnableStickGestures = c.EnableStickGestures;
             _snapShowStickGestureOverlay = c.ShowStickGestureOverlay;
+
             _snapGestureStartThreshold = c.GestureStartThreshold;
             _snapGestureReleaseThreshold = c.GestureReleaseThreshold;
             _snapStickGestures.Clear();
@@ -242,10 +254,16 @@ namespace JoyGlide
             c.DualStickPrecisionReductionLimit = _snapPrecisionLimit;
             c.EnableDualStickDirectionalSpeed = _snapDualStickDirectional;
             c.EnableAmplitudeDependentAcceleration = _snapAmplitudeDependentAccel;
+            c.StickCalPlateauWindow = _snapStickCalPlateauWindow;
+            c.StickCalPlateauTightness = _snapStickCalPlateauTightness;
+            c.StickCalActiveRegionFraction = _snapStickCalActiveRegionFraction;
+            c.StickCalMaxBoost = _snapStickCalMaxBoost;
+            Program.ConfigureCalibrators(); // Re-apply restored calibration config to calibrators
             // Stick gesture restore.
             c.EnableStickGestures = _snapEnableStickGestures;
             c.ShowStickGestureOverlay = _snapShowStickGestureOverlay;
             c.GestureStartThreshold = _snapGestureStartThreshold;
+
             c.GestureReleaseThreshold = _snapGestureReleaseThreshold;
             c.LeftStickGestures.Clear();
             c.RightStickGestures.Clear();
@@ -293,6 +311,7 @@ namespace JoyGlide
             _tabs.TabPages.Add(BuildMouseTab());
             _tabs.TabPages.Add(BuildTriggerTab());
             _tabs.TabPages.Add(BuildAdvancedTab());
+            _tabs.TabPages.Add(BuildStickCalibrationTab());
             _tabs.TabPages.Add(BuildStickGesturesTab());
             _tabs.TabPages.Add(BuildMappingsTab());
             _tabs.TabPages.Add(BuildProcessGroupsTab());
@@ -635,7 +654,92 @@ namespace JoyGlide
             return page;
         }
 
+        private TabPage BuildStickCalibrationTab()
+        {
+            var page = MakeTabPage("搖桿校準");
+            var t = MakeTable(12);
+            int r = 0;
+
+            // Live status labels
+            var lblActiveController = new Label { Text = "偵測中...", AutoSize = true, Font = new Font("Segoe UI", 10F, FontStyle.Bold) };
+            AddControlRow(t, r++, "目前作用中控制器", lblActiveController);
+
+            var lblLStickRange = new Label { Text = "未偵測到", AutoSize = true };
+            AddControlRow(t, r++, "左搖桿實體極限 (Learned Max)", lblLStickRange);
+
+            var lblRStickRange = new Label { Text = "未偵測到", AutoSize = true };
+            AddControlRow(t, r++, "右搖桿實體極限 (Learned Max)", lblRStickRange);
+
+            // Calibration buttons
+            var btnResetRange = new Button { Text = "重置所有範圍校準", Width = 180, Height = 32 };
+            btnResetRange.Click += (s, e) =>
+            {
+                Program.ResetStickRangeCalibration();
+                MessageBox.Show("已重置所有範圍校準！將重新開始學習搖桿最大實體極限。", "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            AddControlRow(t, r++, "重置實體邊界範圍", btnResetRange);
+
+            var btnStartDriftCal = new Button { Text = "開始置中飄移校正", Width = 180, Height = 32 };
+            btnStartDriftCal.Click += (s, e) =>
+            {
+                MessageBox.Show("請放開雙手，保持左右搖桿靜止 2 秒鐘。\n\n點擊確認後開始校正，完成時會發出嗶聲。", "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Program.StartStickDriftCalibrationExternally();
+            };
+            AddControlRow(t, r++, "中心偏移校正", btnStartDriftCal);
+
+            // Add calibration parameters
+            var lblParamsHeader = new Label { Text = "── 範圍校準進階參數 ──", AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(0, 10, 0, 5) };
+            t.Controls.Add(lblParamsHeader, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.SetColumnSpan(lblParamsHeader, 2);
+
+            // StickCalPlateauWindow
+            var nudWindow = new NumericUpDown { Minimum = 5, Maximum = 100, Value = Program._config.StickCalPlateauWindow, Width = 90 };
+            nudWindow.ValueChanged += (s, e) => { Program._config.StickCalPlateauWindow = (int)nudWindow.Value; Program.ConfigureCalibrators(); };
+            AddControlRow(t, r++, "  高原檢測視窗大小 (PlateauWindow)", nudWindow);
+
+            // StickCalPlateauTightness
+            var nudTightness = new NumericUpDown { Minimum = 0.005m, Maximum = 0.100m, Increment = 0.005m, DecimalPlaces = 3, Value = (decimal)Program._config.StickCalPlateauTightness, Width = 90 };
+            nudTightness.ValueChanged += (s, e) => { Program._config.StickCalPlateauTightness = (double)nudTightness.Value; Program.ConfigureCalibrators(); };
+            AddControlRow(t, r++, "  邊緣抖動容差率 (PlateauTightness)", nudTightness);
+
+            // StickCalActiveRegionFraction
+            var nudActiveRegion = new NumericUpDown { Minimum = 0.10m, Maximum = 0.90m, Increment = 0.05m, DecimalPlaces = 2, Value = (decimal)Program._config.StickCalActiveRegionFraction, Width = 90 };
+            nudActiveRegion.ValueChanged += (s, e) => { Program._config.StickCalActiveRegionFraction = (double)nudActiveRegion.Value; Program.ConfigureCalibrators(); };
+            AddControlRow(t, r++, "  主動校準振幅起點 (ActiveRegionFraction)", nudActiveRegion);
+
+            // StickCalMaxBoost
+            var nudMaxBoost = new NumericUpDown { Minimum = 1.0m, Maximum = 5.0m, Increment = 0.1m, DecimalPlaces = 1, Value = (decimal)Program._config.StickCalMaxBoost, Width = 90 };
+            nudMaxBoost.ValueChanged += (s, e) => { Program._config.StickCalMaxBoost = (double)nudMaxBoost.Value; Program.ConfigureCalibrators(); };
+            AddControlRow(t, r++, "  最大校準放大倍率 (MaxBoost)", nudMaxBoost);
+
+            // Setup a timer to poll calibration status live
+            var liveTimer = new System.Windows.Forms.Timer { Interval = 100 };
+            liveTimer.Tick += (s, e) =>
+            {
+                if (page.Disposing || page.IsDisposed)
+                {
+                    liveTimer.Stop();
+                    liveTimer.Dispose();
+                    return;
+                }
+
+                if (_tabs.SelectedTab == page)
+                {
+                    var (controllerName, lMax, rMax) = Program.GetActiveCalibrationStatus();
+                    lblActiveController.Text = controllerName;
+                    lblLStickRange.Text = lMax;
+                    lblRStickRange.Text = rMax;
+                }
+            };
+            page.HandleCreated += (s, e) => liveTimer.Start();
+            page.HandleDestroyed += (s, e) => { liveTimer.Stop(); liveTimer.Dispose(); };
+
+            page.Controls.Add(t);
+            return page;
+        }
+
         // ── Helper: conditional visibility ──────────────────────────────────
+
         // ?? Stick Gestures tab ????????????????????????????????????????????????
         private TabPage BuildStickGesturesTab()
         {

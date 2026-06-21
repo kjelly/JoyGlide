@@ -16,6 +16,7 @@ namespace JoyGlide
     class Program
     {
         public const string ConfigFileName = "config.json";
+        public const string LearnedConfigFileName = "config.learned.json";
 
         // Unified per-user config location.  Previously the config lived next to
         // the executable, which meant every build/publish folder had its own copy
@@ -25,8 +26,13 @@ namespace JoyGlide
         private static readonly string ConfigDir =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JoyGlide");
         internal static readonly string ConfigFilePath = Path.Combine(ConfigDir, ConfigFileName);
+        internal static readonly string LearnedConfigFilePath = Path.Combine(ConfigDir, LearnedConfigFileName);
         private static bool _configLocationReady = false;
         internal static AppConfig _config = new AppConfig();
+        // Machine-learned values (stick drift offsets + per-source reach) live in their
+        // own file so the user-editable config.json stays clean and reviewable in
+        // version control.  See Config/LearnedConfig.cs.
+        internal static LearnedConfig _learned = new LearnedConfig();
 
         // Snapping state (Left Stick)
         private static Direction _currentDir = Direction.None;
@@ -69,11 +75,38 @@ namespace JoyGlide
         private static Thread? _pollingThread;
         private static System.Management.ManagementEventWatcher? _wmiWatcher;
 
+        // Coalesced config writes.  SaveConfiguration() (called from many places,
+        // including the per-frame StickRangeCalibrator.LearnedMaxChanged event) only
+        // marks the in-memory config as dirty; the actual disk write is performed by
+        // FlushPendingConfigSave(), which PollControllerLoop invokes on a fixed cadence
+        // (see ConfigFlushIntervalMs).  This collapses bursts of changes (e.g. a stick
+        // calibration that climbs through several plateaus in a second) into a single
+        // full-config rewrite, and stops the config file from being thrashed on disk
+        // every time the calibrator learns a new reach.
+        private static readonly object _configSaveLock = new();
+        private static volatile bool _configDirty = false;
+        private static long _configDirtySinceTickMs = 0;
+        private const int ConfigFlushIntervalMs = 250;
+        // The last mtime we observed for ConfigFilePath on disk, used by
+        // PollControllerLoop to detect external modifications.  Promoted to a static
+        // field so FlushPendingConfigSave can refresh it after a coalesced write and
+        // avoid the loop re-reading the file we just wrote.
+        internal static DateTime _lastConfigWriteTime = DateTime.MinValue;
+
+        // Parallel coalesced-write state for the learned-config file.  Completely
+        // independent of the user-config dirty flag above: writing the learned file
+        // never marks the user config dirty, and vice-versa.  The two files are
+        // flushed by the same PollControllerLoop tick.
+        private static readonly object _learnedSaveLock = new();
+        private static volatile bool _learnedDirty = false;
+        private const int LearnedFlushIntervalMs = 250;
+        internal static DateTime _lastLearnedConfigWriteTime = DateTime.MinValue;
+
         // Switch Pro Controller Native HID State
         private static Thread? _switchListenerThread;
         private static readonly object _switchStateLock = new();
         private static XInputNative.XINPUT_STATE _switchState = default;
-        private static bool _switchStateConnected = false;
+        internal static bool _switchStateConnected = false;
         private static DateTime _lastSwitchActiveTime = DateTime.MinValue;
         private static byte _switchPacketNumber = 0;
 
@@ -140,13 +173,18 @@ namespace JoyGlide
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
         private static double _smoothedMoveX = 0.0;
         private static double _smoothedMoveY = 0.0;
-        // Per-source right-stick range normalizers. Each controller is rescaled to
+        // Per-source stick range normalizers. Each controller is rescaled to
         // the canonical ±32767 full-scale at the source (before MergeState), so the
-        // downstream mouse math is device-independent. See StickRangeCalibrator.
+        // downstream stick math is device-independent. See StickRangeCalibrator.
         private static readonly StickRangeCalibrator _xinputRStickCal = new();
         private static readonly StickRangeCalibrator _switchRStickCal = new();
         private static readonly Dictionary<Guid, StickRangeCalibrator> _dinputRStickCals = new();
+
+        private static readonly StickRangeCalibrator _xinputLStickCal = new();
+        private static readonly StickRangeCalibrator _switchLStickCal = new();
+        private static readonly Dictionary<Guid, StickRangeCalibrator> _dinputLStickCals = new();
         private static DateTime _lastStickProcessTime = DateTime.MinValue;
+
 
         // Best-effort cursor position tracker. JoyGlide itself never sets the
         // cursor (the OS does, after our MoveMouse input is delivered), so we
@@ -167,8 +205,8 @@ namespace JoyGlide
             public GesturePhase Phase = GesturePhase.Idle;
             public Direction CurrentDir = Direction.None;
             public Direction PrevDir = Direction.None; // last segment appended to history
-            public float    LastNx = 0f;                  // last normalised X (deadzone-corrected)
-            public float    LastNy = 0f;
+            public float LastNx = 0f;                  // last normalised X (deadzone-corrected)
+            public float LastNy = 0f;
             // Ordered direction sequence for the current stroke (no consecutive
             // duplicates) — matched against the multi-segment gesture maps on commit.
             public readonly List<Direction> Sequence = new();
@@ -473,7 +511,42 @@ namespace JoyGlide
             _prevButtonStates["DPadLeftDown"] = false;
             _prevButtonStates["DPadRightUp"] = false;
             _prevButtonStates["DPadRightDown"] = false;
+
+            // Wire up static stick range calibrator events to auto-save learned reach values
+            _xinputRStickCal.LearnedMaxChanged += val =>
+            {
+                if (_learned.RStickRangeXInput != val)
+                {
+                    _learned.RStickRangeXInput = val;
+                    SaveLearnedConfiguration();
+                }
+            };
+            _switchRStickCal.LearnedMaxChanged += val =>
+            {
+                if (_learned.RStickRangeSwitch != val)
+                {
+                    _learned.RStickRangeSwitch = val;
+                    SaveLearnedConfiguration();
+                }
+            };
+            _xinputLStickCal.LearnedMaxChanged += val =>
+            {
+                if (_learned.LStickRangeXInput != val)
+                {
+                    _learned.LStickRangeXInput = val;
+                    SaveLearnedConfiguration();
+                }
+            };
+            _switchLStickCal.LearnedMaxChanged += val =>
+            {
+                if (_learned.LStickRangeSwitch != val)
+                {
+                    _learned.LStickRangeSwitch = val;
+                    SaveLearnedConfiguration();
+                }
+            };
         }
+
 
         [STAThread]
         static void Main()
@@ -508,7 +581,11 @@ namespace JoyGlide
             SynchronizationContext.SetSynchronizationContext(winFormsSyncCtx);
             _uiSyncContext = winFormsSyncCtx;
 
-            // Load Configuration
+            // Load Configuration.  LoadConfiguration() internally also calls
+            // LoadLearnedConfiguration() right before seeding the calibrators, so we
+            // do NOT call it again here — that would just re-read the same file and
+            // log twice.  Stick drift offsets + per-source reach plateaus therefore
+            // live entirely in config.learned.json and never touch config.json.
             LoadConfiguration();
             Log("Configuration loaded successfully.");
 
@@ -593,6 +670,14 @@ namespace JoyGlide
             ReleaseLayer2Modifiers();
             TransitionTo(Direction.None);
             ReleaseAllButtons();
+
+            // Final flush of any coalesced config changes so the last calibrator
+            // event / mapping tweak of the session is persisted to disk.  The
+            // polling thread is already winding down (it checks _running on each
+            // tick), so we must do this synchronously here — otherwise a settings
+            // change made in the last 250ms before shutdown would be lost.
+            FlushPendingConfigSave();
+            FlushPendingLearnedSave();
         }
 
         private static short MergeAxis(short val1, short val2)
@@ -620,8 +705,14 @@ namespace JoyGlide
         {
             try
             {
-                DateTime lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
+                // Initialise the mtime watermarks from disk; the flush helpers will
+                // keep these up to date as they write.  Declared as fields so the
+                // static flushes can refresh them.
+                _lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
+                _lastLearnedConfigWriteTime = File.Exists(LearnedConfigFilePath) ? File.GetLastWriteTime(LearnedConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
+                long lastConfigFlushTickMs = 0;
+                long lastLearnedFlushTickMs = 0;
 
                 while (_running)
                 {
@@ -629,12 +720,28 @@ namespace JoyGlide
                     if (File.Exists(ConfigFilePath))
                     {
                         var writeTime = File.GetLastWriteTime(ConfigFilePath);
-                        if (writeTime > lastConfigWriteTime)
+                        if (writeTime > _lastConfigWriteTime)
                         {
                             LoadConfiguration();
-                            lastConfigWriteTime = writeTime;
+                            _lastConfigWriteTime = writeTime;
                             // Notify UI thread to update tray icon status
                             _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
+                        }
+                    }
+
+                    // 1b. Same watchdog for the learned-config file.  The user normally
+                    //     never edits this by hand, but we still watch so that a
+                    //     hand-cleared file (e.g. to wipe a bad calibration) is picked
+                    //     up live, and so an external debug tool that rewrites it can
+                    //     feed the calibrators without a restart.
+                    if (File.Exists(LearnedConfigFilePath))
+                    {
+                        var writeTime = File.GetLastWriteTime(LearnedConfigFilePath);
+                        if (writeTime > _lastLearnedConfigWriteTime)
+                        {
+                            LoadLearnedConfiguration();
+                            _lastLearnedConfigWriteTime = writeTime;
+                            ConfigureCalibrators();
                         }
                     }
 
@@ -670,10 +777,15 @@ namespace JoyGlide
                     // the source, before any DInput/Switch state is merged in.
                     if (connected)
                     {
+                        var (nlx, nly) = _xinputLStickCal.Normalize(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                        state.Gamepad.sThumbLX = nlx;
+                        state.Gamepad.sThumbLY = nly;
+
                         var (nrx, nry) = _xinputRStickCal.Normalize(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
                         state.Gamepad.sThumbRX = nrx;
                         state.Gamepad.sThumbRY = nry;
                     }
+
 
                     // --- Read from DInput controllers ---
                     if ((DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
@@ -760,18 +872,62 @@ namespace JoyGlide
                             if (diState.Connected)
                             {
                                 XInputNative.XINPUT_STATE diStateConverted = default;
-                                diStateConverted.Gamepad.sThumbLX = diState.sThumbLX;
-                                diStateConverted.Gamepad.sThumbLY = diState.sThumbLY;
+                                if (!_dinputLStickCals.TryGetValue(dev.Guid, out var diLCal))
+                                {
+                                    diLCal = new StickRangeCalibrator();
+                                    ConfigureCalibrator(diLCal);
+                                    string guidStr = dev.Guid.ToString();
+                                    if (_learned.LStickRangeDInput.TryGetValue(guidStr, out double savedMax))
+                                    {
+                                        diLCal.Seed(savedMax);
+                                    }
+                                    diLCal.LearnedMaxChanged += val =>
+                                    {
+                                        // Symmetric with the XInput/Switch handlers above:
+                                        // skip the write when the persisted value is already
+                                        // up to date, so a coalesced/duplicate event does
+                                        // not trigger a redundant learned-config rewrite.
+                                        if (!_learned.LStickRangeDInput.TryGetValue(guidStr, out double cur) || cur != val)
+                                        {
+                                            _learned.LStickRangeDInput[guidStr] = val;
+                                            SaveLearnedConfiguration();
+                                        }
+                                    };
+                                    _dinputLStickCals[dev.Guid] = diLCal;
+                                }
+                                var (diNlx, diNly) = diLCal.Normalize(diState.sThumbLX, diState.sThumbLY);
+                                diStateConverted.Gamepad.sThumbLX = diNlx;
+                                diStateConverted.Gamepad.sThumbLY = diNly;
+
                                 // Normalize this DInput pad's right stick to the canonical
                                 // full-scale at the source (own calibrator per device GUID).
                                 if (!_dinputRStickCals.TryGetValue(dev.Guid, out var diCal))
                                 {
                                     diCal = new StickRangeCalibrator();
+                                    ConfigureCalibrator(diCal);
+                                    string guidStr = dev.Guid.ToString();
+                                    if (_learned.RStickRangeDInput.TryGetValue(guidStr, out double savedMax))
+                                    {
+                                        diCal.Seed(savedMax);
+                                    }
+                                    diCal.LearnedMaxChanged += val =>
+                                    {
+                                        // Symmetric with the XInput/Switch handlers above:
+                                        // skip the write when the persisted value is already
+                                        // up to date, so a coalesced/duplicate event does
+                                        // not trigger a redundant learned-config rewrite.
+                                        if (!_learned.RStickRangeDInput.TryGetValue(guidStr, out double cur) || cur != val)
+                                        {
+                                            _learned.RStickRangeDInput[guidStr] = val;
+                                            SaveLearnedConfiguration();
+                                        }
+                                    };
                                     _dinputRStickCals[dev.Guid] = diCal;
                                 }
                                 var (diNrx, diNry) = diCal.Normalize(diState.sThumbRX, diState.sThumbRY);
                                 diStateConverted.Gamepad.sThumbRX = diNrx;
                                 diStateConverted.Gamepad.sThumbRY = diNry;
+
                                 diStateConverted.Gamepad.wButtons = diState.wButtons;
                                 diStateConverted.Gamepad.bLeftTrigger = diState.bLeftTrigger;
                                 diStateConverted.Gamepad.bRightTrigger = diState.bRightTrigger;
@@ -805,13 +961,18 @@ namespace JoyGlide
                             switchStateCopy = _switchState;
                         }
 
-                        // Normalize the Switch Pro right stick to the canonical full-scale
+                        // Normalize the Switch Pro left and right sticks to the canonical full-scale
                         // at the source. This is what makes the Pro Controller's shorter
                         // 12-bit reach (~27000) drive the cursor at the same speed as the
                         // built-in pad's full 32767.
+                        var (snlx, snly) = _switchLStickCal.Normalize(switchStateCopy.Gamepad.sThumbLX, switchStateCopy.Gamepad.sThumbLY);
+                        switchStateCopy.Gamepad.sThumbLX = snlx;
+                        switchStateCopy.Gamepad.sThumbLY = snly;
+
                         var (snrx, snry) = _switchRStickCal.Normalize(switchStateCopy.Gamepad.sThumbRX, switchStateCopy.Gamepad.sThumbRY);
                         switchStateCopy.Gamepad.sThumbRX = snrx;
                         switchStateCopy.Gamepad.sThumbRY = snry;
+
 
                         if (!connected)
                         {
@@ -1202,6 +1363,28 @@ namespace JoyGlide
                             }
                             _prevButtonStates[alwaysKey] = nowPressed;
                         }
+                    }
+
+                    // Coalesced config flush: drain any pending SaveConfiguration() marks
+                    // at a fixed cadence (ConfigFlushIntervalMs).  Doing it here on the
+                    // polling thread keeps the writes off the input hot path and lets
+                    // us collapse bursts of changes (calibrator learning, mapping edits)
+                    // into a single atomic write per tick.
+                    long nowMs = Environment.TickCount64;
+                    if (_configDirty && nowMs - lastConfigFlushTickMs >= ConfigFlushIntervalMs)
+                    {
+                        FlushPendingConfigSave();
+                        lastConfigFlushTickMs = nowMs;
+                    }
+
+                    // Parallel flush for the learned-config file.  Independent dirty
+                    // flag, independent cadence (currently the same 250 ms).  The two
+                    // files are never written by the same flush helper, so a calibrator
+                    // event can never accidentally rewrite the user-edited config.json.
+                    if (_learnedDirty && nowMs - lastLearnedFlushTickMs >= LearnedFlushIntervalMs)
+                    {
+                        FlushPendingLearnedSave();
+                        lastLearnedFlushTickMs = nowMs;
                     }
 
                     // Slow down polling if disconnected or inactive to preserve battery
@@ -1861,8 +2044,8 @@ namespace JoyGlide
             // navigator. Skipping here prevents the normal key-snap pipeline from also
             // sending arrow keys to the foreground window.
             if (_quickActionOverlayVisible) return;
-            double x = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-            double y = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
+            double x = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
+            double y = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
             double magnitude = Math.Sqrt(x * x + y * y);
             if (magnitude > 1.0) magnitude = 1.0;
             double magnitudeVal = magnitude * 32767.0;
@@ -2129,8 +2312,8 @@ namespace JoyGlide
             // When the quick-action overlay is open, suppress mouse output so the right
             // stick can be repurposed for overlay navigation without also dragging the cursor.
             if (_quickActionOverlayVisible) return;
-            double rawX = Math.Clamp(sThumbRX - _config.RStickDriftOffsetX, -32767, 32767);
-            double rawY = Math.Clamp(sThumbRY - _config.RStickDriftOffsetY, -32767, 32767);
+            double rawX = Math.Clamp(sThumbRX - _learned.RStickDriftOffsetX, -32767, 32767);
+            double rawY = Math.Clamp(sThumbRY - _learned.RStickDriftOffsetY, -32767, 32767);
             double rawMag = Math.Sqrt(rawX * rawX + rawY * rawY);
 
             // Track dt for polling rate independence
@@ -2359,8 +2542,8 @@ namespace JoyGlide
             // Apply dual-stick directional speed scaling or precision modifier
             if (_config.EnableDualStickDirectionalSpeed)
             {
-                double lx = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-                double ly = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
+                double lx = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
+                double ly = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
                 double lMag = Math.Sqrt(lx * lx + ly * ly);
                 if (lMag > 1.0) lMag = 1.0;
 
@@ -2399,8 +2582,8 @@ namespace JoyGlide
             }
             else if (_config.EnableDualStickPrecision)
             {
-                double lx = Math.Clamp(sThumbLX - _config.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-                double ly = Math.Clamp(sThumbLY - _config.LStickDriftOffsetY, -32767, 32767) / 32767.0;
+                double lx = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
+                double ly = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
                 double lMag = Math.Sqrt(lx * lx + ly * ly);
                 if (lMag > 1.0) lMag = 1.0;
 
@@ -2597,13 +2780,13 @@ namespace JoyGlide
         {
             if (Math.Abs(nx) >= Math.Abs(ny))
             {
-                if (nx >  0.30) return Direction.Right;
+                if (nx > 0.30) return Direction.Right;
                 if (nx < -0.30) return Direction.Left;
                 return Direction.None;
             }
             else
             {
-                if (ny >  0.30) return Direction.Up;
+                if (ny > 0.30) return Direction.Up;
                 if (ny < -0.30) return Direction.Down;
                 return Direction.None;
             }
@@ -2625,12 +2808,12 @@ namespace JoyGlide
 
             if (stick == StickGestureOverlay.Stick.Left)
             {
-                map    = _config.LeftStickGestures;
+                map = _config.LeftStickGestures;
                 appMaps = _config.AppSpecificLeftStickGestures;
             }
             else
             {
-                map    = _config.RightStickGestures;
+                map = _config.RightStickGestures;
                 appMaps = _config.AppSpecificRightStickGestures;
             }
 
@@ -2662,12 +2845,12 @@ namespace JoyGlide
 
             if (stick == StickGestureOverlay.Stick.Left)
             {
-                list     = _config.LeftStickGestureSequences;
+                list = _config.LeftStickGestureSequences;
                 appLists = _config.AppSpecificLeftStickGestureSequences;
             }
             else
             {
-                list     = _config.RightStickGestureSequences;
+                list = _config.RightStickGestureSequences;
                 appLists = _config.AppSpecificRightStickGestureSequences;
             }
 
@@ -2703,11 +2886,11 @@ namespace JoyGlide
         /// <summary>Single-glyph arrow for a cardinal direction (used in logs / labels).</summary>
         private static string GestureArrow(Direction d) => d switch
         {
-            Direction.Up    => "↑",
-            Direction.Down  => "↓",
-            Direction.Left  => "←",
+            Direction.Up => "↑",
+            Direction.Down => "↓",
+            Direction.Left => "←",
             Direction.Right => "→",
-            _               => "·",
+            _ => "·",
         };
 
         /// <summary>
@@ -2747,7 +2930,7 @@ namespace JoyGlide
             Direction dir = GetDominantGestureDirection(nx, ny);
             st.CurrentDir = dir;
 
-            double startTh  = _config.GestureStartThreshold;
+            double startTh = _config.GestureStartThreshold;
             double releaseTh = _config.GestureReleaseThreshold;
 
             switch (st.Phase)
@@ -2965,10 +3148,10 @@ namespace JoyGlide
             EnsureStickGestureOverlay();
 
             UpdateOneGesture(_lStickGesture, sThumbLX, sThumbLY,
-                _config.LStickDriftOffsetX, _config.LStickDriftOffsetY,
+                _learned.LStickDriftOffsetX, _learned.LStickDriftOffsetY,
                 StickGestureOverlay.Stick.Left);
             UpdateOneGesture(_rStickGesture, sThumbRX, sThumbRY,
-                _config.RStickDriftOffsetX, _config.RStickDriftOffsetY,
+                _learned.RStickDriftOffsetX, _learned.RStickDriftOffsetY,
                 StickGestureOverlay.Stick.Right);
         }
 
@@ -3533,30 +3716,28 @@ namespace JoyGlide
             }
         }
 
-        private static void StartStickCalibration()
+        internal static void StartStickCalibration()
         {
             if (_calibrating) return;
-            Log("[Calibration] Starting ??keep both sticks at rest for 2 seconds...");
+            Log("[Calibration] Starting... keep both sticks at rest for 2 seconds...");
             _calibrateCount = 0;
             _calibrateSumRX = _calibrateSumRY = _calibrateSumLX = _calibrateSumLY = 0;
-            _xinputRStickCal.Reset();
-            _switchRStickCal.Reset();
-            lock (_diDevices) { foreach (var c in _dinputRStickCals.Values) c.Reset(); }
             _lastStickProcessTime = DateTime.MinValue;
             _calibrating = true;
             try { Console.Beep(1000, 200); } catch { }
+
 
             var t = new System.Threading.Timer(_ =>
             {
                 _calibrating = false;
                 if (_calibrateCount > 0)
                 {
-                    _config.RStickDriftOffsetX = (int)(_calibrateSumRX / _calibrateCount);
-                    _config.RStickDriftOffsetY = (int)(_calibrateSumRY / _calibrateCount);
-                    _config.LStickDriftOffsetX = (int)(_calibrateSumLX / _calibrateCount);
-                    _config.LStickDriftOffsetY = (int)(_calibrateSumLY / _calibrateCount);
-                    SaveConfiguration();
-                    Log($"[Calibration] Done! R=({_config.RStickDriftOffsetX},{_config.RStickDriftOffsetY}) L=({_config.LStickDriftOffsetX},{_config.LStickDriftOffsetY})");
+                    _learned.RStickDriftOffsetX = (int)(_calibrateSumRX / _calibrateCount);
+                    _learned.RStickDriftOffsetY = (int)(_calibrateSumRY / _calibrateCount);
+                    _learned.LStickDriftOffsetX = (int)(_calibrateSumLX / _calibrateCount);
+                    _learned.LStickDriftOffsetY = (int)(_calibrateSumLY / _calibrateCount);
+                    SaveLearnedConfiguration();
+                    Log($"[Calibration] Done! R=({_learned.RStickDriftOffsetX},{_learned.RStickDriftOffsetY}) L=({_learned.LStickDriftOffsetX},{_learned.LStickDriftOffsetY})");
                     try { Console.Beep(1200, 300); } catch { }
                 }
             }, null, 2000, System.Threading.Timeout.Infinite);
@@ -3965,16 +4146,16 @@ namespace JoyGlide
             _config.EnableStickGestures = true;
             _config.LeftStickGestures = new()
             {
-                [Direction.Left]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
+                [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
                 [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
-                [Direction.Up]    = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
-                [Direction.Down]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
+                [Direction.Up] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
+                [Direction.Down] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
             };
             _config.RightStickGestures = new()
             {
-                [Direction.Up]    = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
-                [Direction.Down]  = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
-                [Direction.Left]  = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+)" },
+                [Direction.Up] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
+                [Direction.Down] = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
+                [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+)" },
                 [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+)" },
             };
         }
@@ -4127,11 +4308,21 @@ namespace JoyGlide
                 foreach (var kvp in source.AppSpecificMouseSpeed)
                     _config.AppSpecificMouseSpeed[kvp.Key] = kvp.Value;
 
-            // Merge drift calibration offsets
-            _config.RStickDriftOffsetX = source.RStickDriftOffsetX;
-            _config.RStickDriftOffsetY = source.RStickDriftOffsetY;
-            _config.LStickDriftOffsetX = source.LStickDriftOffsetX;
-            _config.LStickDriftOffsetY = source.LStickDriftOffsetY;
+            // Stick drift offsets and stick range reaches are NOT merged here:
+            // they live in config.learned.json (see LearnedConfig.cs) and are loaded
+            // by LoadLearnedConfiguration() right before ConfigureCalibrators() seeds
+            // the calibrators.  A pre-split config.json that still has these fields
+            // is deserialised into the AppConfig object via System.Text.Json, but
+            // those properties no longer exist on AppConfig, so they are simply
+            // ignored — no migration code is needed because the values are not
+            // destructive (the calibrators will re-learn them naturally).
+
+            // Merge range calibration parameters (hand-tunable algorithm knobs)
+            _config.StickCalPlateauWindow = source.StickCalPlateauWindow;
+            _config.StickCalPlateauTightness = source.StickCalPlateauTightness;
+            _config.StickCalActiveRegionFraction = source.StickCalActiveRegionFraction;
+            _config.StickCalMaxBoost = source.StickCalMaxBoost;
+
 
             // Merge ButtonMappings
             if (source.ButtonMappings != null)
@@ -4317,17 +4508,48 @@ namespace JoyGlide
                         // Parse DInput axis mapping
                         ParseDInputConfig(_config.DInput);
 
+                        // Load the separately-persisted learned values BEFORE seeding the
+                        // calibrators, so ConfigureCalibrators sees the correct reach +
+                        // drift values rather than zeros.
+                        LoadLearnedConfiguration();
+
+                        // Configure and seed calibrators after config is successfully merged/parsed
+                        ConfigureCalibrators();
+
                         return;
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // The file exists but could not be read or parsed.  Previously this path
+                // fell through to the "save defaults" branch and silently overwrote the
+                // user's config on the next poll tick — which, combined with the new
+                // coalesced writer flushing in the background, could manifest as "the
+                // program is repeatedly overwriting my config.json".  Preserve whatever
+                // in-memory state we already have and surface the error instead.
+                Log($"[Config] Failed to load \"{ConfigFilePath}\": {ex.GetType().Name}: {ex.Message}. Keeping previous in-memory config.");
+                // Still try to load the learned file so calibrators get their saved values.
+                LoadLearnedConfiguration();
+                ConfigureCalibrators();
+                return;
+            }
 
-            // If file does not exist, save the default config to config.json
+            // File does not exist (first run, or just migrated).  Build the in-memory
+            // defaults and seed the on-disk file so subsequent runs have something to
+            // read.  This is the ONLY legitimate place a "save defaults" write is made
+            // by LoadConfiguration — never reached when the file exists but fails to parse.
             ParseConfigurationKeys(_config);
             ApplyModeMappings(_config);
             ParseDInputConfig(_config.DInput);
+            // No learned file on first run, but call anyway for symmetry.
+            LoadLearnedConfiguration();
+            ConfigureCalibrators();
+            // Synchronously flush so the freshly-migrated file is on disk before we
+            // return; otherwise the first SaveConfiguration() from a calibrator event
+            // could race with the file-doesn't-exist path.
             SaveConfiguration();
+            FlushPendingConfigSave();
         }
 
         internal static void ParseDInputConfig(DInputConfig cfg)
@@ -4356,6 +4578,128 @@ namespace JoyGlide
 
             Log($"[DInput] Config loaded: deadzone={_dinputDeadzone}, LX={cfg.AxisLX}, LY={cfg.AxisLY}, RX={cfg.AxisRX}, RY={cfg.AxisRY}, LT={cfg.AxisLT}, RT={cfg.AxisRT}, TrigCombined={_diTrigCombined}");
         }
+
+        private static void ConfigureCalibrator(StickRangeCalibrator cal)
+        {
+            if (_config == null) return;
+            cal.PlateauWindow = _config.StickCalPlateauWindow;
+            cal.PlateauTightness = _config.StickCalPlateauTightness;
+            cal.ActiveRegionFraction = _config.StickCalActiveRegionFraction;
+            cal.MaxBoost = _config.StickCalMaxBoost;
+        }
+
+        internal static void ConfigureCalibrators()
+        {
+            if (_config == null) return;
+
+            // Configure and seed static calibrators.  Reach values come from the learned
+            // file (config.learned.json), not the user-edited config.json — they are
+            // machine-written and would otherwise pollute the user config.
+            ConfigureCalibrator(_xinputRStickCal);
+            _xinputRStickCal.Seed(_learned.RStickRangeXInput);
+
+            ConfigureCalibrator(_xinputLStickCal);
+            _xinputLStickCal.Seed(_learned.LStickRangeXInput);
+
+            ConfigureCalibrator(_switchRStickCal);
+            _switchRStickCal.Seed(_learned.RStickRangeSwitch);
+
+            ConfigureCalibrator(_switchLStickCal);
+            _switchLStickCal.Seed(_learned.LStickRangeSwitch);
+
+            // Re-configure any existing active DInput calibrators
+            lock (_diDevices)
+            {
+                foreach (var kvp in _dinputRStickCals)
+                {
+                    ConfigureCalibrator(kvp.Value);
+                    if (_learned.RStickRangeDInput.TryGetValue(kvp.Key.ToString(), out double rSaved))
+                        kvp.Value.Seed(rSaved);
+                }
+                foreach (var kvp in _dinputLStickCals)
+                {
+                    ConfigureCalibrator(kvp.Value);
+                    if (_learned.LStickRangeDInput.TryGetValue(kvp.Key.ToString(), out double lSaved))
+                        kvp.Value.Seed(lSaved);
+                }
+            }
+        }
+
+        internal static (string controllerName, string lMax, string rMax) GetActiveCalibrationStatus()
+        {
+            if (_config == null) return ("無作用中手把", "未偵測到", "未偵測到");
+
+            // Determine active controller and show its calibrator ranges
+            if (_switchStateConnected)
+            {
+                double lMaxVal = _switchLStickCal.LearnedMax;
+                double rMaxVal = _switchRStickCal.LearnedMax;
+                string lStr = lMaxVal > 0 ? $"{lMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(lMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                string rStr = rMaxVal > 0 ? $"{rMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(rMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                return ("Switch Pro Controller (原生 HID)", lStr, rStr);
+            }
+
+            for (uint i = 0; i < 4; i++)
+            {
+                if (XInputNative.XInputGetState(i, out _) == 0)
+                {
+                    double lMaxVal = _xinputLStickCal.LearnedMax;
+                    double rMaxVal = _xinputRStickCal.LearnedMax;
+                    string lStr = lMaxVal > 0 ? $"{lMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(lMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                    string rStr = rMaxVal > 0 ? $"{rMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(rMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                    return ($"XInput 控制器 #{i + 1}", lStr, rStr);
+                }
+            }
+
+            lock (_diDevices)
+            {
+                if (_diDevices.Count > 0)
+                {
+                    var dev = _diDevices[0]; // show the first one
+                    _dinputLStickCals.TryGetValue(dev.Guid, out var lCal);
+                    _dinputRStickCals.TryGetValue(dev.Guid, out var rCal);
+                    double lMaxVal = lCal?.LearnedMax ?? 0.0;
+                    double rMaxVal = rCal?.LearnedMax ?? 0.0;
+                    string lStr = lMaxVal > 0 ? $"{lMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(lMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                    string rStr = rMaxVal > 0 ? $"{rMaxVal:F0} (已校正，放大 {32767.0 / Math.Clamp(rMaxVal, 32767.0 / _config.StickCalMaxBoost, 32767.0):F2}x)" : "未校正 (使用預設)";
+                    return ($"DirectInput: {dev.ProductName}", lStr, rStr);
+                }
+            }
+
+            return ("無作用中手把", "未偵測到", "未偵測到");
+        }
+
+        internal static void ResetStickRangeCalibration()
+        {
+            _xinputRStickCal.Reset();
+            _switchRStickCal.Reset();
+            _xinputLStickCal.Reset();
+            _switchLStickCal.Reset();
+            lock (_diDevices)
+            {
+                foreach (var c in _dinputRStickCals.Values) c.Reset();
+                foreach (var c in _dinputLStickCals.Values) c.Reset();
+            }
+
+            if (_config != null)
+            {
+                _learned.RStickRangeXInput = 0.0;
+                _learned.RStickRangeSwitch = 0.0;
+                _learned.RStickRangeDInput.Clear();
+                _learned.LStickRangeXInput = 0.0;
+                _learned.LStickRangeSwitch = 0.0;
+                _learned.LStickRangeDInput.Clear();
+                SaveLearnedConfiguration();
+            }
+            Log("[Calibration] Stick range calibration reset.");
+        }
+
+        internal static void StartStickDriftCalibrationExternally()
+        {
+            // Visual prompt from UI thread handled in SettingsForm, here we just start drift cal.
+            StartStickCalibration();
+        }
+
 
         /// <summary>
         /// Ensure the unified config directory exists, performing a one-time
@@ -4410,9 +4754,46 @@ namespace JoyGlide
 
         internal static void SaveConfiguration()
         {
+            // Mark the in-memory config as dirty; the actual disk write is coalesced
+            // and performed by FlushPendingConfigSave() on the polling thread.  This
+            // prevents the high-frequency callers (e.g. StickRangeCalibrator event
+            // handlers firing per learned plateau) from rewriting config.json on every
+            // frame.  If a caller truly needs the change on disk right now (shutdown,
+            // migration, etc.) it can call FlushPendingConfigSave() directly.
+            lock (_configSaveLock)
+            {
+                _configDirty = true;
+                if (_configDirtySinceTickMs == 0)
+                    _configDirtySinceTickMs = Environment.TickCount64;
+            }
+        }
+
+        /// <summary>
+        /// Write the current in-memory config to disk if anything has been marked dirty
+        /// since the last flush.  Performs the write atomically (write to .tmp, then
+        /// File.Replace) so a crash mid-write can never leave a half-written config.json
+        /// on disk.  On success, updates <see cref="_lastConfigWriteTime"/> so the
+        /// external-modification watcher in PollControllerLoop does not treat our own
+        /// write as an outside edit.  Safe to call from any thread.
+        /// </summary>
+        internal static void FlushPendingConfigSave()
+        {
+            if (!_configDirty) return;
+
+            // Snapshot + clear the dirty flag under the lock so concurrent SaveConfiguration
+            // calls during the disk write are not lost — they will simply re-mark it dirty
+            // and be picked up by the next flush.
+            lock (_configSaveLock)
+            {
+                if (!_configDirty) return;
+                _configDirty = false;
+                _configDirtySinceTickMs = 0;
+            }
+
             try
             {
                 EnsureConfigLocation();
+                if (_config == null) return;
                 _config.BaseMode = _baseMode.ToString();
                 var options = new JsonSerializerOptions
                 {
@@ -4420,9 +4801,152 @@ namespace JoyGlide
                     Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
                 };
                 string json = JsonSerializer.Serialize(_config, options);
-                File.WriteAllText(ConfigFilePath, json);
+
+                // Atomic write: stage to a sibling .tmp file then File.Replace it onto
+                // the real path.  This avoids leaving a half-written config.json if the
+                // process is killed or the disk fills up mid-write.
+                string tmpPath = ConfigFilePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+
+                if (File.Exists(ConfigFilePath))
+                {
+                    // File.Replace is atomic on NTFS and preserves ACLs when possible.
+                    File.Replace(tmpPath, ConfigFilePath, destinationBackupFileName: null);
+                }
+                else
+                {
+                    // No existing file to replace — move the staged file into place.
+                    File.Move(tmpPath, ConfigFilePath);
+                }
+
+                // Refresh the mtime watermark so the external-edit watcher does not
+                // treat our own flush as an outside modification.  Set this BEFORE we
+                // re-check the dirty flag so any in-flight SaveConfiguration() calls
+                // that landed after our snapshot are simply re-flushed on the next tick.
+                try { _lastConfigWriteTime = File.GetLastWriteTime(ConfigFilePath); }
+                catch { /* best-effort */ }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // Surface the failure: previously the catch block swallowed everything
+                // silently, which made "why isn't my config persisting?" impossible to
+                // diagnose.  Also re-mark dirty so we retry on the next flush.
+                Log($"[SaveConfig] {ex.GetType().Name}: {ex.Message}");
+                lock (_configSaveLock)
+                {
+                    _configDirty = true;
+                    if (_configDirtySinceTickMs == 0)
+                        _configDirtySinceTickMs = Environment.TickCount64;
+                }
+            }
+        }
+
+        // ---- Learned config (config.learned.json) ---------------------------------
+        // Parallel to SaveConfiguration / FlushPendingConfigSave above.  Same coalescing
+        // + atomic-write discipline, but operates on a separate file that is NEVER
+        // touched by user-initiated edits.  This means the user's hand-written
+        // config.json stays clean of machine-written values (stick drift offsets,
+        // per-source reach plateaus) — those live entirely in config.learned.json.
+
+        internal static void SaveLearnedConfiguration()
+        {
+            // Mark the in-memory learned config as dirty; the actual disk write is
+            // coalesced and performed by FlushPendingLearnedSave() on the polling
+            // thread, on the same cadence as the user-config flush.
+            lock (_learnedSaveLock)
+            {
+                _learnedDirty = true;
+            }
+        }
+
+        /// <summary>
+        /// Write the current in-memory learned config to disk if anything has been
+        /// marked dirty since the last flush.  Atomic write (tmp + File.Replace).  On
+        /// success, updates <see cref="_lastLearnedConfigWriteTime"/>.  Safe to call
+        /// from any thread.
+        /// </summary>
+        internal static void FlushPendingLearnedSave()
+        {
+            if (!_learnedDirty) return;
+
+            lock (_learnedSaveLock)
+            {
+                if (!_learnedDirty) return;
+                _learnedDirty = false;
+            }
+
+            try
+            {
+                EnsureConfigLocation();
+                var options = new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                };
+                string json = JsonSerializer.Serialize(_learned, options);
+
+                string tmpPath = LearnedConfigFilePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+
+                if (File.Exists(LearnedConfigFilePath))
+                {
+                    File.Replace(tmpPath, LearnedConfigFilePath, destinationBackupFileName: null);
+                }
+                else
+                {
+                    File.Move(tmpPath, LearnedConfigFilePath);
+                }
+
+                try { _lastLearnedConfigWriteTime = File.GetLastWriteTime(LearnedConfigFilePath); }
+                catch { /* best-effort */ }
+            }
+            catch (Exception ex)
+            {
+                Log($"[SaveLearnedConfig] {ex.GetType().Name}: {ex.Message}");
+                lock (_learnedSaveLock)
+                {
+                    _learnedDirty = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Read the learned config from disk into <see cref="_learned"/>.  Missing
+        /// file is fine — every field defaults to zero / empty and the calibrators
+        /// will re-learn from real usage.  This call does NOT write back to disk.
+        /// </summary>
+        internal static void LoadLearnedConfiguration()
+        {
+            try
+            {
+                if (!File.Exists(LearnedConfigFilePath)) return;
+                string json = File.ReadAllText(LearnedConfigFilePath);
+                if (string.IsNullOrWhiteSpace(json)) return;
+                var loaded = JsonSerializer.Deserialize<LearnedConfig>(json);
+                if (loaded == null) return;
+
+                // Copy fields rather than overwriting _learned, so that any field the
+                // older file format lacked stays at its current default.
+                _learned.RStickDriftOffsetX = loaded.RStickDriftOffsetX;
+                _learned.RStickDriftOffsetY = loaded.RStickDriftOffsetY;
+                _learned.LStickDriftOffsetX = loaded.LStickDriftOffsetX;
+                _learned.LStickDriftOffsetY = loaded.LStickDriftOffsetY;
+                _learned.RStickRangeXInput = loaded.RStickRangeXInput;
+                _learned.RStickRangeSwitch = loaded.RStickRangeSwitch;
+                _learned.LStickRangeXInput = loaded.LStickRangeXInput;
+                _learned.LStickRangeSwitch = loaded.LStickRangeSwitch;
+                if (loaded.RStickRangeDInput != null)
+                    foreach (var kvp in loaded.RStickRangeDInput) _learned.RStickRangeDInput[kvp.Key] = kvp.Value;
+                if (loaded.LStickRangeDInput != null)
+                    foreach (var kvp in loaded.LStickRangeDInput) _learned.LStickRangeDInput[kvp.Key] = kvp.Value;
+
+                Log($"[LearnedConfig] Loaded from \"{LearnedConfigFilePath}\".");
+            }
+            catch (Exception ex)
+            {
+                // A corrupt learned file should not crash the app — calibrators will
+                // re-learn from scratch.
+                Log($"[LearnedConfig] Failed to load \"{LearnedConfigFilePath}\": {ex.GetType().Name}: {ex.Message}. Re-learning from scratch.");
+            }
         }
 
         internal static void RestartAsAdmin()
@@ -4442,6 +4966,10 @@ namespace JoyGlide
 
                 // Shutdown this instance so the admin one takes over
                 _running = false;
+                // Persist any coalesced config changes before we exit; the new
+                // elevated instance will LoadConfiguration() on its own start.
+                FlushPendingConfigSave();
+                FlushPendingLearnedSave();
                 Application.Exit();
             }
             catch (System.ComponentModel.Win32Exception)
@@ -5097,15 +5625,15 @@ namespace JoyGlide
                                     //   X = roll  (tilt left / right)
                                     //   Y = pitch (tilt forward / back)
                                     //   Z = yaw   (turn left / right)
-                                    double calRoll  = avgGyroX - gyroBiasX;
+                                    double calRoll = avgGyroX - gyroBiasX;
                                     double calPitch = avgGyroY - gyroBiasY;
-                                    double calYaw   = avgGyroZ - gyroBiasZ;
+                                    double calYaw = avgGyroZ - gyroBiasZ;
 
                                     // Convert to deg/s up front so the displacement is
                                     // angle-based (deg/s × dt), identical to the Ally path.
-                                    double rollDps  = calRoll  * SwitchDpsPerLsb;
+                                    double rollDps = calRoll * SwitchDpsPerLsb;
                                     double pitchDps = calPitch * SwitchDpsPerLsb;
-                                    double yawDps   = calYaw   * SwitchDpsPerLsb;
+                                    double yawDps = calYaw * SwitchDpsPerLsb;
 
                                     // Horizontal source: Player space mixes yaw + roll so turning
                                     // works at any device tilt; otherwise pure Yaw (or Roll).

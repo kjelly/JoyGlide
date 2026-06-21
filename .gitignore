@@ -15,3 +15,7 @@
 *.txt
 helper_log.txt
 wmi_log.txt
+
+# Per-user learned config (machine-written stick calibration values).
+# config.json (hand-edited) stays in the repo; config.learned.json is per-user.
+config.learned.json
