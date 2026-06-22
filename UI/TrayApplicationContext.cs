@@ -163,6 +163,10 @@ namespace JoyGlide
                 Console.Beep(Program._manualSuspend ? 800 : 1200, 200);
             }
             catch { }
+            if (Program._config.HapticStateToggle)
+            {
+                Program.TriggerHapticRumble(35000, 35000, 200);
+            }
         }
 
         public void SetBaseMode(HelperMode mode)
@@ -207,7 +211,29 @@ namespace JoyGlide
             string activeProc = Program.GetActiveProcessName();
             if (string.IsNullOrEmpty(activeProc)) activeProc = "無";
 
-            _trayIcon.Text = $"Stick Snap Helper\n模式: {modeText}\n狀態: {activeStateText}\n前景: {activeProc}";
+            var battery = Program.GetCurrentBatteryStatus();
+            string batText = "";
+            if (battery.Connected)
+            {
+                batText = $"\n電量: {battery.Percentage}% ({battery.LevelText})";
+                if (battery.IsCharging) batText += " [充電中]";
+            }
+            else
+            {
+                batText = "\n電量: 未連接";
+            }
+
+            _trayIcon.Text = $"Stick Snap Helper\n模式: {modeText}\n狀態: {activeStateText}\n前景: {activeProc}{batText}";
+        }
+
+        public void ShowLowBatteryNotification(string deviceName, string levelText, int percentage)
+        {
+            _trayIcon.ShowBalloonTip(
+                3000,
+                "JoyGlide 電量警示",
+                $"控制器 [{deviceName}] 電量過低 ({levelText} - 約 {percentage}%)，請及時充電！",
+                ToolTipIcon.Warning
+            );
         }
 
         private Icon CreateDynamicIcon(bool active, HelperMode baseMode, HelperMode resolvedMode)

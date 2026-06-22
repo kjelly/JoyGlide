@@ -70,6 +70,16 @@ namespace JoyGlide
         private bool _snapEnableStickGestures;
         private bool _snapShowStickGestureOverlay;
 
+        // ── Haptics snapshots ────────────────────────────────────────────────
+        private bool _snapEnableHaptics;
+        private double _snapHapticIntensity;
+        private bool _snapHapticSectorChange;
+        private bool _snapHapticKeyType;
+        private bool _snapHapticStickSnap;
+        private bool _snapHapticGestureStroke;
+        private bool _snapHapticGestureCommit;
+        private bool _snapHapticStateToggle;
+
         private int _snapGestureStartThreshold;
         private int _snapGestureReleaseThreshold;
         // Per-(stick, direction) snapshot: action type + argument text.
@@ -166,6 +176,14 @@ namespace JoyGlide
             _snapStickCalPlateauTightness = c.StickCalPlateauTightness;
             _snapStickCalActiveRegionFraction = c.StickCalActiveRegionFraction;
             _snapStickCalMaxBoost = c.StickCalMaxBoost;
+            _snapEnableHaptics = c.EnableHaptics;
+            _snapHapticIntensity = c.HapticIntensity;
+            _snapHapticSectorChange = c.HapticSectorChange;
+            _snapHapticKeyType = c.HapticKeyType;
+            _snapHapticStickSnap = c.HapticStickSnap;
+            _snapHapticGestureStroke = c.HapticGestureStroke;
+            _snapHapticGestureCommit = c.HapticGestureCommit;
+            _snapHapticStateToggle = c.HapticStateToggle;
             // Stick gesture snapshots.
             _snapEnableStickGestures = c.EnableStickGestures;
             _snapShowStickGestureOverlay = c.ShowStickGestureOverlay;
@@ -262,6 +280,14 @@ namespace JoyGlide
             c.StickCalPlateauTightness = _snapStickCalPlateauTightness;
             c.StickCalActiveRegionFraction = _snapStickCalActiveRegionFraction;
             c.StickCalMaxBoost = _snapStickCalMaxBoost;
+            c.EnableHaptics = _snapEnableHaptics;
+            c.HapticIntensity = _snapHapticIntensity;
+            c.HapticSectorChange = _snapHapticSectorChange;
+            c.HapticKeyType = _snapHapticKeyType;
+            c.HapticStickSnap = _snapHapticStickSnap;
+            c.HapticGestureStroke = _snapHapticGestureStroke;
+            c.HapticGestureCommit = _snapHapticGestureCommit;
+            c.HapticStateToggle = _snapHapticStateToggle;
             Program.ConfigureCalibrators(); // Re-apply restored calibration config to calibrators
             // Stick gesture restore.
             c.EnableStickGestures = _snapEnableStickGestures;
@@ -314,6 +340,7 @@ namespace JoyGlide
 
             _tabs.TabPages.Add(BuildBasicTab());
             _tabs.TabPages.Add(BuildGamepadsTab());
+            _tabs.TabPages.Add(BuildMonitorTab());
             _tabs.TabPages.Add(BuildMouseTab());
             _tabs.TabPages.Add(BuildTriggerTab());
             _tabs.TabPages.Add(BuildAdvancedTab());
@@ -1881,6 +1908,337 @@ namespace JoyGlide
 
             page.Controls.Add(layout);
             return page;
+        }
+
+        private TabPage BuildMonitorTab()
+        {
+            var page = MakeTabPage("即時監測");
+
+            var mainFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(8)
+            };
+
+            var monitorTable = new TableLayoutPanel
+            {
+                Width = 475,
+                Height = 155,
+                ColumnCount = 4,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 8)
+            };
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130)); 
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130)); 
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));  
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); 
+            monitorTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            var panelLeft = new DoubleBufferedPanel { Size = new Size(120, 150), Font = new Font("Segoe UI", 8F) };
+            var panelRight = new DoubleBufferedPanel { Size = new Size(120, 150), Font = new Font("Segoe UI", 8F) };
+            var panelTriggers = new DoubleBufferedPanel { Size = new Size(80, 150), Font = new Font("Segoe UI", 8F) };
+
+            panelLeft.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(25, 25, 35));
+                int cx = panelLeft.Width / 2;
+                int cy = panelLeft.Height / 2 - 10;
+                int rMax = Math.Min(cx, cy) - 5;
+
+                using (var pen = new Pen(Color.FromArgb(60, 60, 80), 1f))
+                {
+                    g.DrawLine(pen, cx, 0, cx, panelLeft.Height - 20);
+                    g.DrawLine(pen, 0, cy, panelLeft.Width, cy);
+                    g.DrawEllipse(pen, cx - rMax, cy - rMax, rMax * 2, rMax * 2);
+                }
+
+                int dz = Program._config.Deadzone;
+                float rDz = (float)((dz / 32768.0) * rMax);
+                using (var pen = new Pen(Color.FromArgb(180, 80, 80), 1.2f))
+                {
+                    pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
+                    g.DrawEllipse(pen, cx - rDz, cy - rDz, rDz * 2, rDz * 2);
+                }
+
+                float px = (float)((Program.LiveLX / 32768.0) * rMax) + cx;
+                float py = (float)(-(Program.LiveLY / 32768.0) * rMax) + cy;
+                using (var pen = new Pen(Color.FromArgb(0, 180, 255), 1.5f))
+                {
+                    g.DrawLine(pen, cx, cy, px, py);
+                }
+                using (var brush = new SolidBrush(Color.FromArgb(0, 180, 255)))
+                {
+                    g.FillEllipse(brush, px - 3.5f, py - 3.5f, 7, 7);
+                }
+
+                string text = $"L-Stick (Arrows)\nLX: {Program.LiveLX}\nLY: {Program.LiveLY}";
+                using (var font = new Font("Segoe UI", 7.5F))
+                using (var brush = new SolidBrush(Color.FromArgb(200, 200, 220)))
+                {
+                    var sz = g.MeasureString(text, font);
+                    g.DrawString(text, font, brush, (panelLeft.Width - sz.Width) / 2, panelLeft.Height - 22);
+                }
+            };
+
+            panelRight.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(25, 25, 35));
+                int cx = panelRight.Width / 2;
+                int cy = panelRight.Height / 2 - 10;
+                int rMax = Math.Min(cx, cy) - 5;
+
+                using (var pen = new Pen(Color.FromArgb(60, 60, 80), 1f))
+                {
+                    g.DrawLine(pen, cx, 0, cx, panelRight.Height - 20);
+                    g.DrawLine(pen, 0, cy, panelRight.Width, cy);
+                    g.DrawEllipse(pen, cx - rMax, cy - rMax, rMax * 2, rMax * 2);
+                }
+
+                int dzX = Program._config.RStickDeadzoneX > 0 ? Program._config.RStickDeadzoneX : Program._config.Deadzone;
+                int dzY = Program._config.RStickDeadzoneY > 0 ? Program._config.RStickDeadzoneY : Program._config.Deadzone;
+                float rDzX = (float)((dzX / 32768.0) * rMax);
+                float rDzY = (float)((dzY / 32768.0) * rMax);
+                using (var pen = new Pen(Color.FromArgb(180, 80, 80), 1.2f))
+                {
+                    pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
+                    if (Program._config.EnableEllipticalDeadzone)
+                    {
+                        g.DrawEllipse(pen, cx - rDzX, cy - rDzY, rDzX * 2, rDzY * 2);
+                    }
+                    else
+                    {
+                        float rDzAvg = (rDzX + rDzY) / 2.0f;
+                        g.DrawEllipse(pen, cx - rDzAvg, cy - rDzAvg, rDzAvg * 2, rDzAvg * 2);
+                    }
+                }
+
+                float px = (float)((Program.LiveRX / 32768.0) * rMax) + cx;
+                float py = (float)(-(Program.LiveRY / 32768.0) * rMax) + cy;
+                using (var pen = new Pen(Color.FromArgb(0, 220, 120), 1.5f))
+                {
+                    g.DrawLine(pen, cx, cy, px, py);
+                }
+                using (var brush = new SolidBrush(Color.FromArgb(0, 220, 120)))
+                {
+                    g.FillEllipse(brush, px - 3.5f, py - 3.5f, 7, 7);
+                }
+
+                string text = $"R-Stick (Mouse)\nRX: {Program.LiveRX}\nRY: {Program.LiveRY}";
+                using (var font = new Font("Segoe UI", 7.5F))
+                using (var brush = new SolidBrush(Color.FromArgb(200, 200, 220)))
+                {
+                    var sz = g.MeasureString(text, font);
+                    g.DrawString(text, font, brush, (panelRight.Width - sz.Width) / 2, panelRight.Height - 22);
+                }
+            };
+
+            panelTriggers.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.Clear(Color.FromArgb(25, 25, 35));
+
+                int w = panelTriggers.Width;
+                int h = panelTriggers.Height - 20;
+                int barW = 16;
+                int gap = (w - 2 * barW) / 3;
+                int ltX = gap;
+                int rtX = gap * 2 + barW;
+
+                using (var bgBrush = new SolidBrush(Color.FromArgb(45, 45, 60)))
+                {
+                    g.FillRectangle(bgBrush, ltX, 10, barW, h - 20);
+                    g.FillRectangle(bgBrush, rtX, 10, barW, h - 20);
+                }
+
+                int activeH = h - 20;
+                float ltPct = Program.LiveLT / 255f;
+                float rtPct = Program.LiveRT / 255f;
+
+                using (var ltBrush = new SolidBrush(Color.FromArgb(240, 170, 0)))
+                using (var rtBrush = new SolidBrush(Color.FromArgb(240, 80, 0)))
+                {
+                    g.FillRectangle(ltBrush, ltX, 10 + activeH * (1 - ltPct), barW, activeH * ltPct);
+                    g.FillRectangle(rtBrush, rtX, 10 + activeH * (1 - rtPct), barW, activeH * rtPct);
+                }
+
+                int lightY = 10 + (int)(activeH * (1 - Program._config.TriggerLightThreshold / 255f));
+                int hardY = 10 + (int)(activeH * (1 - Program._config.TriggerHardThreshold / 255f));
+                using (var lightPen = new Pen(Color.FromArgb(200, 200, 200), 1f))
+                using (var hardPen = new Pen(Color.FromArgb(255, 60, 60), 1.2f))
+                {
+                    g.DrawLine(lightPen, ltX - 2, lightY, ltX + barW + 2, lightY);
+                    g.DrawLine(lightPen, rtX - 2, lightY, rtX + barW + 2, lightY);
+                    g.DrawLine(hardPen, ltX - 2, hardY, ltX + barW + 2, hardY);
+                    g.DrawLine(hardPen, rtX - 2, hardY, rtX + barW + 2, hardY);
+                }
+
+                using (var font = new Font("Segoe UI", 7.5F))
+                using (var brush = new SolidBrush(Color.FromArgb(200, 200, 220)))
+                {
+                    g.DrawString($"LT: {Program.LiveLT}", font, brush, ltX - 2, panelTriggers.Height - 20);
+                    g.DrawString($"RT: {Program.LiveRT}", font, brush, rtX - 2, panelTriggers.Height - 20);
+                }
+            };
+
+            monitorTable.Controls.Add(panelLeft, 0, 0);
+            monitorTable.Controls.Add(panelRight, 1, 0);
+            monitorTable.Controls.Add(panelTriggers, 2, 0);
+
+            var statsPanel = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(4, 2, 4, 2)
+            };
+
+            var lblGyroTitle = new Label { Text = "陀螺儀 (IMU)：", AutoSize = true, Font = new Font("Segoe UI", 8F, FontStyle.Bold), ForeColor = Color.LightGray };
+            var lblPitch = new Label { Text = "Pitch: 0.00 °/s", AutoSize = true, Font = new Font("Consolas", 8F), ForeColor = Color.FromArgb(220, 220, 220) };
+            var lblRoll = new Label { Text = "Roll:  0.00 °/s", AutoSize = true, Font = new Font("Consolas", 8F), ForeColor = Color.FromArgb(220, 220, 220) };
+            var lblYaw = new Label { Text = "Yaw:   0.00 °/s", AutoSize = true, Font = new Font("Consolas", 8F), ForeColor = Color.FromArgb(220, 220, 220) };
+
+            var lblBatteryTitle = new Label { Text = "控制器狀態：", AutoSize = true, Font = new Font("Segoe UI", 8F, FontStyle.Bold), ForeColor = Color.LightGray, Margin = new Padding(0, 6, 0, 2) };
+            var lblBattery = new Label { Text = "電量: 取得中...", AutoSize = true, Font = new Font("Segoe UI", 8F), ForeColor = Color.FromArgb(220, 220, 220) };
+
+            statsPanel.Controls.Add(lblGyroTitle);
+            statsPanel.Controls.Add(lblPitch);
+            statsPanel.Controls.Add(lblRoll);
+            statsPanel.Controls.Add(lblYaw);
+            statsPanel.Controls.Add(lblBatteryTitle);
+            statsPanel.Controls.Add(lblBattery);
+
+            monitorTable.Controls.Add(statsPanel, 3, 0);
+            mainFlow.Controls.Add(monitorTable);
+
+            var groupHaptics = new GroupBox
+            {
+                Text = "控制器震動與觸覺回饋設定",
+                Width = 475,
+                Height = 230,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Padding = new Padding(10)
+            };
+
+            var hapticsFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = true,
+                Padding = new Padding(4)
+            };
+
+            var chkHaptics = new CheckBox
+            {
+                Text = "啟用觸覺震動回饋 (EnableHaptics)",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Checked = Program._config.EnableHaptics,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            chkHaptics.CheckedChanged += (_, _) => { Program._config.EnableHaptics = chkHaptics.Checked; };
+
+            var lblIntensity = new Label
+            {
+                Text = $"震動強度 (HapticIntensity): {(int)(Program._config.HapticIntensity * 100)}%",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5F),
+                Margin = new Padding(0, 0, 0, 2)
+            };
+
+            var tbIntensity = new TrackBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = (int)(Program._config.HapticIntensity * 100),
+                TickFrequency = 10,
+                Width = 220,
+                Height = 35,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            tbIntensity.ValueChanged += (_, _) =>
+            {
+                Program._config.HapticIntensity = tbIntensity.Value / 100.0;
+                lblIntensity.Text = $"震動強度 (HapticIntensity): {tbIntensity.Value}%";
+            };
+
+            var chkSectorChange = new CheckBox { Text = "圓形鍵盤選區切換 (HapticSectorChange)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticSectorChange, Margin = new Padding(0, 0, 0, 4) };
+            chkSectorChange.CheckedChanged += (_, _) => { Program._config.HapticSectorChange = chkSectorChange.Checked; };
+
+            var chkKeyType = new CheckBox { Text = "圓形鍵盤確定按鍵 (HapticKeyType)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticKeyType, Margin = new Padding(0, 0, 0, 4) };
+            chkKeyType.CheckedChanged += (_, _) => { Program._config.HapticKeyType = chkKeyType.Checked; };
+
+            var chkStickSnap = new CheckBox { Text = "左搖桿磁吸方向對齊 (HapticStickSnap)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticStickSnap, Margin = new Padding(0, 0, 0, 4) };
+            chkStickSnap.CheckedChanged += (_, _) => { Program._config.HapticStickSnap = chkStickSnap.Checked; };
+
+            var chkGestureStroke = new CheckBox { Text = "手勢新增筆劃 (HapticGestureStroke)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticGestureStroke, Margin = new Padding(0, 0, 0, 4) };
+            chkGestureStroke.CheckedChanged += (_, _) => { Program._config.HapticGestureStroke = chkGestureStroke.Checked; };
+
+            var chkGestureCommit = new CheckBox { Text = "手勢完成確認 (HapticGestureCommit)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticGestureCommit, Margin = new Padding(0, 0, 0, 4) };
+            chkGestureCommit.CheckedChanged += (_, _) => { Program._config.HapticGestureCommit = chkGestureCommit.Checked; };
+
+            var chkStateToggle = new CheckBox { Text = "手動暫停/啟動切換 (HapticStateToggle)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticStateToggle, Margin = new Padding(0, 0, 0, 4) };
+            chkStateToggle.CheckedChanged += (_, _) => { Program._config.HapticStateToggle = chkStateToggle.Checked; };
+
+            hapticsFlow.Controls.Add(chkHaptics);
+            hapticsFlow.Controls.Add(lblIntensity);
+            hapticsFlow.Controls.Add(tbIntensity);
+            hapticsFlow.Controls.Add(chkSectorChange);
+            hapticsFlow.Controls.Add(chkKeyType);
+            hapticsFlow.Controls.Add(chkStickSnap);
+            hapticsFlow.Controls.Add(chkGestureStroke);
+            hapticsFlow.Controls.Add(chkGestureCommit);
+            hapticsFlow.Controls.Add(chkStateToggle);
+
+            groupHaptics.Controls.Add(hapticsFlow);
+            mainFlow.Controls.Add(groupHaptics);
+
+            var liveTimer = new System.Windows.Forms.Timer { Interval = 33 };
+            liveTimer.Tick += (s, e) =>
+            {
+                try
+                {
+                    if (page.IsDisposed) return;
+                    panelLeft.Invalidate();
+                    panelRight.Invalidate();
+                    panelTriggers.Invalidate();
+
+                    lblPitch.Text = $"Pitch: {Program.LiveGyroPitch,6:F2} °/s";
+                    lblRoll.Text = $"Roll:  {Program.LiveGyroRoll,6:F2} °/s";
+                    lblYaw.Text = $"Yaw:   {Program.LiveGyroYaw,6:F2} °/s";
+
+                    var bat = Program.GetCurrentBatteryStatus();
+                    if (bat.Connected)
+                    {
+                        lblBattery.Text = $"裝置: {bat.DeviceName}\n電量: {bat.Percentage}% ({bat.LevelText}){(bat.IsCharging ? " [充電中]" : "")}";
+                    }
+                    else
+                    {
+                        lblBattery.Text = "裝置: 未連接手把";
+                    }
+                }
+                catch { }
+            };
+
+            page.HandleCreated += (s, e) => liveTimer.Start();
+            page.HandleDestroyed += (s, e) => { liveTimer.Stop(); liveTimer.Dispose(); };
+
+            page.Controls.Add(mainFlow);
+            return page;
+        }
+
+        private class DoubleBufferedPanel : Panel
+        {
+            public DoubleBufferedPanel()
+            {
+                DoubleBuffered = true;
+                ResizeRedraw = true;
+            }
         }
 
         private class ControllerItem

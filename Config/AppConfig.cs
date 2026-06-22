@@ -215,6 +215,16 @@ namespace JoyGlide
 
         public List<GameModeComboMapping> GameModeMappings { get; set; } = new();
 
+        // Haptic Rumble settings
+        public bool EnableHaptics { get; set; } = true;
+        public double HapticIntensity { get; set; } = 0.5;
+        public bool HapticSectorChange { get; set; } = true;
+        public bool HapticKeyType { get; set; } = true;
+        public bool HapticStickSnap { get; set; } = false;
+        public bool HapticGestureStroke { get; set; } = true;
+        public bool HapticGestureCommit { get; set; } = true;
+        public bool HapticStateToggle { get; set; } = true;
+
         // Gyro Mouse settings
         public bool EnableGyroMouse { get; set; } = false;
         // Pixels of cursor movement per degree of device rotation (per axis).

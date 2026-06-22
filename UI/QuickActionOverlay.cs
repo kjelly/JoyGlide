@@ -111,6 +111,18 @@ namespace JoyGlide
             using var titleBrush = new SolidBrush(Color.FromArgb(210, 210, 240));
             g.DrawString("⚡ 快速鍵", titleFont, titleBrush, PAD, 10);
 
+            // Draw battery status on the top right
+            var battery = Program.GetCurrentBatteryStatus();
+            if (battery.Connected)
+            {
+                string batteryText = $"🔋 {battery.Percentage}% ({battery.LevelText})";
+                if (battery.IsCharging) batteryText += " [⚡]";
+                using var batFont = new Font("Segoe UI", 9F, FontStyle.Regular);
+                using var batBrush = new SolidBrush(Color.FromArgb(140, 140, 170));
+                var batSize = g.MeasureString(batteryText, batFont);
+                g.DrawString(batteryText, batFont, batBrush, Width - PAD - batSize.Width, 12);
+            }
+
             // Title separator
             using var sepPen = new Pen(Color.FromArgb(55, 55, 80));
             g.DrawLine(sepPen, PAD, TITLE_H - 5, Width - PAD, TITLE_H - 5);

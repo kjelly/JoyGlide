@@ -264,6 +264,22 @@ namespace JoyGlide
         private static bool _ckRbReleased = true;
 
 
+        // Live controller status (for visual monitor)
+        internal static short LiveLX = 0;
+        internal static short LiveLY = 0;
+        internal static short LiveRX = 0;
+        internal static short LiveRY = 0;
+        internal static byte LiveLT = 0;
+        internal static byte LiveRT = 0;
+        internal static double LiveGyroPitch = 0.0;
+        internal static double LiveGyroRoll = 0.0;
+        internal static double LiveGyroYaw = 0.0;
+
+        // Switch Pro Controller Battery tracking
+        internal static int _switchBatteryPercentage = 100;
+        internal static string _switchBatteryLevelText = "滿電量 (Full)";
+        internal static bool _switchBatteryCharging = false;
+
         private static readonly object _logLock = new object();
         internal static void Log(string message)
         {
@@ -277,6 +293,135 @@ namespace JoyGlide
                 }
             }
             catch { }
+        }
+
+        private static readonly object _rumbleLock = new object();
+        private static DateTime _rumbleUntil = DateTime.MinValue;
+
+        internal static void TriggerHapticRumble(ushort leftSpeed, ushort rightSpeed, int durationMs)
+        {
+            if (!_config.EnableHaptics) return;
+
+            double intensity = Math.Clamp(_config.HapticIntensity, 0.0, 1.0);
+            leftSpeed = (ushort)(leftSpeed * intensity);
+            rightSpeed = (ushort)(rightSpeed * intensity);
+
+            lock (_rumbleLock)
+            {
+                _rumbleUntil = DateTime.UtcNow.AddMilliseconds(durationMs);
+            }
+
+            for (uint i = 0; i < 4; i++)
+            {
+                if (IsControllerEnabled($"XInput #{i + 1}"))
+                {
+                    try
+                    {
+                        var vib = new XInputNative.XINPUT_VIBRATION
+                        {
+                            wLeftMotorSpeed = leftSpeed,
+                            wRightMotorSpeed = rightSpeed
+                        };
+                        XInputNative.XInputSetState(i, ref vib);
+                    }
+                    catch { }
+                }
+            }
+
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(durationMs);
+                lock (_rumbleLock)
+                {
+                    if (DateTime.UtcNow < _rumbleUntil)
+                        return;
+                }
+                for (uint i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        var vib = new XInputNative.XINPUT_VIBRATION { wLeftMotorSpeed = 0, wRightMotorSpeed = 0 };
+                        XInputNative.XInputSetState(i, ref vib);
+                    }
+                    catch { }
+                }
+            });
+        }
+
+        public struct BatteryStatusInfo
+        {
+            public bool Connected;
+            public string DeviceName;
+            public string LevelText;
+            public int Percentage;
+            public bool IsCharging;
+        }
+
+        internal static BatteryStatusInfo GetCurrentBatteryStatus()
+        {
+            for (uint i = 0; i < 4; i++)
+            {
+                if (IsControllerEnabled($"XInput #{i + 1}"))
+                {
+                    XInputNative.XINPUT_STATE xiState;
+                    if (XInputNative.XInputGetState(i, out xiState) == 0)
+                    {
+                        XInputNative.XINPUT_BATTERY_INFORMATION batInfo;
+                        if (XInputNative.XInputGetBatteryInformation(i, XInputNative.BATTERY_DEVTYPE_GAMEPAD, out batInfo) == 0)
+                        {
+                            if (batInfo.BatteryType == XInputNative.BATTERY_TYPE_DISCONNECTED)
+                                continue;
+
+                            var info = new BatteryStatusInfo
+                            {
+                                Connected = true,
+                                DeviceName = $"XInput #{i + 1}"
+                            };
+
+                            if (batInfo.BatteryType == XInputNative.BATTERY_TYPE_WIRED)
+                            {
+                                info.LevelText = "有線連接";
+                                info.Percentage = 100;
+                                info.IsCharging = false;
+                            }
+                            else
+                            {
+                                info.Percentage = batInfo.BatteryLevel switch
+                                {
+                                    XInputNative.BATTERY_LEVEL_EMPTY => 5,
+                                    XInputNative.BATTERY_LEVEL_LOW => 25,
+                                    XInputNative.BATTERY_LEVEL_MEDIUM => 60,
+                                    XInputNative.BATTERY_LEVEL_FULL => 95,
+                                    _ => -1
+                                };
+                                info.LevelText = batInfo.BatteryLevel switch
+                                {
+                                    XInputNative.BATTERY_LEVEL_EMPTY => "電量空 (Empty)",
+                                    XInputNative.BATTERY_LEVEL_LOW => "電量低 (Low)",
+                                    XInputNative.BATTERY_LEVEL_MEDIUM => "中等 (Medium)",
+                                    XInputNative.BATTERY_LEVEL_FULL => "滿電量 (Full)",
+                                    _ => "未知"
+                                };
+                            }
+                            return info;
+                        }
+                    }
+                }
+            }
+
+            if (_switchStateConnected)
+            {
+                return new BatteryStatusInfo
+                {
+                    Connected = true,
+                    DeviceName = "Switch Pro (HID)",
+                    LevelText = _switchBatteryLevelText,
+                    Percentage = _switchBatteryPercentage,
+                    IsCharging = _switchBatteryCharging
+                };
+            }
+
+            return new BatteryStatusInfo { Connected = false, DeviceName = "無控制器" };
         }
 
         // Low-Level Keyboard Hook
@@ -725,6 +870,8 @@ namespace JoyGlide
                 _lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
                 _lastLearnedConfigWriteTime = File.Exists(LearnedConfigFilePath) ? File.GetLastWriteTime(LearnedConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
+                DateTime lastBatteryCheck = DateTime.MinValue;
+                bool lastLowBatteryNotified = false;
                 long lastConfigFlushTickMs = 0;
                 long lastLearnedFlushTickMs = 0;
 
@@ -764,6 +911,33 @@ namespace JoyGlide
                     {
                         UpdateGHelperStatus();
                         lastGHelperCheck = DateTime.UtcNow;
+                    }
+
+                    // 2b. Poll battery status (every 30 seconds)
+                    if ((DateTime.UtcNow - lastBatteryCheck).TotalSeconds >= 30)
+                    {
+                        lastBatteryCheck = DateTime.UtcNow;
+                        var battery = GetCurrentBatteryStatus();
+                        if (battery.Connected)
+                        {
+                            if (battery.Percentage > 0 && battery.Percentage <= 20 && !battery.IsCharging)
+                            {
+                                if (!lastLowBatteryNotified)
+                                {
+                                    lastLowBatteryNotified = true;
+                                    _uiSyncContext?.Post(o => _trayContext?.ShowLowBatteryNotification(battery.DeviceName, battery.LevelText, battery.Percentage), null);
+                                }
+                            }
+                            else
+                            {
+                                lastLowBatteryNotified = false;
+                            }
+                        }
+                        else
+                        {
+                            lastLowBatteryNotified = false;
+                        }
+                        _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
                     }
 
                     // 3. Read Controller State from all connected controllers
@@ -1033,12 +1207,16 @@ namespace JoyGlide
                                 TransitionTo(Direction.None);
                                 ReleaseAllButtons();
 
-                                // Sound beep feedback
+                                // Sound beep and haptic feedback
                                 try
                                 {
                                     Console.Beep(_manualSuspend ? 800 : 1200, 250);
                                 }
                                 catch { }
+                                if (_config.HapticStateToggle)
+                                {
+                                    TriggerHapticRumble(35000, 35000, 200);
+                                }
 
                                 // Tell UI thread to update tray icon
                                 _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
@@ -1209,6 +1387,13 @@ namespace JoyGlide
                                 }
                             }
                         }
+
+                        LiveLX = state.Gamepad.sThumbLX;
+                        LiveLY = state.Gamepad.sThumbLY;
+                        LiveRX = state.Gamepad.sThumbRX;
+                        LiveRY = state.Gamepad.sThumbRY;
+                        LiveLT = state.Gamepad.bLeftTrigger;
+                        LiveRT = state.Gamepad.bRightTrigger;
 
                         // Process Game Mode Combination Mappings (Always processed to ensure release is caught)
                         ProcessGameModeCombos(state.Gamepad.wButtons);
@@ -2265,6 +2450,10 @@ namespace JoyGlide
 
             if (_currentDir != Direction.None)
             {
+                if (_config.HapticStickSnap)
+                {
+                    TriggerHapticRumble(18000, 18000, 30);
+                }
                 if (_lockedAxis == AxisPreference.None)
                 {
                     _lockedAxis = (_currentDir == Direction.Left || _currentDir == Direction.Right)
@@ -2740,6 +2929,7 @@ namespace JoyGlide
         {
             if (!_config.EnableAllyGyro || !AllyGyro.Instance.Available)
             {
+                LiveGyroPitch = LiveGyroRoll = LiveGyroYaw = 0;
                 _lastGyroTickMs = 0;
                 _allyGyroPipeline.Reset();
                 return;
@@ -2748,13 +2938,21 @@ namespace JoyGlide
             // Activation gate: LT pressed to the bottom (unless disabled in config).
             if (_config.AllyGyroRequireLtBottom && _currentLtVal < _config.TriggerHardThreshold)
             {
+                LiveGyroPitch = LiveGyroRoll = LiveGyroYaw = 0;
                 _lastGyroTickMs = 0;        // reset dt so re-activation doesn't jump
                 _allyGyroPipeline.Reset();
                 return;
             }
 
             if (!AllyGyro.Instance.TryGetVelocity(out double pitchX, out double rollY, out double yawZ))
+            {
+                LiveGyroPitch = LiveGyroRoll = LiveGyroYaw = 0;
                 return;
+            }
+
+            LiveGyroPitch = pitchX;
+            LiveGyroRoll = rollY;
+            LiveGyroYaw = yawZ;
 
             // Real elapsed time since the previous gyro frame (seconds).
             long now = Environment.TickCount64;
@@ -2972,6 +3170,10 @@ namespace JoyGlide
                         st.PrevDir = dir;
                         st.Sequence.Clear();
                         st.Sequence.Add(dir);
+                        if (_config.HapticGestureStroke)
+                        {
+                            TriggerHapticRumble(25000, 25000, 30);
+                        }
                         st.PeakMag = mag;
                         st.PeakNx = (float)nx;
                         st.PeakNy = (float)ny;
@@ -3005,6 +3207,10 @@ namespace JoyGlide
                     {
                         st.PrevDir = dir;
                         st.Sequence.Add(dir);
+                        if (_config.HapticGestureStroke)
+                        {
+                            TriggerHapticRumble(25000, 25000, 30);
+                        }
                         _uiSyncContext?.Post(_ =>
                         {
                             try { _stickGestureOverlay?.AppendSegment(which, dir); }
@@ -3126,6 +3332,10 @@ namespace JoyGlide
                 {
                     ParseButtonAction(action);
                     Log($"[Gesture] {which} executing: Action={action.Action} VKs=[{string.Join(",", action.ParsedVirtualKeys)}] _layer2Active={_layer2Active}");
+                    if (_config.HapticGestureCommit)
+                    {
+                        TriggerHapticRumble(45000, 45000, 80);
+                    }
                     ExecuteButtonAction(action, true);
                     ExecuteButtonAction(action, false);
                     label = string.IsNullOrEmpty(action.Label) ? action.Action : action.Label;
@@ -4044,6 +4254,10 @@ namespace JoyGlide
 
             if (ring != _ckPrevRing || sector != _ckPrevSector)
             {
+                if (ring != -1 && sector != -1 && _config.HapticSectorChange)
+                {
+                    TriggerHapticRumble(15000, 15000, 25);
+                }
                 _ckPrevRing = ring;
                 _ckPrevSector = sector;
                 _uiSyncContext?.Post(_ => _customKeyboardOverlay?.UpdateSelection(ring, sector), null);
@@ -4093,6 +4307,10 @@ namespace JoyGlide
             if (a && !_ckPrevA)
             {
                 _prevButtonStates["A"] = true;
+                if (ring != -1 && sector != -1 && _config.HapticKeyType)
+                {
+                    TriggerHapticRumble(40000, 40000, 50);
+                }
                 _uiSyncContext?.Post(_ => _customKeyboardOverlay?.TypeSelectedKey(), null);
             }
 
@@ -5712,6 +5930,27 @@ namespace JoyGlide
                         if (data.Length >= 49 && data[0] == 0x30)
                         {
                             consecutiveNon30Reports = 0;
+                            // Decode battery info from data[2]
+                            byte batByte = data[2];
+                            int batLevel = (batByte >> 4) & 0x0F;
+                            _switchBatteryCharging = (batByte & 0x10) != 0 || (batByte & 0x01) != 0;
+                            _switchBatteryPercentage = batLevel switch
+                            {
+                                >= 8 => 100,
+                                >= 6 => 70,
+                                >= 4 => 30,
+                                >= 2 => 10,
+                                _ => 2
+                            };
+                            _switchBatteryLevelText = batLevel switch
+                            {
+                                >= 8 => "滿電量 (Full)",
+                                >= 6 => "中等 (Medium)",
+                                >= 4 => "電量低 (Low)",
+                                >= 2 => "電量極低 (Critical)",
+                                _ => "電量空 (Empty)"
+                            };
+
                             // Decode buttons
                             byte b3 = data[3];
                             byte b4 = data[4];
@@ -5915,6 +6154,10 @@ namespace JoyGlide
                                     double rollDps = calRoll * SwitchDpsPerLsb;
                                     double pitchDps = calPitch * SwitchDpsPerLsb;
                                     double yawDps = calYaw * SwitchDpsPerLsb;
+
+                                    LiveGyroPitch = pitchDps;
+                                    LiveGyroRoll = rollDps;
+                                    LiveGyroYaw = yawDps;
 
                                     // Horizontal source: Player space mixes yaw + roll so turning
                                     // works at any device tilt; otherwise pure Yaw (or Roll).
