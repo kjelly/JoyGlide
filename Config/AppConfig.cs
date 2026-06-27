@@ -288,6 +288,12 @@ namespace JoyGlide
         // for Bluetooth controllers that don't speak XInput.
         public DInputConfig DInput { get; set; } = new();
 
+        // When false (default), high-frequency diagnostic logging (per-tick
+        // keyboard/OSK detection, trigger value changes, etc.) is suppressed so
+        // helper_log.txt stays small and the hot polling loop does less disk I/O.
+        // Turn on only when debugging a specific issue.
+        public bool EnableVerboseLogging { get; set; } = false;
+
         [JsonIgnore]
         public Dictionary<Direction, KeyMapping> ActiveKeys { get; set; } = new();
     }

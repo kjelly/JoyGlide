@@ -144,6 +144,9 @@ namespace JoyGlide
         private static byte _modeBeforeKeyboardOverride = 3;
         private static byte _currentLtVal = 0;
         private static byte _currentRtVal = 0;
+        // Which path is currently feeding controller input, so an XInput<->DInput
+        // mode flip (e.g. the Ally dropping out of Gamepad mode) is visible in the log.
+        private static string _lastInputSource = "";
         // Per-trigger state that abstracts analog-vs-digital trigger hardware so LT
         // and RT behave identically across controllers (see TriggerState). On a
         // digital trigger (Switch ZL/ZR) intensity is graduated by hold-time and the
@@ -281,6 +284,12 @@ namespace JoyGlide
         internal static bool _switchBatteryCharging = false;
 
         private static readonly object _logLock = new object();
+        private const string LogFilePath = "helper_log.txt";
+        // Cap the active log at ~10 MB; when exceeded, roll it to helper_log.old.txt
+        // (keeping one previous file) so the log can never grow without bound the
+        // way it used to (the old file reached 160+ MB and slowed the hot loop).
+        private const long MaxLogBytes = 10L * 1024 * 1024;
+
         internal static void Log(string message)
         {
             string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
@@ -289,10 +298,37 @@ namespace JoyGlide
             {
                 lock (_logLock)
                 {
-                    File.AppendAllText("helper_log.txt", formatted + Environment.NewLine);
+                    RollLogIfNeeded();
+                    File.AppendAllText(LogFilePath, formatted + Environment.NewLine);
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Verbose/diagnostic logging — only written when EnableVerboseLogging is
+        /// on. Use this for any message emitted on the polling hot path so a normal
+        /// session does not flood the log or pay the disk-I/O cost every tick.
+        /// </summary>
+        internal static void LogVerbose(string message)
+        {
+            if (!_config.EnableVerboseLogging) return;
+            Log(message);
+        }
+
+        // Must be called while holding _logLock.
+        private static void RollLogIfNeeded()
+        {
+            try
+            {
+                var fi = new FileInfo(LogFilePath);
+                if (!fi.Exists || fi.Length < MaxLogBytes) return;
+
+                string old = LogFilePath.Replace(".txt", ".old.txt");
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(LogFilePath, old);
+            }
+            catch { /* best-effort: never let logging break the app */ }
         }
 
         private static readonly object _rumbleLock = new object();
@@ -767,6 +803,11 @@ namespace JoyGlide
             _pollingThread.Start();
             Log("Controller polling thread started.");
 
+            // Watchdog: if the polling thread ever dies despite per-iteration
+            // recovery, restart it automatically so key mapping comes back on its
+            // own instead of forcing the user to restart the whole application.
+            StartPollWatchdog();
+
             // Start the background HID listener thread
             _hidListenerThread = new Thread(ListenAsusHidLoop);
             _hidListenerThread.IsBackground = true;
@@ -860,6 +901,46 @@ namespace JoyGlide
             target.Gamepad.sThumbRY = MergeAxis(target.Gamepad.sThumbRY, source.Gamepad.sThumbRY);
         }
 
+        private static Thread? _pollWatchdogThread;
+
+        /// <summary>
+        /// Periodically verifies the controller polling thread is still alive and
+        /// restarts it if it has died. Defence-in-depth on top of the per-iteration
+        /// recovery inside PollControllerLoop: even a catastrophic failure can no
+        /// longer leave key mapping permanently dead until an app restart.
+        /// </summary>
+        private static void StartPollWatchdog()
+        {
+            _pollWatchdogThread = new Thread(() =>
+            {
+                while (_running)
+                {
+                    try
+                    {
+                        Thread.Sleep(2000);
+                        if (!_running) break;
+
+                        var t = _pollingThread;
+                        if (t != null && !t.IsAlive)
+                        {
+                            Log("[Watchdog] Polling thread is not alive — restarting it.");
+                            try { ReleaseAllButtons(); } catch { }
+                            var restarted = new Thread(PollControllerLoop) { IsBackground = true };
+                            _pollingThread = restarted;
+                            restarted.Start();
+                            Log("[Watchdog] Polling thread restarted.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"[Watchdog] error: {ex.Message}");
+                    }
+                }
+            })
+            { IsBackground = true };
+            _pollWatchdogThread.Start();
+        }
+
         private static void PollControllerLoop()
         {
             try
@@ -877,6 +958,8 @@ namespace JoyGlide
 
                 while (_running)
                 {
+                    try
+                    {
                     // 1. Check if config file was modified externally
                     if (File.Exists(ConfigFilePath))
                     {
@@ -977,6 +1060,12 @@ namespace JoyGlide
                         state.Gamepad.sThumbRY = nry;
                     }
 
+                    // Snapshot whether XInput supplied a controller this tick (before
+                    // DInput/Switch can also set `connected`), plus a flag the DInput
+                    // loop sets when it actually reads the Ally. Together they tell us
+                    // which path is live so we can log XInput<->DInput source switches.
+                    bool xinputConnected = connected;
+                    bool allyViaDInput = false;
 
                     // --- Read from DInput controllers ---
                     if ((DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
@@ -1004,9 +1093,19 @@ namespace JoyGlide
                                 if (_diDevices.Any(x => x.Guid == info.Guid))
                                     continue;
 
-                                // Skip ROG Ally built-in controller
-                                if (info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
-                                    info.Name.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase))
+                                // The ROG Ally built-in gamepad normally arrives via
+                                // XInput; when it does, it ALSO enumerates here as a
+                                // DInput device, so we skip it to avoid double input.
+                                // BUT when the Ally is in a mode where XInput sees nothing
+                                // (every slot returns ERROR_DEVICE_NOT_CONNECTED), DInput
+                                // is the ONLY way to read it — skipping unconditionally
+                                // then leaves the controller completely dead and no key
+                                // mapping fires. So only skip the Ally while an XInput
+                                // controller is actually connected this tick; otherwise
+                                // fall through and read it via DInput.
+                                bool isAlly = info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
+                                              info.Name.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase);
+                                if (isAlly && connected)
                                 {
                                     continue;
                                 }
@@ -1058,6 +1157,14 @@ namespace JoyGlide
                                 continue;
                             }
 
+                            // If the Ally has (re)entered XInput/Gamepad mode this tick,
+                            // it is already being read via XInput above. Don't also read
+                            // its lingering DInput interfaces or every input doubles.
+                            if (dev.IsAsusAllyController && connected)
+                            {
+                                continue;
+                            }
+
                             var diState = dev.GetState(
                                 _dinputDeadzone,
                                 _diMapLX, _diMapLY,
@@ -1067,6 +1174,7 @@ namespace JoyGlide
 
                             if (diState.Connected)
                             {
+                                if (dev.IsAsusAllyController) allyViaDInput = true;
                                 XInputNative.XINPUT_STATE diStateConverted = default;
                                 if (!_dinputLStickCals.TryGetValue(dev.Guid, out var diLCal))
                                 {
@@ -1179,6 +1287,19 @@ namespace JoyGlide
                         {
                             MergeState(ref state, switchStateCopy);
                         }
+                    }
+
+                    // Log when the live input source changes (XInput <-> DInput Ally
+                    // <-> other <-> none). One line per transition, so a future mode
+                    // flip is obvious in the log without flooding it every tick.
+                    string inputSource = xinputConnected ? "XInput"
+                                       : allyViaDInput ? "DInput(Ally)"
+                                       : connected ? "Other"
+                                       : "None";
+                    if (inputSource != _lastInputSource)
+                    {
+                        Log($"[Source] Controller input source: '{_lastInputSource}' -> '{inputSource}' (XInput={xinputConnected}, AllyDInput={allyViaDInput})");
+                        _lastInputSource = inputSource;
                     }
 
                     _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
@@ -1605,10 +1726,26 @@ namespace JoyGlide
                     // Slow down polling if disconnected or inactive to preserve battery
                     // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
                     Thread.Sleep((connected && _mappingActive) ? 10 : 50);
+                    }
+                    catch (Exception iterEx)
+                    {
+                        // A single bad iteration — a transient P/Invoke / COM / IO
+                        // failure (stale window handle, lost DInput device, slow disk,
+                        // etc.) — must NOT kill the polling thread. Previously the
+                        // try/catch wrapped the whole loop, so one throw ended the
+                        // thread for good and key mapping silently died until the app
+                        // was restarted. Recover this iteration and keep polling.
+                        try { ReleaseAllButtons(); } catch { }
+                        Log($"[PollLoop] Recovered from iteration exception: {iterEx}");
+                        try { Thread.Sleep(50); } catch { }
+                    }
                 }
             }
             catch (Exception ex)
             {
+                // Last-resort backstop. With per-iteration recovery above this should
+                // never fire, but if it does the watchdog (StartPollWatchdog) will
+                // notice the dead thread and restart it instead of needing a restart.
                 Log($"FATAL exception in PollControllerLoop: {ex}");
             }
         }
@@ -1788,7 +1925,8 @@ namespace JoyGlide
         private static bool TryFindVisibleOskHwnd(out IntPtr hwnd)
         {
             hwnd = IntPtr.Zero;
-            bool logThisTick = (DateTime.UtcNow - _lastOskLogTime).TotalMilliseconds >= 2000;
+            bool logThisTick = _config.EnableVerboseLogging
+                && (DateTime.UtcNow - _lastOskLogTime).TotalMilliseconds >= 2000;
             try
             {
                 if (logThisTick)
@@ -3569,7 +3707,7 @@ namespace JoyGlide
             if (_lastTriggerValue.TryGetValue(name, out byte prev) && prev == value) return;
             _lastTriggerValue[name] = value;
             if (value > 0 || (prev > 0))   // log press and release
-                Log($"[Trigger] {name} = {value}");
+                LogVerbose($"[Trigger] {name} = {value}");
         }
 
         /// <summary>

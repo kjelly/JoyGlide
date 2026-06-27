@@ -168,6 +168,7 @@ namespace JoyGlide
 
         public static void MoveMouse(int deltaX, int deltaY)
         {
+            Program.LogVerbose($"[MoveMouse] dx={deltaX} dy={deltaY}");
             INPUT[] inputs = new INPUT[1];
             inputs[0] = new INPUT
             {

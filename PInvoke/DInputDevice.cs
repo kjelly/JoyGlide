@@ -496,6 +496,7 @@ namespace JoyGlide
         private int _numButtons;
         private bool _loggedTriggerAutoDetect;
         private DateTime _lastStateHrLogTime = DateTime.MinValue;
+        private long _lastAxisDiagMs;
 
         public bool IsConnected => _device != null;
 
@@ -613,6 +614,18 @@ namespace JoyGlide
                 {
                     _numButtons = (int)caps.dwButtons;
                     Program.Log($"[DInput] Device \"{productName}\" capabilities: Axes={caps.dwAxes}, Buttons={caps.dwButtons}, POVs={caps.dwPOVs}");
+
+                    // Some devices (notably the ROG Ally) expose several DInput
+                    // interface collections for one physical pad; only one carries
+                    // the real axes/buttons and the rest report Axes=0 (and sometimes
+                    // garbage button counts). Reject the axis-less phantom interfaces
+                    // so we don't poll and merge junk — a real gamepad always has axes.
+                    if (caps.dwAxes == 0)
+                    {
+                        Program.Log($"[DInput] Rejecting \"{productName}\" ({guid}) — no axes (phantom interface).");
+                        dev.ReleaseComRef();
+                        return false;
+                    }
                 }
                 else
                 {
@@ -731,6 +744,18 @@ namespace JoyGlide
                 // --- Map axes ---
                 AutoDetectRightStick(ref mapRX, ref mapRY);
 
+                // The ROG (Xbox) Ally's DInput interface puts the RIGHT STICK on
+                // Rx (horizontal) and Z (vertical). Rz/Ry are non-stick half-range
+                // axes, so the generic config default (RX=Z, RY=Rz) maps the vertical
+                // onto a dead axis and treats Z as horizontal — exactly the "up/down
+                // moves the cursor left/right, left/right does nothing" symptom.
+                // Measured empirically: only Z and Rx sweep the full 0..65535 range.
+                if (IsAsusAllyController)
+                {
+                    mapRX = AxisSource.Rx;
+                    mapRY = AxisSource.Z;
+                }
+
                 // Auto-detect triggers if they are configured as None
                 if (mapLT == AxisSource.None && mapRT == AxisSource.None)
                 {
@@ -748,9 +773,14 @@ namespace JoyGlide
                 }
 
                 result.sThumbLX = MapAxis(js, mapLX, deadzone);
-                result.sThumbLY = MapAxis(js, mapLY, deadzone);
                 result.sThumbRX = MapAxis(js, mapRX, deadzone);
-                result.sThumbRY = MapAxis(js, mapRY, deadzone);
+                // DirectInput Y axes are positive-DOWN, but XInput — and the entire
+                // downstream pipeline (right-stick mouse, left-stick arrows) — assume
+                // positive-UP. Negate the Y axes so a pad read over DInput behaves
+                // identically to the same pad over XInput; otherwise pushing the right
+                // stick up moves the cursor DOWN (inverted vertical aim).
+                result.sThumbLY = InvertAxis(MapAxis(js, mapLY, deadzone));
+                result.sThumbRY = InvertAxis(MapAxis(js, mapRY, deadzone));
 
                 // --- Triggers ---
                 if (mapLT != AxisSource.None)
@@ -826,6 +856,21 @@ namespace JoyGlide
                     wButtons |= PovToDpadButtons(js.rgdwPOV[0]);
 
                 result.wButtons = wButtons;
+
+                // Diagnostic: when the stick is clearly being pushed, dump the raw
+                // axes (gated behind verbose logging so it never floods a normal
+                // session). Useful for mapping which physical direction drives which
+                // DInput axis on an unfamiliar controller.
+                int dX = Math.Abs(js.lX - 32767), dY = Math.Abs(js.lY - 32767), dZ = Math.Abs(js.lZ - 32767);
+                int dRx = Math.Abs(js.lRx - 32767), dRy = Math.Abs(js.lRy - 32767), dRz = Math.Abs(js.lRz - 32767);
+                int maxDev = Math.Max(Math.Max(Math.Max(dX, dY), Math.Max(dZ, dRx)), Math.Max(dRy, dRz));
+                long nowMs = Environment.TickCount64;
+                if (maxDev > 12000 && nowMs - _lastAxisDiagMs >= 150)
+                {
+                    _lastAxisDiagMs = nowMs;
+                    Program.LogVerbose($"[AxisDiag] X={js.lX} Y={js.lY} Z={js.lZ} Rx={js.lRx} Ry={js.lRy} Rz={js.lRz}");
+                }
+
                 return result;
             }
             catch (Exception ex)
@@ -961,6 +1006,10 @@ namespace JoyGlide
                 _ => 32767,
             };
         }
+
+        // Flip an axis value, guarding against short.MinValue (-32768) overflow.
+        // MapAxis only ever returns -32767..32767, but stay safe regardless.
+        private static short InvertAxis(short v) => v == short.MinValue ? short.MaxValue : (short)(-v);
 
         private short MapAxis(in DIJOYSTATE2 js, AxisSource src, int deadzone)
         {
