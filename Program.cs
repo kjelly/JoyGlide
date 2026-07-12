@@ -147,6 +147,8 @@ namespace JoyGlide
         // Which path is currently feeding controller input, so an XInput<->DInput
         // mode flip (e.g. the Ally dropping out of Gamepad mode) is visible in the log.
         private static string _lastInputSource = "";
+        // Throttle for the heavy diagnostic snapshot taken on source transitions.
+        private static long _lastCtrlDiagMs = -100000;
         // Per-trigger state that abstracts analog-vs-digital trigger hardware so LT
         // and RT behave identically across controllers (see TriggerState). On a
         // digital trigger (Switch ZL/ZR) intensity is graduated by hold-time and the
@@ -329,6 +331,81 @@ namespace JoyGlide
                 File.Move(LogFilePath, old);
             }
             catch { /* best-effort: never let logging break the app */ }
+        }
+
+        /// <summary>
+        /// Snapshot the system state around a controller input-source transition
+        /// (XInput &lt;-&gt; DInput &lt;-&gt; none). Records the foreground app, the live
+        /// XInput slots, the Ally's USB driver binding + whether its XInput interface
+        /// (MI_05&amp;IG_00) is still present, and which controller-grabbing programs are
+        /// running — so when the Ally drops out of XInput we can see exactly what took
+        /// it. Runs off the poll thread (the WMI query can take ~1s).
+        /// </summary>
+        internal static void CaptureControllerDiagnostics(string transition)
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine($"[CtrlDiag] ===== source transition {transition} =====");
+
+                // Foreground app (what was focused at the moment the source changed)
+                IntPtr fg = GetForegroundWindow();
+                GetWindowThreadProcessId(fg, out uint fgPid);
+                string fgName = "";
+                try { if (fgPid != 0) fgName = System.Diagnostics.Process.GetProcessById((int)fgPid).ProcessName; } catch { }
+                var titleSb = new StringBuilder(256);
+                GetWindowText(fg, titleSb, titleSb.Capacity);
+                sb.AppendLine($"[CtrlDiag] Foreground: pid={fgPid} name={fgName} title='{titleSb}'");
+
+                // Live XInput slots
+                var slots = new List<string>();
+                for (uint i = 0; i < 4; i++)
+                    slots.Add(XInputNative.XInputGetState(i, out _) == 0 ? $"#{i}=ON" : $"#{i}=off");
+                sb.AppendLine("[CtrlDiag] XInput slots: " + string.Join(" ", slots));
+
+                // Controller-grabbing programs that may have claimed the pad
+                string[] suspects = { "steam", "steamwebhelper", "GameBar", "GameBarFTServer",
+                    "XboxPcApp", "GameInputSvc", "gamingservices", "ArmouryCrate.Service",
+                    "ArmouryCrateSE", "ArmourySwAgent", "AsusAppService", "GHelper" };
+                var running = new List<string>();
+                foreach (var s in suspects)
+                {
+                    try { if (System.Diagnostics.Process.GetProcessesByName(s).Length > 0) running.Add(s); } catch { }
+                }
+                sb.AppendLine("[CtrlDiag] Controller-grabber processes running: " + string.Join(", ", running));
+
+                // PnP state of the Ally: how many interfaces are present, whether the
+                // XInput interface (IG_00) survived, and what driver is bound to MI_05.
+                try
+                {
+                    int count = 0; bool ig00 = false;
+                    using (var s = new System.Management.ManagementObjectSearcher(
+                        "SELECT DeviceID FROM Win32_PnPEntity WHERE DeviceID LIKE '%VID_0B05&PID_1B4C%'"))
+                    {
+                        foreach (System.Management.ManagementObject mo in s.Get())
+                        {
+                            count++;
+                            string did = (mo["DeviceID"] as string) ?? "";
+                            if (did.Contains("IG_00")) ig00 = true;
+                        }
+                    }
+                    sb.AppendLine($"[CtrlDiag] Ally PnP interfaces present: {count}, XInput interface (MI_05&IG_00) present: {ig00}");
+
+                    using (var s = new System.Management.ManagementObjectSearcher(
+                        "SELECT InfName, DriverProviderName, DriverVersion FROM Win32_PnPSignedDriver WHERE DeviceID LIKE '%VID_0B05&PID_1B4C&MI_05%'"))
+                    {
+                        foreach (System.Management.ManagementObject mo in s.Get())
+                            sb.AppendLine($"[CtrlDiag] MI_05 driver: inf={mo["InfName"]} provider={mo["DriverProviderName"]} ver={mo["DriverVersion"]}");
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine($"[CtrlDiag] PnP/WMI query failed: {ex.Message}"); }
+
+                Log(sb.ToString().TrimEnd());
+            }
+            catch (Exception ex)
+            {
+                Log($"[CtrlDiag] capture error: {ex.Message}");
+            }
         }
 
         private static readonly object _rumbleLock = new object();
@@ -554,6 +631,9 @@ namespace JoyGlide
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT { public int X; public int Y; }
@@ -1298,8 +1378,19 @@ namespace JoyGlide
                                        : "None";
                     if (inputSource != _lastInputSource)
                     {
-                        Log($"[Source] Controller input source: '{_lastInputSource}' -> '{inputSource}' (XInput={xinputConnected}, AllyDInput={allyViaDInput})");
+                        string transition = $"'{_lastInputSource}' -> '{inputSource}'";
+                        Log($"[Source] Controller input source: {transition} (XInput={xinputConnected}, AllyDInput={allyViaDInput})");
                         _lastInputSource = inputSource;
+                        // Capture a full diagnostic snapshot (foreground app, controller
+                        // driver binding, suspect processes) off the poll thread so the
+                        // slow PnP/WMI query never stalls input. Throttled so rapid
+                        // flapping can't spam the log or the WMI subsystem.
+                        long ctrlDiagNow = Environment.TickCount64;
+                        if (ctrlDiagNow - _lastCtrlDiagMs >= 5000)
+                        {
+                            _lastCtrlDiagMs = ctrlDiagNow;
+                            System.Threading.Tasks.Task.Run(() => CaptureControllerDiagnostics(transition));
+                        }
                     }
 
                     _currentLtVal = connected ? state.Gamepad.bLeftTrigger : (byte)0;
