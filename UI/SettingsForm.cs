@@ -606,7 +606,7 @@ namespace JoyGlide
             t.Controls.Add(chkLtFreq, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkLtFreq, 2);
 
-            AddNumeric(t, r++, "  LT 滿壓時最高重複頻率 (LtMaxRepeatRateHz, 次/秒)", 1, 60, 1m, 0,
+            AddNumeric(t, r++, "  LT 滿壓時最高重複頻率 (LtMaxRepeatRateHz, 次/秒)", 1, 120, 1m, 0,
                 (decimal)Program._config.LtMaxRepeatRateHz,
                 v => { Program._config.LtMaxRepeatRateHz = (double)v; });
             AddNumeric(t, r++, "  數位扳機漸進時間 (LtDigitalRampMs, 毫秒)", 0, 3000, 50m, 0,

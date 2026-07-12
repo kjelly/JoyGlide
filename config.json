@@ -65,7 +65,7 @@
   "DualStickSameDirectionBoostLimit": 0.5,
   "DualStickOppositeDirectionReductionLimit": 0.7,
   "EnableLtFrequencyScaling": true,
-  "LtFrequencyBoostLimit": 0.8,
+  "LtMaxRepeatRateHz": 120.0,
   "EnableLtMouseSpeedTransition": false,
   "LtMouseDecelFactor": 1,
   "LtMouseAccelFactor": 2,
