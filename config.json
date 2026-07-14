@@ -1,4 +1,5 @@
 {
+  "ConfigurationVersion": 2,
   "Deadzone": 8000,
   "TriggerLightThreshold": 30,
   "TriggerHardThreshold": 180,
@@ -587,20 +588,6 @@
       }
     },
     "browser": {
-      "A": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "V"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "貼上 (Ctrl+V)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "B": {
         "Action": "KeyPress",
         "VirtualKey": "Esc",
@@ -612,137 +599,24 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "X": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "X"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "剪下 (Ctrl+X)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "Y": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "C"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "複製 (Ctrl+C)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeft": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Shift",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "反向切換 (Alt+Shift+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRight": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "切換程式 (Alt+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadUp": {
-        "Action": "KeyPress",
-        "VirtualKey": "F11",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "全螢幕 (F11)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadDown": {
-        "Action": "KeyPress",
-        "VirtualKey": "F5",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "重新整理 (F5)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "DPadLeftUp": {
-        "Action": "ComboPress",
+        "Action": "None",
         "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Left"
-        ],
+        "VirtualKeys": [],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "上一頁 (Alt+←)",
+        "Label": "None",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
       },
       "DPadRightUp": {
-        "Action": "ComboPress",
+        "Action": "None",
         "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Right"
-        ],
+        "VirtualKeys": [],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "下一頁 (Alt+→)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeftDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "W"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "關閉分頁 (Ctrl+W)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRightDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "T"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "開新分頁 (Ctrl+T)",
+        "Label": "None",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
@@ -796,86 +670,6 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "DPadUp": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "R"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "反向搜尋歷史 (Ctrl+R)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Shift",
-          "F"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "搜尋 (Ctrl+Shift+F)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeft": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Shift",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "反向切換 (Alt+Shift+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRight": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "切換程式 (Alt+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeftUp": {
-        "Action": "KeyPress",
-        "VirtualKey": "PageUp",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "PageUp",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRightUp": {
-        "Action": "KeyPress",
-        "VirtualKey": "PageDown",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "PageDown",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "DPadLeftDown": {
         "Action": "ComboPress",
         "VirtualKey": "",
@@ -906,34 +700,6 @@
       }
     },
     "texteditor": {
-      "Y": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "C"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "複製 (Ctrl+C)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "A": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "V"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "貼上 (Ctrl+V)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "X": {
         "Action": "ComboPress",
         "VirtualKey": "",
@@ -958,113 +724,6 @@
         "IsExtended": false,
         "Turbo": false,
         "Label": "跳到行 (Ctrl+G)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeft": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Shift",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "反向切換 (Alt+Shift+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRight": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Alt",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": true,
-        "Label": "切換程式 (Alt+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadUp": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "F"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "尋找 (Ctrl+F)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "H"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "取代 (Ctrl+H)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeftUp": {
-        "Action": "KeyPress",
-        "VirtualKey": "PageUp",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "PageUp",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRightUp": {
-        "Action": "KeyPress",
-        "VirtualKey": "PageDown",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "PageDown",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadLeftDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Z"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "復原 (Ctrl+Z)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "DPadRightDown": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Y"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "重做 (Ctrl+Y)",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
@@ -1191,35 +850,6 @@
   },
   "AppSpecificLeftStickGestures": {
     "terminal": {
-      "Left": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Shift",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "上一分頁 (Ctrl+Shift+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "Right": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Tab"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "下一分頁 (Ctrl+Tab)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "Up": {
         "Action": "ComboPress",
         "VirtualKey": "",
@@ -1361,11 +991,11 @@
         "VirtualKey": "",
         "VirtualKeys": [
           "Ctrl",
-          "Right"
+          "Delete"
         ],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "下一個字 (Ctrl+→)",
+        "Label": "刪除後一個字 (Ctrl+Delete)",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
@@ -1733,26 +1363,6 @@
           "Arguments": "",
           "DoubleTapAction": null
         }
-      },
-      {
-        "Sequence": [
-          "Right",
-          "Down"
-        ],
-        "Action": {
-          "Action": "ComboPress",
-          "VirtualKey": "",
-          "VirtualKeys": [
-            "Ctrl",
-            "S"
-          ],
-          "IsExtended": false,
-          "Turbo": false,
-          "Label": "儲存 (Ctrl+S)",
-          "Path": "",
-          "Arguments": "",
-          "DoubleTapAction": null
-        }
       }
     ]
   },
@@ -2103,7 +1713,7 @@
     {
       "TriggerButtons": [
         "Back",
-        "LB"
+        "X"
       ],
       "Action": {
         "Action": "ComboPress",
@@ -2123,7 +1733,7 @@
     {
       "TriggerButtons": [
         "Back",
-        "RB"
+        "B"
       ],
       "Action": {
         "Action": "ComboPress",

@@ -1607,8 +1607,10 @@ namespace JoyGlide
                         LiveLT = state.Gamepad.bLeftTrigger;
                         LiveRT = state.Gamepad.bRightTrigger;
 
-                        // Process Game Mode Combination Mappings (Always processed to ensure release is caught)
-                        ProcessGameModeCombos(state.Gamepad.wButtons);
+                        // Process Game Mode combinations before ordinary mappings.  The
+                        // returned mask consumes their component buttons while a chord
+                        // is in progress, preventing e.g. Back+X from also typing X.
+                        ushort gameModeConsumedButtons = ProcessGameModeCombos(state.Gamepad.wButtons);
 
                         if (_mappingActive)
                         {
@@ -1679,7 +1681,7 @@ namespace JoyGlide
                             // Process Buttons mapping
                             if (_config.EnableButtonMappings)
                             {
-                                ProcessButtons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                                ProcessButtons((ushort)(state.Gamepad.wButtons & ~gameModeConsumedButtons), state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
 
                                 // Handle repeating buttons
                                 if (_repeatingButtonName != null)
@@ -3988,10 +3990,14 @@ namespace JoyGlide
         }
 
         private static readonly Dictionary<int, bool> _prevGameModeComboStates = new();
+        // A component remains consumed until it is physically released.  This also
+        // prevents a partial chord release from turning a held face button into a
+        // late ordinary press.
+        private static ushort _gameModeConsumedButtons;
 
-        private static void ProcessGameModeCombos(ushort wButtons)
+        private static ushort ProcessGameModeCombos(ushort wButtons)
         {
-            if (_config.GameModeMappings == null) return;
+            if (_config.GameModeMappings == null) return 0;
 
             for (int i = 0; i < _config.GameModeMappings.Count; i++)
             {
@@ -4012,8 +4018,14 @@ namespace JoyGlide
                     _prevGameModeComboStates[i] = isPressed;
                     Log($"[GameModeCombo] Combo {i} ({mapping.Action.Label}) state changed: {isPressed}");
                     ExecuteButtonAction(mapping.Action, isPressed);
+                    if (isPressed)
+                        _gameModeConsumedButtons |= mapping.ParsedTriggerMask;
                 }
             }
+
+            // Clear only components that are no longer physically held.
+            _gameModeConsumedButtons &= wButtons;
+            return _gameModeConsumedButtons;
         }
 
         internal static void ExecuteButtonAction(ButtonAction mapping, bool isPressed)
@@ -4825,12 +4837,12 @@ namespace JoyGlide
             _config.LongPressLibraryAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
             _config.LongPressControlCenterAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
 
-            // Default GameModeMappings (e.g. Back + LB -> Alt + R, Back + RB -> Alt + Z)
+            // Default GameModeMappings (e.g. Back + X -> Alt + R, Back + B -> Alt + Z)
             _config.GameModeMappings = new List<GameModeComboMapping>
             {
                 new()
                 {
-                    TriggerButtons = new List<string> { "Back", "LB" },
+                    TriggerButtons = new List<string> { "Back", "X" },
                     Action = new ButtonAction
                     {
                         Action = "ComboPress",
@@ -4840,7 +4852,7 @@ namespace JoyGlide
                 },
                 new()
                 {
-                    TriggerButtons = new List<string> { "Back", "RB" },
+                    TriggerButtons = new List<string> { "Back", "B" },
                     Action = new ButtonAction
                     {
                         Action = "ComboPress",
@@ -4868,7 +4880,7 @@ namespace JoyGlide
             };
         }
 
-        internal static void MergeConfiguration(AppConfig source)
+        internal static bool MergeConfiguration(AppConfig source)
         {
             // Override simple properties if they are present or not default
             _config.Deadzone = source.Deadzone;
@@ -5177,6 +5189,81 @@ namespace JoyGlide
             {
                 _config.GameModeMappings = new List<GameModeComboMapping>(source.GameModeMappings);
             }
+
+            return MigrateAndEnforceMappingInvariants(source.ConfigurationVersion);
+        }
+
+        private static bool HasButtons(GameModeComboMapping mapping, params string[] buttons) =>
+            mapping.TriggerButtons != null && mapping.TriggerButtons.Count == buttons.Length &&
+            !mapping.TriggerButtons.Except(buttons, StringComparer.OrdinalIgnoreCase).Any();
+
+        private static bool IsLegacyDefaultGameModeMapping(GameModeComboMapping mapping, string button, string actionKey) =>
+            HasButtons(mapping, "Back", button) &&
+            mapping.Action?.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase) == true &&
+            mapping.Action.VirtualKeys.SequenceEqual(new[] { "Alt", actionKey }, StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsCrossApplicationAction(ButtonAction action)
+        {
+            if (!action.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase)) return false;
+            var keys = action.VirtualKeys ?? new List<string>();
+            return keys.SequenceEqual(new[] { "Alt", "Tab" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Alt", "Shift", "Tab" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Win", "Tab" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Win", "Up" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Win", "Down" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Ctrl", "Win", "Left" }, StringComparer.OrdinalIgnoreCase) ||
+                   keys.SequenceEqual(new[] { "Ctrl", "Win", "Right" }, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static bool SameAction(ButtonAction a, ButtonAction b) =>
+            a.Action.Equals(b.Action, StringComparison.OrdinalIgnoreCase) &&
+            a.VirtualKey.Equals(b.VirtualKey, StringComparison.OrdinalIgnoreCase) &&
+            (a.VirtualKeys ?? new List<string>()).SequenceEqual(b.VirtualKeys ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Applies the non-negotiable controller-mapping rules to loaded settings.</summary>
+        internal static bool MigrateAndEnforceMappingInvariants(int sourceVersion)
+        {
+            // This runs only during configuration load; serialising is a concise way
+            // to determine whether the canonicalised settings should be written back.
+            string before = JsonSerializer.Serialize(_config);
+            _config.EnableRightStickMouse = true;
+            _config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
+            _config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
+
+            // Layer 2 may customise RB but never RT; application profiles may not
+            // override either first-layer mouse button.
+            _config.Layer2Mappings.Remove("RT");
+            foreach (var app in _config.AppSpecificMappings.Values)
+            {
+                app.Remove("RB");
+                app.Remove("RT");
+            }
+            foreach (var app in _config.AppSpecificLayer2Mappings.Values)
+                app.Remove("RT");
+
+            // Do not allow an application profile to replace a globally-defined
+            // cross-application shortcut.  Equal copies are harmless but redundant.
+            foreach (var app in _config.AppSpecificLayer2Mappings.Values)
+                foreach (var pair in _config.Layer2Mappings.Where(p => IsCrossApplicationAction(p.Value)).ToList())
+                    if (app.TryGetValue(pair.Key, out var local) && !SameAction(pair.Value, local))
+                        app.Remove(pair.Key);
+
+            // Version 0/1 shipped Back+LB / Back+RB as defaults.  Move exactly those
+            // known defaults to face buttons; preserve unrelated user customisations.
+            if (sourceVersion < 2 && _config.GameModeMappings != null)
+            {
+                foreach (var mapping in _config.GameModeMappings)
+                {
+                    if (IsLegacyDefaultGameModeMapping(mapping, "LB", "R"))
+                        mapping.TriggerButtons = new List<string> { "Back", "X" };
+                    else if (IsLegacyDefaultGameModeMapping(mapping, "RB", "Z"))
+                        mapping.TriggerButtons = new List<string> { "Back", "B" };
+                }
+            }
+            _config.GameModeMappings?.RemoveAll(m => m.TriggerButtons?.Any(b =>
+                string.Equals(b, "RB", StringComparison.OrdinalIgnoreCase) || string.Equals(b, "RT", StringComparison.OrdinalIgnoreCase)) == true);
+            _config.ConfigurationVersion = 2;
+            return !string.Equals(before, JsonSerializer.Serialize(_config), StringComparison.Ordinal);
         }
 
         internal static void LoadConfiguration()
@@ -5198,9 +5285,14 @@ namespace JoyGlide
                     var config = JsonSerializer.Deserialize<AppConfig>(json, options);
                     if (config != null)
                     {
-                        MergeConfiguration(config);
+                        bool configWasNormalized = MergeConfiguration(config);
                         ParseConfigurationKeys(_config); // Parse string names to VirtualKey codes
                         ApplyModeMappings(_config);
+
+                        // Persist migrations and safety-rule corrections so an existing
+                        // installation receives the new defaults exactly once.
+                        if (configWasNormalized)
+                            SaveConfiguration();
 
                         Log($"[Config] Loaded from \"{ConfigFilePath}\". Stick gestures: enabled={_config.EnableStickGestures}, " +
                             $"L={_config.LeftStickGestures.Count} R={_config.RightStickGestures.Count} " +

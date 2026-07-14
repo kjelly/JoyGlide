@@ -5,6 +5,9 @@ namespace JoyGlide
 {
     public class AppConfig
     {
+        // Increment when defaults require a targeted migration of existing per-user
+        // configurations.  Missing values deserialize as 0 (the pre-versioned format).
+        public int ConfigurationVersion { get; set; } = 2;
         public int Deadzone { get; set; } = 8000;
         // Trigger analog zones: LT/RT light press fires between Light and Hard thresholds,
         // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.

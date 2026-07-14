@@ -55,6 +55,10 @@ public class MappingAuditTests
             foreach (var m in members) procs.Add(m);
         foreach (var k in c.AppSpecificMappings.Keys) procs.Add(k);
         foreach (var k in c.AppSpecificLayer2Mappings.Keys) procs.Add(k);
+        foreach (var k in c.AppSpecificLeftStickGestures.Keys) procs.Add(k);
+        foreach (var k in c.AppSpecificRightStickGestures.Keys) procs.Add(k);
+        foreach (var k in c.AppSpecificLeftStickGestureSequences.Keys) procs.Add(k);
+        foreach (var k in c.AppSpecificRightStickGestureSequences.Keys) procs.Add(k);
 
         var failures = new List<string>();
         foreach (var p in procs)
