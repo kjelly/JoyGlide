@@ -73,29 +73,13 @@ namespace JoyGlide
         [DllImport("user32.dll")]
         public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
-        public static void SendKeyDown(ushort vk, bool isExtended)
-        {
-            ushort scan = (ushort)MapVirtualKey(vk, 0);
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_KEYBOARD,
-                u = new UINPUT
-                {
-                    ki = new KEYBDINPUT
-                    {
-                        wVk = vk,
-                        wScan = scan,
-                        dwFlags = isExtended ? KEYEVENTF_EXTENDEDKEY : 0,
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
+        private static readonly KeyTapScheduler KeyTaps = new(SendKeyEvent);
 
-        public static void SendKeyUp(ushort vk, bool isExtended)
+        public static void SendKeyDown(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, false);
+        public static void SendKeyUp(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, true);
+        internal static void ReleasePendingKeyTaps() => KeyTaps.Flush();
+
+        private static void SendKeyEvent(ushort vk, bool isExtended, bool isUp)
         {
             ushort scan = (ushort)MapVirtualKey(vk, 0);
             INPUT[] inputs = new INPUT[1];
@@ -108,7 +92,7 @@ namespace JoyGlide
                     {
                         wVk = vk,
                         wScan = scan,
-                        dwFlags = KEYEVENTF_KEYUP | (isExtended ? KEYEVENTF_EXTENDEDKEY : 0),
+                        dwFlags = (isExtended ? KEYEVENTF_EXTENDEDKEY : 0) | (isUp ? KEYEVENTF_KEYUP : 0),
                         time = 0,
                         dwExtraInfo = UIntPtr.Zero
                     }
@@ -125,12 +109,7 @@ namespace JoyGlide
         /// </summary>
         public static void SendKeyTap(ushort vk, bool isExtended)
         {
-            SendKeyDown(vk, isExtended);
-            System.Threading.Tasks.Task.Run(async () =>
-            {
-                await System.Threading.Tasks.Task.Delay(30);
-                SendKeyUp(vk, isExtended);
-            });
+            KeyTaps.Tap(vk, isExtended);
         }
 
         public const uint KEYEVENTF_UNICODE = 0x0004;

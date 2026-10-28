@@ -4657,6 +4657,7 @@ namespace JoyGlide
         /// </summary>
         private static void ReleaseLayer2Modifiers()
         {
+            InputSimulator.ReleasePendingKeyTaps();
             foreach (var vk in _layer2HeldModifiers)
             {
                 InputSimulator.SendKeyUp(vk, IsKeyExtended(vk));
