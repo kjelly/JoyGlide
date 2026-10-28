@@ -10,6 +10,10 @@ internal sealed class KeyTapScheduler : IDisposable
     private readonly Func<long> _clock;
     private readonly System.Threading.Timer? _timer;
     private (ushort Key, bool Extended, long Due)? _pending;
+    private Queue<(Action Run, int DelayAfterMs)>? _sequence;
+    private readonly Queue<Action> _deferred = new();
+    private Action? _sequenceCleanup;
+    private long _sequenceDue;
 
     internal KeyTapScheduler(Action<ushort, bool, bool> send, Func<long>? clock = null, bool automatic = true)
     {
@@ -22,6 +26,7 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
+            if (_sequence != null) { _deferred.Enqueue(() => Key(key, extended, up)); return; }
             CompletePending();
             _send(key, extended, up);
         }
@@ -31,6 +36,7 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
+            if (_sequence != null) { _deferred.Enqueue(() => Tap(key, extended)); return; }
             CompletePending();
             _send(key, extended, false);
             _pending = (key, extended, _clock() + 30);
@@ -42,6 +48,13 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
+            if (_sequence != null)
+            {
+                long wait = _sequenceDue - _clock();
+                if (wait > 0) _timer?.Change((int)Math.Min(wait, 30), Timeout.Infinite);
+                else RunSequenceStep();
+                return;
+            }
             if (_pending is not { } pending) return;
             long remaining = pending.Due - _clock();
             if (remaining > 0) _timer?.Change((int)Math.Min(remaining, 30), Timeout.Infinite);
@@ -52,6 +65,48 @@ internal sealed class KeyTapScheduler : IDisposable
     internal void Flush()
     {
         lock (_gate) CompletePending();
+    }
+
+    internal void Sequence(IReadOnlyList<(Action Run, int DelayAfterMs)> steps, Action cleanup)
+    {
+        lock (_gate)
+        {
+            if (_sequence != null) { _deferred.Enqueue(() => Sequence(steps, cleanup)); return; }
+            CompletePending();
+            _sequence = new(steps);
+            _sequenceCleanup = cleanup;
+            RunSequenceStep();
+        }
+    }
+
+    private void RunSequenceStep()
+    {
+        if (_sequence == null) return;
+        var step = _sequence.Dequeue();
+        step.Run();
+        if (_sequence.Count > 0)
+        {
+            _sequenceDue = _clock() + step.DelayAfterMs;
+            _timer?.Change(step.DelayAfterMs, Timeout.Infinite);
+            return;
+        }
+        _sequence = null;
+        _sequenceCleanup = null;
+        while (_sequence == null && _deferred.TryDequeue(out var next)) next();
+    }
+
+    internal void Cancel()
+    {
+        lock (_gate)
+        {
+            _timer?.Change(Timeout.Infinite, Timeout.Infinite);
+            _sequence = null;
+            _deferred.Clear();
+            var cleanup = _sequenceCleanup;
+            _sequenceCleanup = null;
+            cleanup?.Invoke();
+            CompletePending();
+        }
     }
 
     private void CompletePending()
@@ -66,7 +121,7 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
-            CompletePending();
+            Cancel();
             _timer?.Dispose();
         }
     }

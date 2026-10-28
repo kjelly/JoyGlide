@@ -294,11 +294,17 @@ namespace JoyGlide
         // (keeping one previous file) so the log can never grow without bound the
         // way it used to (the old file reached 160+ MB and slowed the hot loop).
         private const long MaxLogBytes = 10L * 1024 * 1024;
+        private static readonly BackgroundLogWriter LogWriter = new(WriteLogLine);
 
         internal static void Log(string message)
         {
             string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
             Console.WriteLine(formatted);
+            LogWriter.TryWrite(formatted);
+        }
+
+        private static void WriteLogLine(string formatted)
+        {
             try
             {
                 lock (_logLock)
@@ -961,6 +967,7 @@ namespace JoyGlide
             // change made in the last 250ms before shutdown would be lost.
             FlushPendingConfigSave();
             FlushPendingLearnedSave();
+            LogWriter.Dispose();
         }
 
         private static short MergeAxis(short val1, short val2)
@@ -4688,6 +4695,7 @@ namespace JoyGlide
 
         internal static void ReleaseAllButtons()
         {
+            InputSimulator.CancelPendingInput();
             bool hadLayer2 = _layer2Active || _lbPressStart != DateTime.MinValue;
             _lbPressStart = DateTime.MinValue;
             _lbPressTickMs = 0;

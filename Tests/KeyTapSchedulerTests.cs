@@ -4,6 +4,29 @@ using Xunit;
 public class KeyTapSchedulerTests
 {
     [Fact]
+    public void MacroWaitsWithoutBlockingAndDefersOtherKeysUntilModifiersAreReleased()
+    {
+        long now = 0;
+        var events = new List<string>();
+        using var scheduler = new KeyTapScheduler((key, _, up) => events.Add($"{key}:{up}"), () => now, false);
+        scheduler.Sequence(new (Action, int)[]
+        {
+            (() => events.Add("WinDown"), 15), (() => events.Add("SpaceDown"), 15),
+            (() => events.Add("SpaceUp"), 15), (() => events.Add("WinUp"), 0)
+        }, () => events.Add("Cleanup"));
+        scheduler.Key(65, false, false);
+        Assert.Equal(new[] { "WinDown" }, events);
+        for (now = 15; now <= 45; now += 15) scheduler.ProcessDue();
+        Assert.Equal(new[] { "WinDown", "SpaceDown", "SpaceUp", "WinUp", "65:False" }, events);
+        scheduler.Sequence(new (Action, int)[] { (() => { }, 15), (() => events.Add("Unexpected"), 0) }, () => events.Add("Cleanup"));
+        scheduler.Cancel();
+        now = 100;
+        scheduler.ProcessDue();
+        Assert.Equal("Cleanup", events.Last());
+        Assert.DoesNotContain("Unexpected", events);
+    }
+
+    [Fact]
     public void RapidTapsCannotReleaseANewerHeldKey()
     {
         long now = 0;

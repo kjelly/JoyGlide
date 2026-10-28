@@ -89,6 +89,7 @@ namespace JoyGlide
         public static void SendKeyDown(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, false);
         public static void SendKeyUp(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, true);
         internal static void ReleasePendingKeyTaps() => KeyTaps.Flush();
+        internal static void CancelPendingInput() => KeyTaps.Cancel();
 
         private static void SendKeyEvent(ushort vk, bool isExtended, bool isUp)
         {
@@ -265,17 +266,17 @@ namespace JoyGlide
             const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
             const uint KEYEVENTF_KEYUP = 0x0002;
 
-            // LWin down
-            keybd_event((byte)VK_LWIN, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-            Thread.Sleep(15);
-            // Space down
-            keybd_event((byte)VK_SPACE, 0, 0, UIntPtr.Zero);
-            Thread.Sleep(15);
-            // Space up
-            keybd_event((byte)VK_SPACE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-            Thread.Sleep(15);
-            // LWin up
-            keybd_event((byte)VK_LWIN, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            KeyTaps.Sequence(new (Action, int)[]
+            {
+                (() => keybd_event((byte)VK_LWIN, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero), 15),
+                (() => keybd_event((byte)VK_SPACE, 0, 0, UIntPtr.Zero), 15),
+                (() => keybd_event((byte)VK_SPACE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero), 15),
+                (() => keybd_event((byte)VK_LWIN, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero), 0),
+            }, () =>
+            {
+                keybd_event((byte)VK_SPACE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event((byte)VK_LWIN, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            });
         }
     }
 }
