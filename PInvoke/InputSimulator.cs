@@ -67,8 +67,19 @@ namespace JoyGlide
         public const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
         public const uint MOUSEEVENTF_WHEEL = 0x0800;
 
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+        private static extern uint SendInputNative(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        private static readonly InputDeliveryMonitor Delivery = new();
+        internal static long FailedDeliveryCalls => Delivery.FailedCalls;
+
+        public static uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize)
+        {
+            uint sent = SendInputNative(nInputs, pInputs, cbSize);
+            int error = sent == nInputs ? 0 : Marshal.GetLastPInvokeError();
+            if (Delivery.Record(nInputs, sent, error, Environment.TickCount64) is { } warning) Program.Log(warning);
+            return sent;
+        }
 
         [DllImport("user32.dll")]
         public static extern uint MapVirtualKey(uint uCode, uint uMapType);

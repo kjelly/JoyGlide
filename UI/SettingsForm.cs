@@ -1956,6 +1956,8 @@ namespace JoyGlide
             groupHaptics.Controls.Add(hapticsFlow);
             mainFlow.Controls.Add(groupHaptics);
 
+            var lblDelivery = new Label { AutoSize = true, Text = "輸入傳送失敗：0 次" };
+            mainFlow.Controls.Add(lblDelivery);
             var liveTimer = new System.Windows.Forms.Timer { Interval = 33 };
             liveTimer.Tick += (s, e) =>
             {
@@ -1965,6 +1967,7 @@ namespace JoyGlide
                     panelLeft.Invalidate();
                     panelRight.Invalidate();
                     panelTriggers.Invalidate();
+                    lblDelivery.Text = $"輸入傳送失敗：{InputSimulator.FailedDeliveryCalls} 次（詳細原因見日誌）";
 
                     lblPitch.Text = $"Pitch: {Program.LiveGyroPitch,6:F2} °/s";
                     lblRoll.Text = $"Roll:  {Program.LiveGyroRoll,6:F2} °/s";
