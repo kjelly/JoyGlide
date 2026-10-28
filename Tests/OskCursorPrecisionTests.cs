@@ -4,6 +4,28 @@ using Xunit;
 
 public class OskCursorPrecisionTests
 {
+    [Fact]
+    public void MovingSameOskWindowUpdatesPrecisionRegionWithoutRepeatedChanges()
+    {
+        var previous = Program._config;
+        try
+        {
+            Program._config = new AppConfig { EnableOskCursorPrecision = true, OskCursorSpeedMultiplier = 0.4, OskCursorEdgePaddingPx = 0 };
+            var original = new Program.RECT { Left = 100, Top = 100, Right = 300, Bottom = 300 };
+            Program.SetOskStateForTest(true, original, 150, 150);
+            Assert.Equal(0.4, Program.GetOskSpeedMultiplier());
+            var moved = new Program.RECT { Left = -500, Top = 100, Right = -100, Bottom = 500 };
+            Assert.True(Program.UpdateOskGeometry(new IntPtr(1), moved));
+            Assert.Equal(1.0, Program.GetOskSpeedMultiplier());
+            for (int i = 0; i < 100; i++) Assert.False(Program.UpdateOskGeometry(new IntPtr(1), moved));
+            Program.SetOskStateForTest(true, moved, -200, 200);
+            Assert.Equal(0.4, Program.GetOskSpeedMultiplier());
+            Program.UpdateOskGeometry(new IntPtr(1), default);
+            Assert.Equal(1.0, Program.GetOskSpeedMultiplier());
+        }
+        finally { Program._config = previous; Program.SetOskStateForTest(false, default, 0, 0); }
+    }
+
     [Fact] // Pure point-in-padded-rect math, no OSK / cursor required.
     public void IsPointInsidePaddedRect_basic()
     {

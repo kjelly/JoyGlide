@@ -2151,25 +2151,20 @@ namespace JoyGlide
             }
             if (visible)
             {
-                if (_oskHitRectHwnd != hwnd || !_oskVisibleCached)
+                if (_oskHitRectHwnd != hwnd || !_oskVisibleCached || scanDue)
                 {
                     // OSK just appeared (or its window handle changed — e.g.
                     // host process restarted). Re-read the screen rect.
                     if (GetWindowRect(hwnd, out RECT r))
                     {
-                        _oskHitRect = r;
-                        _oskHitRectHwnd = hwnd;
-                        _oskVisibleCached = true;
-                        Log($"[OskCursorPrecision] OSK hit-rect updated: L={r.Left},T={r.Top},R={r.Right},B={r.Bottom}");
+                        UpdateOskGeometry(hwnd, r);
                     }
                     else
                     {
                         // GetWindowRect failed — fall back to "visible" without a rect
                         // so other OSK code paths (RT input-method switch) still work,
                         // but the cursor-precision slowdown is disabled for this frame.
-                        _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
-                        _oskHitRectHwnd = hwnd;
-                        _oskVisibleCached = true;
+                        UpdateOskGeometry(hwnd, default);
                     }
                 }
             }
@@ -2179,6 +2174,18 @@ namespace JoyGlide
                 _oskHitRectHwnd = IntPtr.Zero;
                 _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
             }
+        }
+
+        internal static bool UpdateOskGeometry(IntPtr hwnd, RECT rect)
+        {
+            bool changed = !_oskVisibleCached || _oskHitRectHwnd != hwnd ||
+                _oskHitRect.Left != rect.Left || _oskHitRect.Top != rect.Top ||
+                _oskHitRect.Right != rect.Right || _oskHitRect.Bottom != rect.Bottom;
+            _oskHitRect = rect;
+            _oskHitRectHwnd = hwnd;
+            _oskVisibleCached = true;
+            if (changed) Log($"[OskCursorPrecision] OSK hit-rect updated: L={rect.Left},T={rect.Top},R={rect.Right},B={rect.Bottom}");
+            return changed;
         }
 
         /// <summary>
