@@ -211,6 +211,7 @@ namespace JoyGlide
         private enum GesturePhase { Idle, Active }
         private class StickGestureState
         {
+            public readonly GestureReleaseGate ReleaseGate = new();
             public GesturePhase Phase = GesturePhase.Idle;
             public Direction CurrentDir = Direction.None;
             public Direction PrevDir = Direction.None; // last segment appended to history
@@ -3412,6 +3413,7 @@ namespace JoyGlide
             const int baseDeadzone = 8000;
             if (mag < baseDeadzone)
             {
+                st.ReleaseGate.Reset();
                 if (st.Phase == GesturePhase.Active)
                 {
                     CommitGestureStroke(st, which);
@@ -3440,6 +3442,7 @@ namespace JoyGlide
             switch (st.Phase)
             {
                 case GesturePhase.Idle:
+                    st.ReleaseGate.Reset();
                     if (mag >= startTh && dir != Direction.None)
                     {
                         st.Phase = GesturePhase.Active;
@@ -3462,7 +3465,7 @@ namespace JoyGlide
                     break;
 
                 case GesturePhase.Active:
-                    if (mag < releaseTh)
+                    if (st.ReleaseGate.ShouldCommit(mag, baseDeadzone, releaseTh, Environment.TickCount64))
                     {
                         CommitGestureStroke(st, which);
                         st.Phase = GesturePhase.Idle;
