@@ -985,6 +985,7 @@ namespace JoyGlide
         }
 
         private static Thread? _pollWatchdogThread;
+        private static readonly PollingHeartbeat PollHeartbeat = new();
 
         /// <summary>
         /// Periodically verifies the controller polling thread is still alive and
@@ -1012,6 +1013,19 @@ namespace JoyGlide
                             _pollingThread = restarted;
                             restarted.Start();
                             Log("[Watchdog] Polling thread restarted.");
+                        }
+                        else if (t?.IsAlive == true && PollHeartbeat.TryReportStall(Environment.TickCount64, 5000) is { } stalled)
+                        {
+                            Log($"[Watchdog] Polling stalled ({stalled}). Queuing input reset on recovery.");
+                            // Do not mutate collections or launch another polling thread
+                            // while the original thread may still be inside a driver call.
+                            PostInputCommand(() =>
+                            {
+                                TransitionTo(Direction.None);
+                                ReleaseAllButtons();
+                                Log("[Watchdog] Polling resumed; input state reset.");
+                            });
+                            _uiSyncContext?.Post(_ => _trayContext?.ShowPollingStallNotification(), null);
                         }
                     }
                     catch (Exception ex)
@@ -1045,6 +1059,7 @@ namespace JoyGlide
                 {
                     try
                     {
+                    PollHeartbeat.Progress(Environment.TickCount64, "UI commands/configuration");
                     DrainInputCommands();
                     // File metadata checks need not run at the controller's 100 Hz.
                     long pollTickMs = Environment.TickCount64;
@@ -1077,6 +1092,7 @@ namespace JoyGlide
                     }
 
                     // 2. Poll GHelper mode and state (every 200ms)
+                    PollHeartbeat.Progress(Environment.TickCount64, "GHelper/battery");
                     if ((DateTime.UtcNow - lastGHelperCheck).TotalMilliseconds >= 200)
                     {
                         UpdateGHelperStatus();
@@ -1111,6 +1127,7 @@ namespace JoyGlide
                     }
 
                     // 3. Read Controller State from all connected controllers
+                    PollHeartbeat.Progress(Environment.TickCount64, "controller drivers");
                     XInputNative.XINPUT_STATE state = default;
                     bool connected = false;
 
@@ -1467,6 +1484,7 @@ namespace JoyGlide
                     }
 
                     // 5. Update Snapping State & Send Keyboard/Mouse Inputs
+                    PollHeartbeat.Progress(Environment.TickCount64, "mapping/output");
                     if (connected)
                     {
                         bool prevMappingActive = _mappingActive;
@@ -1779,6 +1797,7 @@ namespace JoyGlide
                     }
 
                     // Slow down polling if disconnected or inactive to preserve battery
+                    PollHeartbeat.Progress(Environment.TickCount64, "poll wait");
                     // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
                     Thread.Sleep((connected && _mappingActive) ? 10 : 50);
                     }

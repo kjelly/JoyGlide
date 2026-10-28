@@ -217,6 +217,9 @@ namespace JoyGlide
             );
         }
 
+        public void ShowPollingStallNotification() => _trayIcon.ShowBalloonTip(5000,
+            "JoyGlide 輸入暫時停滯", "控制器或系統操作超過 5 秒未回應；恢復後會自動清除按鍵狀態。", ToolTipIcon.Warning);
+
         private Icon CreateDynamicIcon(bool active, HelperMode baseMode, HelperMode resolvedMode)
         {
             using (Bitmap bmp = new Bitmap(16, 16))
