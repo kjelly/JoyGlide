@@ -45,6 +45,7 @@ namespace JoyGlide
         internal static HelperMode _baseMode = HelperMode.Auto;
         internal static HelperMode _lastResolvedMode = HelperMode.Auto;
         private static string _lastActiveProcess = "";
+        private static bool _lastOskVisible;
 
         internal static bool _manualSuspend = false;
 
@@ -63,6 +64,7 @@ namespace JoyGlide
 
         // Track last release time per button for double-tap detection
         private static readonly Dictionary<string, DateTime> _buttonLastReleaseTime = new();
+        private static ushort _dpadLockedDirection = 0;
 
         // Button repeating (Turbo / Scroll repeat)
         private static string? _repeatingButtonName = null;
@@ -163,7 +165,8 @@ namespace JoyGlide
         private static DateTime _lbPressStart = DateTime.MinValue;
         private static DateTime _lastLbReleaseTime = DateTime.MinValue;
         private static bool _lbComboTriggered = false;
-        private static System.Threading.Timer? _lbHoldTimer = null;
+        private static long _lbPressTickMs;
+        private static bool _l2TaskSwitcherOpen = false;
 
         // Track modifier VKs held by Layer 2 combos so they stay down until LB is released
         private static readonly HashSet<ushort> _layer2HeldModifiers = new();
@@ -684,6 +687,8 @@ namespace JoyGlide
         private static bool _oskVisibleCached = false;
         private static RECT _oskHitRect = new RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
         private static IntPtr _oskHitRectHwnd = IntPtr.Zero;
+        private static long _lastOskScanTickMs = long.MinValue;
+        private const int OskScanIntervalMs = 100;
 
         /// <summary>
         /// Pure point-in-rect test with symmetric inward padding. Used by the
@@ -944,8 +949,6 @@ namespace JoyGlide
             }
 
             // Release active keys and buttons
-            _lbHoldTimer?.Dispose();
-            _lbHoldTimer = null;
             _layer2Active = false;
             ReleaseLayer2Modifiers();
             TransitionTo(Direction.None);
@@ -1035,37 +1038,40 @@ namespace JoyGlide
                 bool lastLowBatteryNotified = false;
                 long lastConfigFlushTickMs = 0;
                 long lastLearnedFlushTickMs = 0;
+                long lastConfigCheckTickMs = Environment.TickCount64 - ConfigFlushIntervalMs;
+                System.Threading.Tasks.Task<List<(Guid Guid, string Name)>>? dinputScan = null;
 
                 while (_running)
                 {
                     try
                     {
-                    // 1. Check if config file was modified externally
-                    if (File.Exists(ConfigFilePath))
+                    // File metadata checks need not run at the controller's 100 Hz.
+                    long pollTickMs = Environment.TickCount64;
+                    if (pollTickMs - lastConfigCheckTickMs >= ConfigFlushIntervalMs)
                     {
-                        var writeTime = File.GetLastWriteTime(ConfigFilePath);
-                        if (writeTime > _lastConfigWriteTime)
+                        lastConfigCheckTickMs = pollTickMs;
+                        // 1. Check if config file was modified externally
+                        if (File.Exists(ConfigFilePath))
                         {
-                            LoadConfiguration();
-                            _lastConfigWriteTime = writeTime;
-                            // Notify UI thread to update tray icon status
-                            _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
+                            var writeTime = File.GetLastWriteTime(ConfigFilePath);
+                            if (writeTime > _lastConfigWriteTime)
+                            {
+                                LoadConfiguration();
+                                _lastConfigWriteTime = writeTime;
+                                _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
+                            }
                         }
-                    }
 
-                    // 1b. Same watchdog for the learned-config file.  The user normally
-                    //     never edits this by hand, but we still watch so that a
-                    //     hand-cleared file (e.g. to wipe a bad calibration) is picked
-                    //     up live, and so an external debug tool that rewrites it can
-                    //     feed the calibrators without a restart.
-                    if (File.Exists(LearnedConfigFilePath))
-                    {
-                        var writeTime = File.GetLastWriteTime(LearnedConfigFilePath);
-                        if (writeTime > _lastLearnedConfigWriteTime)
+                        // Pick up external calibration edits independently.
+                        if (File.Exists(LearnedConfigFilePath))
                         {
-                            LoadLearnedConfiguration();
-                            _lastLearnedConfigWriteTime = writeTime;
-                            ConfigureCalibrators();
+                            var writeTime = File.GetLastWriteTime(LearnedConfigFilePath);
+                            if (writeTime > _lastLearnedConfigWriteTime)
+                            {
+                                LoadLearnedConfiguration();
+                                _lastLearnedConfigWriteTime = writeTime;
+                                ConfigureCalibrators();
+                            }
                         }
                     }
 
@@ -1148,10 +1154,18 @@ namespace JoyGlide
                     bool allyViaDInput = false;
 
                     // --- Read from DInput controllers ---
-                    if ((DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
+                    if (dinputScan == null && (DateTime.UtcNow - _lastDInputScanTime).TotalSeconds >= 5)
                     {
                         _lastDInputScanTime = DateTime.UtcNow;
-                        var activeDInputDevices = DInputDevice.EnumerateDevices();
+                        // Driver enumeration can stall during USB reconnect/resume.
+                        // Keep polling existing controllers while it runs.
+                        dinputScan = System.Threading.Tasks.Task.Run(DInputDevice.EnumerateDevices);
+                    }
+                    if (dinputScan?.IsCompleted == true)
+                    {
+                        var completedScan = dinputScan;
+                        dinputScan = null;
+                        var activeDInputDevices = completedScan.GetAwaiter().GetResult();
 
                         lock (_diDevices)
                         {
@@ -1185,7 +1199,7 @@ namespace JoyGlide
                                 // fall through and read it via DInput.
                                 bool isAlly = info.Name.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
                                               info.Name.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase);
-                                if (isAlly && connected)
+                                if (isAlly && xinputConnected)
                                 {
                                     continue;
                                 }
@@ -1240,7 +1254,7 @@ namespace JoyGlide
                             // If the Ally has (re)entered XInput/Gamepad mode this tick,
                             // it is already being read via XInput above. Don't also read
                             // its lingering DInput interfaces or every input doubles.
-                            if (dev.IsAsusAllyController && connected)
+                            if (dev.IsAsusAllyController && xinputConnected)
                             {
                                 continue;
                             }
@@ -1331,7 +1345,7 @@ namespace JoyGlide
                                 Log($"[DInput] Device disconnected: \"{dev.ProductName}\" ({dev.Guid})");
                                 dev.Dispose();
                                 _diDevices.RemoveAt(d);
-                                _lastDInputScanTime = DateTime.UtcNow; // force scan sooner
+                                _lastDInputScanTime = DateTime.MinValue; // scan again on the next tick
                             }
                         }
                     }
@@ -1455,13 +1469,8 @@ namespace JoyGlide
                     if (connected)
                     {
                         bool prevMappingActive = _mappingActive;
-                        HelperMode prevLastResolvedMode = _lastResolvedMode;
-                        string prevActiveProcess = _lastActiveProcess;
-
                         string activeProcess = GetActiveProcessName().ToLower();
-                        _lastActiveProcess = activeProcess;
 
-                        HelperMode resolvedMode = _baseMode;
                         // Single OSK scan per tick. RefreshOskState() fills the
                         // cached _oskVisibleCached / _oskHitRect fields that
                         // ProcessRightStickInput / ProcessAllyGyroMouse consume
@@ -1475,42 +1484,16 @@ namespace JoyGlide
                         // inside GetOskSpeedMultiplier).
                         if (_oskVisibleCached) RefreshCursorPos();
                         bool isOskVisible = _oskVisibleCached;
-                        if (isOskVisible)
-                        {
-                            // AGENTS.md §6: Known limitation — the on-screen keyboard
-                            // (OSK: osk.exe / TabTip / TextInputHost) does NOT expose
-                            // itself as a XInput / GameController target, so the Switch
-                            // Pro Controller (and other native XInput pads) CANNOT be
-                            // used "as a gamepad" to navigate the OSK directly.
-                            //
-                            // JoyGlide bridges this gap by KEEPING the right-stick
-                            // mouse and button mappings active so the user can move
-                            // the right stick to drive the mouse cursor over a key
-                            // and press RB to "click" it. resolvedMode stays at
-                            // _baseMode and _mappingActive stays true for the same
-                            // reason — switching to HelperMode.Gamepad here would
-                            // silence the controller, which is exactly what we do
-                            // NOT want while the OSK is up. RT is the only exception
-                            // (handled below in SwitchInputMethod).
-                            _lastActiveProcess = "tabtip (osk)";
-                        }
-                        else if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var appModeStr))
-                        {
-                            if (Enum.TryParse<HelperMode>(appModeStr, true, out var appMode))
-                            {
-                                resolvedMode = appMode;
-                            }
-                        }
-                        _lastResolvedMode = resolvedMode;
-
+                        HelperMode resolvedMode = ResolveForegroundMode(activeProcess, isOskVisible);
                         // Evaluate actual state of mapping
+                        bool mappingActive;
                         if (_manualSuspend)
                         {
-                            _mappingActive = false;
+                            mappingActive = false;
                         }
                         else if (resolvedMode == HelperMode.Gamepad)
                         {
-                            _mappingActive = false;
+                            mappingActive = false;
                         }
                         else if (resolvedMode == HelperMode.Mouse)
                         {
@@ -1518,7 +1501,7 @@ namespace JoyGlide
                             // fullscreen game. This is the explicit difference from Auto:
                             // the user has chosen keyboard/mouse and we never auto-suspend
                             // for a game (manual suspend and per-app Gamepad still win above).
-                            _mappingActive = true;
+                            mappingActive = true;
                         }
                         else
                         {
@@ -1528,36 +1511,20 @@ namespace JoyGlide
                             // rules above and a real fullscreen game.
                             if (IsForegroundWindowFullscreen())
                             {
-                                _mappingActive = false; // Directly send gamepad signals
+                                mappingActive = false; // Directly send gamepad signals
                             }
                             else
                             {
-                                _mappingActive = true; // Send corresponding keyboard/mouse signals
+                                mappingActive = true; // Send corresponding keyboard/mouse signals
                             }
                         }
 
-                        // If active state, process, or resolved mode changed, notify UI thread to redraw tray icon
-                        if (_mappingActive != prevMappingActive || _lastResolvedMode != prevLastResolvedMode || activeProcess != prevActiveProcess)
-                        {
-                            Log($"[PollLoop] State changed: MappingActive={prevMappingActive}->{_mappingActive}, ResolvedMode={prevLastResolvedMode}->{_lastResolvedMode}, ActiveProcess='{prevActiveProcess}'->'{activeProcess}' (OskVisible={isOskVisible})");
+                        UpdateMappingStatus(activeProcess, isOskVisible, mappingActive, resolvedMode);
 
-                            _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
-
-                            // Transitioning INTO inactive (game/suspended): clear all mode state so
-                            // no residual effects carry over into the game.
-                            if (prevMappingActive && !_mappingActive)
-                            {
-                                _lbHoldTimer?.Dispose();
-                                _lbHoldTimer = null;
-                                _layer2Active = false;
-                                ReleaseLayer2Modifiers();
-                                // Close the quick-action overlay if it happens to be open
-                                _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
-                                HideL2HintOverlay();
-                                CancelStickGestures();
-                                HideStickGestureOverlay();
-                            }
-                        }
+                        // Close menus when entering game/suspended mode. Input
+                        // and Layer 2 cleanup runs through ReleaseAllButtons below.
+                        if (prevMappingActive && !_mappingActive)
+                            _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
 
                         bool isGamepadOverrideApp = false;
                         if (!string.IsNullOrEmpty(activeProcess) && _config.AppSpecificModes.TryGetValue(activeProcess, out var overrideModeStr))
@@ -1614,25 +1581,9 @@ namespace JoyGlide
 
                         if (_mappingActive)
                         {
-                            // If LB is held and stick gestures are enabled, activate
-                            // Layer 2 immediately when a stick moves outside deadzone.
-                            // This avoids the 300 ms LB-hold delay from blocking gestures.
-                            if (!_layer2Active && _config.EnableStickGestures && _lbPressStart != DateTime.MinValue)
-                            {
-                                short lx = state.Gamepad.sThumbLX, ly = state.Gamepad.sThumbLY;
-                                short rx = state.Gamepad.sThumbRX, ry = state.Gamepad.sThumbRY;
-                                int dz = _config.Deadzone;
-                                bool lActive = Math.Abs(lx) > dz || Math.Abs(ly) > dz;
-                                bool rActive = Math.Abs(rx) > dz || Math.Abs(ry) > dz;
-                                if (lActive || rActive)
-                                {
-                                    _lbHoldTimer?.Dispose();
-                                    _lbHoldTimer = null;
-                                    _layer2Active = true;
-                                    Log("[Buttons] LB + Stick -> activating Layer 2 immediately");
-                                    ShowL2HintOverlay();
-                                }
-                            }
+                            UpdateLayer2Hold(state.Gamepad.wButtons, Environment.TickCount64,
+                                state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
+                                state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
 
                             // When Layer 2 is active and stick gestures are enabled, the
                             // sticks are REPURPOSED for gesture input ??they no longer
@@ -1696,20 +1647,37 @@ namespace JoyGlide
                                         bool isComboRepeat = mapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase)
                                                              && mapping.ParsedVirtualKeys.Count > 0;
 
+                                        if (isComboRepeat)
+                                        {
+                                            // Increase initial delay for combo presses to prevent accidental double-triggers
+                                            // on quick taps (simulating standard OS keyboard auto-repeat delay ~400-500ms).
+                                            targetDelay = Math.Max(targetDelay, 400);
+                                            // Slightly slower interval for combos to prevent overshooting
+                                            targetInterval = Math.Max(targetInterval, 100);
+                                        }
+
                                         if (!_buttonIsRepeating)
                                         {
                                             if (elapsed >= targetDelay)
                                             {
                                                 if (isComboRepeat)
                                                 {
-                                                    // Tap only the last key so modifiers (Alt/Ctrl/Shift) stay held
                                                     var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
-                                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
-                                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                    if (_layer2Active)
+                                                    {
+                                                        // In Layer 2, the action key is tapped while modifiers are held down.
+                                                        InputSimulator.SendKeyTap(lastVk, IsKeyExtended(lastVk));
+                                                    }
+                                                    else
+                                                    {
+                                                        // Re-press the key to trigger repeat
+                                                        InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                                                        InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                    }
                                                 }
                                                 else
                                                 {
-                                                    ExecuteButtonAction(mapping, true);
+                                                    ExecuteButtonAction(mapping, true, _repeatingButtonName ?? "");
                                                 }
                                                 _buttonLastEventTime = DateTime.UtcNow;
                                                 _buttonIsRepeating = true;
@@ -1722,8 +1690,15 @@ namespace JoyGlide
                                                 if (isComboRepeat)
                                                 {
                                                     var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
-                                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
-                                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                    if (_layer2Active)
+                                                    {
+                                                        InputSimulator.SendKeyTap(lastVk, IsKeyExtended(lastVk));
+                                                    }
+                                                    else
+                                                    {
+                                                        InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
+                                                        InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
+                                                    }
                                                 }
                                                 else
                                                 {
@@ -1750,20 +1725,6 @@ namespace JoyGlide
                     {
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
-                        // Controller vanished mid-session: tear down Layer-2 state too,
-                        // otherwise held modifiers (Alt/Ctrl/Win) stay logically pressed
-                        // in Windows with no controller left to release them. Mirrors the
-                        // suspend/shutdown cleanup paths.
-                        if (_layer2Active)
-                        {
-                            _lbHoldTimer?.Dispose();
-                            _lbHoldTimer = null;
-                            _layer2Active = false;
-                            ReleaseLayer2Modifiers();
-                            HideL2HintOverlay();
-                            CancelStickGestures();
-                            HideStickGestureOverlay();
-                        }
                     }
 
                     // Always-on button processing: runs regardless of _mappingActive or GHelper mode.
@@ -1841,6 +1802,35 @@ namespace JoyGlide
                 // notice the dead thread and restart it instead of needing a restart.
                 Log($"FATAL exception in PollControllerLoop: {ex}");
             }
+        }
+
+        internal static HelperMode ResolveForegroundMode(string activeProcess, bool oskVisible)
+        {
+            // OSK navigation requires the mouse/button translation even over a
+            // fullscreen or Gamepad profile (AGENTS.md section 6).
+            if (oskVisible) return HelperMode.Mouse;
+            if (_config.AppSpecificModes.TryGetValue(activeProcess, out var mode) &&
+                Enum.TryParse<HelperMode>(mode, true, out var parsed))
+                return parsed;
+            return _baseMode;
+        }
+
+        // Keep the actual process identity separate from OSK visibility. Replacing
+        // it with "tabtip (osk)" made every stable OSK frame look like an app change,
+        // causing synchronous log writes and tray icon redraws at the input rate.
+        internal static void UpdateMappingStatus(string activeProcess, bool oskVisible,
+            bool mappingActive, HelperMode resolvedMode)
+        {
+            bool changed = _mappingActive != mappingActive || _lastResolvedMode != resolvedMode ||
+                _lastActiveProcess != activeProcess || _lastOskVisible != oskVisible;
+            if (!changed) return;
+
+            Log($"[PollLoop] State changed: MappingActive={_mappingActive}->{mappingActive}, ResolvedMode={_lastResolvedMode}->{resolvedMode}, ActiveProcess='{_lastActiveProcess}'->'{activeProcess}' (OskVisible={oskVisible})");
+            _mappingActive = mappingActive;
+            _lastResolvedMode = resolvedMode;
+            _lastActiveProcess = activeProcess;
+            _lastOskVisible = oskVisible;
+            _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
         }
 
         #region Active Window Detection
@@ -2027,6 +2017,16 @@ namespace JoyGlide
                     _lastOskLogTime = DateTime.UtcNow;
                 }
 
+                // Classic osk.exe has a different window class from TabTip.
+                IntPtr hwndClassic = FindWindow("OSKMainClass", null);
+                if (IsWindowReallyVisible(hwndClassic, "OSKMainClass", logThisTick))
+                {
+                    if (!_lastLoggedOskState) Log("[KeyboardDetect] Classic OSK became visible");
+                    _lastLoggedOskState = true;
+                    hwnd = hwndClassic;
+                    return true;
+                }
+
                 // 1. Check legacy/TabTip main window
                 IntPtr hwndTip = FindWindow("IPTip_Main_Window", null);
                 if (hwndTip != IntPtr.Zero)
@@ -2103,15 +2103,27 @@ namespace JoyGlide
         }
 
         /// <summary>
-        /// Refresh the cached OSK visibility + screen-space hit-rect. Called
-        /// once per PollControllerLoop tick so the per-frame stick / gyro
-        /// pipeline can decide whether to slow down without re-scanning the
-        /// desktop for OSK windows. Cheap when the OSK isn't up (early-out
-        /// after the first miss).
+        /// Refresh OSK discovery at most every 100 ms. Check a cached window's
+        /// visibility at the input rate; RT still performs immediate discovery.
         /// </summary>
         internal static void RefreshOskState()
         {
-            if (TryFindVisibleOskHwnd(out IntPtr hwnd))
+            long nowMs = Environment.TickCount64;
+            bool scanDue = _lastOskScanTickMs == long.MinValue || nowMs - _lastOskScanTickMs >= OskScanIntervalMs;
+            IntPtr hwnd = _oskHitRectHwnd;
+            bool visible = _oskVisibleCached;
+            if (scanDue)
+            {
+                _lastOskScanTickMs = nowMs;
+                visible = TryFindVisibleOskHwnd(out hwnd);
+            }
+            else if (visible && !IsWindowReallyVisible(hwnd, "cached OSK", false))
+            {
+                visible = false;
+                // Discover a replacement window immediately on the next tick.
+                _lastOskScanTickMs = long.MinValue;
+            }
+            if (visible)
             {
                 if (_oskHitRectHwnd != hwnd || !_oskVisibleCached)
                 {
@@ -3747,8 +3759,36 @@ namespace JoyGlide
             //     scroll or fire a diagonal action.  Committing cardinals/neutral
             //     immediately also prevents a stale diagonal from sticking when you
             //     roll from one direction to another, and never eats quick taps.
-            ushort dpadCommitted = _dpadDebouncer.Update(
+            ushort rawDpadCommitted = _dpadDebouncer.Update(
                 (ushort)(wButtons & 0x000F), Environment.TickCount64, _config.DpadDebounceMs);
+
+            if (rawDpadCommitted == 0)
+            {
+                _dpadLockedDirection = 0;
+            }
+            else if (_dpadLockedDirection != 0 && (rawDpadCommitted & _dpadLockedDirection) != 0)
+            {
+                // We are locked to a cardinal and it is still held. Ignore any extra diagonal bits (thumb wobble).
+                rawDpadCommitted = _dpadLockedDirection;
+            }
+            else
+            {
+                // Not locked, or the locked cardinal was released. Check if it's a pure cardinal.
+                int bitCount = 0;
+                ushort temp = rawDpadCommitted;
+                while (temp > 0) { bitCount += temp & 1; temp >>= 1; }
+
+                if (bitCount == 1)
+                {
+                    _dpadLockedDirection = rawDpadCommitted; // Lock the pure cardinal
+                }
+                else
+                {
+                    _dpadLockedDirection = 0; // It's a diagonal pressed from neutral, don't lock
+                }
+            }
+
+            ushort dpadCommitted = rawDpadCommitted;
 
             // --- DPad: detect diagonals first, then suppress conflicting cardinals ---
             bool dUp = (dpadCommitted & 0x0001) != 0;
@@ -3835,6 +3875,27 @@ namespace JoyGlide
             }
         }
 
+        internal static void UpdateLayer2Hold(ushort buttons, long nowMs,
+            short lx = 0, short ly = 0, short rx = 0, short ry = 0)
+        {
+            if (!_mappingActive || !_config.EnableButtonMappings || _layer2Active ||
+                _customKeyboardOverlayVisible || _quickActionOverlayVisible ||
+                _lbPressStart == DateTime.MinValue || (buttons & 0x0100) == 0)
+                return;
+
+            // Widen before Abs: short.MinValue is a valid full stick deflection.
+            int dz = _config.Deadzone;
+            bool stickGesture = _config.EnableStickGestures &&
+                (Math.Abs((int)lx) > dz || Math.Abs((int)ly) > dz ||
+                 Math.Abs((int)rx) > dz || Math.Abs((int)ry) > dz);
+            if (!stickGesture && nowMs - _lbPressTickMs < 300) return;
+
+            _layer2Active = true;
+            Log(stickGesture ? "[Buttons] LB + Stick -> activating Layer 2 immediately"
+                : "[Buttons] LB Hold 300ms -> activating Layer 2");
+            ShowL2HintOverlay();
+        }
+
         private static void ProcessButtonState(string btnName, bool isPressed)
         {
             if (!_prevButtonStates.TryGetValue(btnName, out bool prevPressed))
@@ -3868,41 +3929,14 @@ namespace JoyGlide
                     _lbPressStart = DateTime.UtcNow;
                     _lbComboTriggered = false;
 
-                    // Check for Double-Tap
-                    double msSinceLastRelease = (DateTime.UtcNow - _lastLbReleaseTime).TotalMilliseconds;
-                    if (msSinceLastRelease < 400)
-                    {
-                        Log("[Buttons] LB Double Tap detected -> showing custom keyboard");
-                        _lbComboTriggered = true; // Prevents triggering quick tap action on release
-                        if (_quickActionOverlayVisible)
-                        {
-                            _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
-                        }
-                        ShowCustomKeyboardOverlay();
-                    }
-                    else
-                    {
-                        // Start a 300 ms hold timer; if it fires, activate Layer 2.
-                        // If LB is released before it fires, it's a quick tap → ShowQuickActions.
-                        _lbHoldTimer?.Dispose();
-                        _lbHoldTimer = new System.Threading.Timer(_ =>
-                        {
-                            if (!_layer2Active)
-                            {
-                                _layer2Active = true;
-                                Log("[Buttons] LB Hold 300ms -> activating Layer 2");
-                                ShowL2HintOverlay();
-                            }
-                        }, null, 300, Timeout.Infinite);
-                    }
+                    // Evaluated on the polling thread. A disposed Timer callback
+                    // could previously run after release/disconnect and re-enable
+                    // gestures, leaving the right-stick mouse unresponsive.
+                    _lbPressTickMs = Environment.TickCount64;
                 }
                 else
                 {
                     _lastLbReleaseTime = DateTime.UtcNow;
-
-                    // Cancel the hold timer
-                    _lbHoldTimer?.Dispose();
-                    _lbHoldTimer = null;
 
                     bool wasLayer2 = _layer2Active;
                     _layer2Active = false;
@@ -3951,7 +3985,7 @@ namespace JoyGlide
 
                     _activeButtonMappings[btnName] = effectiveMapping;
                     Log($"[Buttons] Press: {btnName} ??{effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
-                    ExecuteButtonAction(effectiveMapping, true);
+                    ExecuteButtonAction(effectiveMapping, true, btnName);
 
                     // Handle repeating trigger (KeyPress with Turbo, or MouseScroll actions)
                     bool isRepeatable = (effectiveMapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) && effectiveMapping.Turbo) ||
@@ -3978,7 +4012,7 @@ namespace JoyGlide
                 if (_activeButtonMappings.TryGetValue(btnName, out var mapping))
                 {
                     Log($"[Buttons] Release: {btnName} ??{mapping.Action} ({mapping.Label})");
-                    ExecuteButtonAction(mapping, false);
+                    ExecuteButtonAction(mapping, false, btnName);
                     _activeButtonMappings.Remove(btnName);
                 }
 
@@ -4028,8 +4062,14 @@ namespace JoyGlide
             return _gameModeConsumedButtons;
         }
 
-        internal static void ExecuteButtonAction(ButtonAction mapping, bool isPressed)
+        internal static void ExecuteButtonAction(ButtonAction mapping, bool isPressed, string btnName = "")
         {
+            if (isPressed && _l2TaskSwitcherOpen && (btnName.StartsWith("DPad") || btnName.StartsWith("LStick")))
+            {
+                Log($"[TaskSwitcher] Suppressing {btnName} because Windows natively navigates the Task Switcher.");
+                return;
+            }
+
             if (mapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase))
             {
                 if (isPressed) InputSimulator.SendKeyDown(mapping.ParsedVirtualKey, IsKeyExtended(mapping.ParsedVirtualKey));
@@ -4075,10 +4115,19 @@ namespace JoyGlide
                                 _layer2HeldModifiers.Add(vk);
                             }
 
-                            // Tap the action key once (single SendInput to avoid auto-repeat).
+
                             ushort actionVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
+                            bool hasAlt = newModifiers.Any(vk => vk == 0x12 || vk == 0xA4 || vk == 0xA5); // VK_MENU
+                            bool isAltTab = hasAlt && (actionVk == 0x09); // VK_TAB
+
+                            // Tap the action key once (single SendInput to avoid auto-repeat).
                             Log($"[L2-Combo] Tapping action key VK={actionVk} (0x{actionVk:X2})");
                             InputSimulator.SendKeyTap(actionVk, IsKeyExtended(actionVk));
+
+                            if (isAltTab)
+                            {
+                                _l2TaskSwitcherOpen = true;
+                            }
                         }
                         else
                         {
@@ -4403,8 +4452,6 @@ namespace JoyGlide
             TransitionTo(Direction.None);
             ReleaseAllButtons();
             // Clean up Layer 2 and Gestures state when overlay is shown
-            _lbHoldTimer?.Dispose();
-            _lbHoldTimer = null;
             _layer2Active = false;
             _lbPressStart = DateTime.MinValue;
             _lbComboTriggered = true;
@@ -4615,10 +4662,24 @@ namespace JoyGlide
                 InputSimulator.SendKeyUp(vk, IsKeyExtended(vk));
             }
             _layer2HeldModifiers.Clear();
+            _l2TaskSwitcherOpen = false;
         }
 
         internal static void ReleaseAllButtons()
         {
+            bool hadLayer2 = _layer2Active || _lbPressStart != DateTime.MinValue;
+            _lbPressStart = DateTime.MinValue;
+            _lbPressTickMs = 0;
+            _layer2Active = false;
+            ReleaseLayer2Modifiers();
+            _dpadLockedDirection = 0;
+            _dpadDebouncer.Update(0, Environment.TickCount64, 0);
+            if (hadLayer2)
+            {
+                HideL2HintOverlay();
+                CancelStickGestures();
+                HideStickGestureOverlay();
+            }
             foreach (var key in _prevButtonStates.Keys)
             {
                 if (_prevButtonStates[key])

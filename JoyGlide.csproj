@@ -40,7 +40,7 @@
   </ItemGroup>
 
   <!-- Kill running instance of JoyGlide before building to avoid file lock (MSB3027) -->
-  <Target Name="KillJoyGlide" BeforeTargets="PrepareForBuild">
+  <Target Name="KillJoyGlide" BeforeTargets="PrepareForBuild" Condition="'$(SkipKillJoyGlide)' != 'true'">
     <Exec Command="taskkill /f /im JoyGlide.exe" IgnoreExitCode="true" />
   </Target>
 

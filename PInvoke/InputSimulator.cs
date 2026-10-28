@@ -118,30 +118,19 @@ namespace JoyGlide
         }
 
         /// <summary>
-        /// Send a single key tap (down immediately followed by up) in ONE SendInput call.
-        /// This prevents Windows key auto-repeat from firing between the two events.
+        /// Send a single key tap (down followed by up). A 30ms delay is inserted
+        /// between the down and up events to simulate a realistic human keypress.
+        /// This prevents bugs with Windows Task Switcher (Alt+Tab) moving twice
+        /// when Tab down and up are processed atomically in a single SendInput batch.
         /// </summary>
         public static void SendKeyTap(ushort vk, bool isExtended)
         {
-            ushort scan = (ushort)MapVirtualKey(vk, 0);
-            uint extFlag = isExtended ? KEYEVENTF_EXTENDEDKEY : 0;
-
-            INPUT[] inputs = new INPUT[2];
-            inputs[0].type = INPUT_KEYBOARD;
-            inputs[0].u.ki.wVk = vk;
-            inputs[0].u.ki.wScan = scan;
-            inputs[0].u.ki.dwFlags = extFlag;
-            inputs[0].u.ki.time = 0;
-            inputs[0].u.ki.dwExtraInfo = UIntPtr.Zero;
-
-            inputs[1].type = INPUT_KEYBOARD;
-            inputs[1].u.ki.wVk = vk;
-            inputs[1].u.ki.wScan = scan;
-            inputs[1].u.ki.dwFlags = KEYEVENTF_KEYUP | extFlag;
-            inputs[1].u.ki.time = 0;
-            inputs[1].u.ki.dwExtraInfo = UIntPtr.Zero;
-
-            SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+            SendKeyDown(vk, isExtended);
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(30);
+                SendKeyUp(vk, isExtended);
+            });
         }
 
         public const uint KEYEVENTF_UNICODE = 0x0004;

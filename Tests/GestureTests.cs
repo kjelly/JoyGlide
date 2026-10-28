@@ -174,4 +174,71 @@ public class GestureTests : IDisposable
         Assert.Equal("UpLeftAction", resolvedAction.Label);
         Assert.Equal("↑ ←", seqLabel);
     }
+
+    [Fact]
+    public void TestSequenceGesture_LeftThenUp_TriggersLeftUpAction()
+    {
+        var upLeftAction = new ButtonAction { Action = "KeyPress", VirtualKey = "A", Label = "UpLeftAction" };
+        var leftUpAction = new ButtonAction { Action = "KeyPress", VirtualKey = "B", Label = "LeftUpAction" };
+
+        Program._config.LeftStickGestureSequences.Add(new StickGestureSequence
+        {
+            Sequence = new List<Direction> { Direction.Up, Direction.Left },
+            Action = upLeftAction
+        });
+        Program._config.LeftStickGestureSequences.Add(new StickGestureSequence
+        {
+            Sequence = new List<Direction> { Direction.Left, Direction.Up },
+            Action = leftUpAction
+        });
+
+        var state = CreateGestureState();
+
+        // 1. Move Left first
+        InvokeUpdate(state, -25000, 0);
+
+        // 2. Move Up second
+        InvokeUpdate(state, 0, 25000);
+
+        // 3. Release to center
+        using var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        InvokeUpdate(state, 0, 0);
+
+        string logOutput = sw.ToString();
+        Assert.Contains("committed seq=[← ↑] -> KeyPress (LeftUpAction)", logOutput);
+    }
+
+    [Fact]
+    public void TestSequenceGesture_Hysteresis_TransitionWithoutPrematureCommit()
+    {
+        var rightDownAction = new ButtonAction { Action = "KeyPress", VirtualKey = "S", Label = "RightDownAction" };
+        Program._config.RightStickGestureSequences.Add(new StickGestureSequence
+        {
+            Sequence = new List<Direction> { Direction.Right, Direction.Down },
+            Action = rightDownAction
+        });
+
+        var state = CreateGestureState();
+
+        // 1. Push Right (RightStick = 1)
+        _updateMethod.Invoke(null, new object[] { state, (short)25000, (short)0, 0, 0, 1 /* Stick.Right */ });
+
+        // 2. Dip into low magnitude for 2 ticks (e.g. mag = 9000 < releaseTh 12000) during turn
+        _updateMethod.Invoke(null, new object[] { state, (short)9000, (short)0, 0, 0, 1 /* Stick.Right */ });
+        _updateMethod.Invoke(null, new object[] { state, (short)9000, (short)0, 0, 0, 1 /* Stick.Right */ });
+
+        // 3. Complete turn to Down (mag = 25000)
+        _updateMethod.Invoke(null, new object[] { state, (short)0, (short)-25000, 0, 0, 1 /* Stick.Right */ });
+
+        // 4. Release to center
+        using var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        _updateMethod.Invoke(null, new object[] { state, (short)0, (short)0, 0, 0, 1 /* Stick.Right */ });
+
+        string logOutput = sw.ToString();
+        Assert.Contains("committed seq=[→ ↓] -> KeyPress (RightDownAction)", logOutput);
+    }
 }
