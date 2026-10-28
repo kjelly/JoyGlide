@@ -13,7 +13,7 @@ using HidSharp.Reports;
 
 namespace JoyGlide
 {
-    class Program
+    partial class Program
     {
         public const string ConfigFileName = "config.json";
         public const string LearnedConfigFileName = "config.learned.json";
@@ -40,7 +40,7 @@ namespace JoyGlide
         private static DateTime _lastEventTime = DateTime.MinValue;
         private static bool _isRepeating = false;
 
-        internal static bool _running = true;
+        internal static volatile bool _running = true;
         internal static bool _mappingActive = true;
         internal static HelperMode _baseMode = HelperMode.Auto;
         internal static HelperMode _lastResolvedMode = HelperMode.Auto;
@@ -1045,6 +1045,7 @@ namespace JoyGlide
                 {
                     try
                     {
+                    DrainInputCommands();
                     // File metadata checks need not run at the controller's 100 Hz.
                     long pollTickMs = Environment.TickCount64;
                     if (pollTickMs - lastConfigCheckTickMs >= ConfigFlushIntervalMs)
@@ -4769,97 +4770,97 @@ namespace JoyGlide
 
         #region Configuration Loader
 
-        private static void InitializeDefaultConfiguration()
+        private static AppConfig CreateDefaultConfiguration()
         {
-            _config = new AppConfig();
-            _config.BaseMode = "Auto";
-            _config.ControlHardwareMode = true;
-            _config.EnableLStickDynamicRepeat = true;
-            _config.LStickRepeatIntervalMaxMs = 400;
-            _config.LStickRepeatDelayMaxMs = 400;
-            _config.EnableTerminalStrictMode = true;
-            _config.TerminalStartAngleThresholdDegrees = 15.0;
-            _config.TerminalKeepAngleThresholdDegrees = 45.0;
-            _config.TerminalProcesses = new List<string> { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
-            _config.TerminalRepeatDelayMinMs = 300;
-            _config.TerminalRepeatDelayMaxMs = 400;
-            _config.TerminalRepeatIntervalMinMs = 120;
-            _config.TerminalRepeatIntervalMaxMs = 400;
-            _config.LStickAxisSnapRangeDegrees = 15.0;
-            _config.EnableLStickAxisLock = false;
-            _config.EnableTerminalAxisLock = true;
-            _config.VerticalSectorAngleDegrees = 110.0;
+            var config = new AppConfig();
+            config.BaseMode = "Auto";
+            config.ControlHardwareMode = true;
+            config.EnableLStickDynamicRepeat = true;
+            config.LStickRepeatIntervalMaxMs = 400;
+            config.LStickRepeatDelayMaxMs = 400;
+            config.EnableTerminalStrictMode = true;
+            config.TerminalStartAngleThresholdDegrees = 15.0;
+            config.TerminalKeepAngleThresholdDegrees = 45.0;
+            config.TerminalProcesses = new List<string> { "windowsterminal", "powershell", "cmd", "conhost", "openconsole", "bash", "wsl", "git-bash", "mintty", "tabby" };
+            config.TerminalRepeatDelayMinMs = 300;
+            config.TerminalRepeatDelayMaxMs = 400;
+            config.TerminalRepeatIntervalMinMs = 120;
+            config.TerminalRepeatIntervalMaxMs = 400;
+            config.LStickAxisSnapRangeDegrees = 15.0;
+            config.EnableLStickAxisLock = false;
+            config.EnableTerminalAxisLock = true;
+            config.VerticalSectorAngleDegrees = 110.0;
 
             // Linearity Optimizations
-            _config.EnableDynamicMouseSmoothing = true;
-            _config.MinMouseSmoothingFactor = 0.05;
-            _config.MaxMouseSmoothingFactor = 0.85;
-            _config.MouseCurveMode = MouseCurveMode.Linear;
-            _config.PiecewiseMouseThreshold = 0.60;
-            _config.PiecewiseMouseLowSpeedMax = 0.30;
-            _config.EnableAmplitudeDependentAcceleration = true;
-            _config.MouseAccelerationMagnitudeThreshold = 0.50;
-            _config.AutoDetectMouseYAxisRatio = true;
+            config.EnableDynamicMouseSmoothing = true;
+            config.MinMouseSmoothingFactor = 0.05;
+            config.MaxMouseSmoothingFactor = 0.85;
+            config.MouseCurveMode = MouseCurveMode.Linear;
+            config.PiecewiseMouseThreshold = 0.60;
+            config.PiecewiseMouseLowSpeedMax = 0.30;
+            config.EnableAmplitudeDependentAcceleration = true;
+            config.MouseAccelerationMagnitudeThreshold = 0.50;
+            config.AutoDetectMouseYAxisRatio = true;
 
-            _config.EnableEllipticalDeadzone = true;
-            _config.RStickDeadzoneX = 0;
-            _config.RStickDeadzoneY = 0;
-            _config.EnableMouseInertia = false;
-            _config.MouseInertiaDeceleration = 300.0;
-            _config.MouseInertiaThreshold = 5.0;
+            config.EnableEllipticalDeadzone = true;
+            config.RStickDeadzoneX = 0;
+            config.RStickDeadzoneY = 0;
+            config.EnableMouseInertia = false;
+            config.MouseInertiaDeceleration = 300.0;
+            config.MouseInertiaThreshold = 5.0;
 
-            _config.EnableDualStickPrecision = true;
-            _config.DualStickPrecisionReductionLimit = 0.70;
+            config.EnableDualStickPrecision = true;
+            config.DualStickPrecisionReductionLimit = 0.70;
 
-            _config.EnableDualStickDirectionalSpeed = true;
-            _config.DualStickSameDirectionBoostLimit = 0.50;
-            _config.DualStickOppositeDirectionReductionLimit = 0.70;
+            config.EnableDualStickDirectionalSpeed = true;
+            config.DualStickSameDirectionBoostLimit = 0.50;
+            config.DualStickOppositeDirectionReductionLimit = 0.70;
 
-            _config.EnableLtFrequencyScaling = true;
-            _config.LtMaxRepeatRateHz = 30.0;
-            _config.LtDigitalRampMs = 600.0;
-            _config.EnableLtMouseSpeedTransition = false;
-            _config.LtMouseDecelFactor = 1.00;
-            _config.LtMouseAccelFactor = 2.00;
+            config.EnableLtFrequencyScaling = true;
+            config.LtMaxRepeatRateHz = 30.0;
+            config.LtDigitalRampMs = 600.0;
+            config.EnableLtMouseSpeedTransition = false;
+            config.LtMouseDecelFactor = 1.00;
+            config.LtMouseAccelFactor = 2.00;
 
-            _config.EnableRtMouseSpeedTransition = false;
-            _config.RtMouseDecelFactor = 1.00;
-            _config.RtMouseAccelFactor = 2.00;
+            config.EnableRtMouseSpeedTransition = false;
+            config.RtMouseDecelFactor = 1.00;
+            config.RtMouseAccelFactor = 2.00;
 
-            _config.EnableLtSmoothingControl = true;
-            _config.LtExtremeSmoothingTarget = 0.03;
+            config.EnableLtSmoothingControl = true;
+            config.LtExtremeSmoothingTarget = 0.03;
 
             // OSK cursor precision (AGENTS.md §1, §6): slow the right-stick
             // mouse down while the cursor is over the on-screen keyboard, so
             // the small key targets are easier to aim at.
-            _config.EnableOskCursorPrecision = true;
-            _config.OskCursorSpeedMultiplier = 0.40;
-            _config.OskCursorEdgePaddingPx = 8;
+            config.EnableOskCursorPrecision = true;
+            config.OskCursorSpeedMultiplier = 0.40;
+            config.OskCursorEdgePaddingPx = 8;
 
-            _config.AppSpecificModes["tabtip"] = "Gamepad";
-            _config.AppSpecificModes["textinputhost"] = "Gamepad";
-            _config.AppSpecificModes["osk"] = "Gamepad";
+            config.AppSpecificModes["tabtip"] = "Gamepad";
+            config.AppSpecificModes["textinputhost"] = "Gamepad";
+            config.AppSpecificModes["osk"] = "Gamepad";
 
-            _config.FullscreenWhitelist = new List<string> { "chrome", "firefox" };
+            config.FullscreenWhitelist = new List<string> { "chrome", "firefox" };
 
-            _config.ButtonMappings["A"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Enter", Turbo = true, Label = "Enter" };
-            _config.ButtonMappings["B"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Esc", Turbo = true, Label = "Escape" };
-            _config.ButtonMappings["X"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Backspace", Turbo = true, Label = "Backspace" };
-            _config.ButtonMappings["Y"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Space", Turbo = false, Label = "Space" };
+            config.ButtonMappings["A"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Enter", Turbo = true, Label = "Enter" };
+            config.ButtonMappings["B"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Esc", Turbo = true, Label = "Escape" };
+            config.ButtonMappings["X"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Backspace", Turbo = true, Label = "Backspace" };
+            config.ButtonMappings["Y"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Space", Turbo = false, Label = "Space" };
 
-            _config.ButtonMappings["LB"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Ctrl", Turbo = false, Label = "Ctrl" };
-            _config.ButtonMappings["LT"] = new ButtonAction { Action = "None", Label = "None" };
+            config.ButtonMappings["LB"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Ctrl", Turbo = false, Label = "Ctrl" };
+            config.ButtonMappings["LT"] = new ButtonAction { Action = "None", Label = "None" };
 
-            _config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
-            _config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
+            config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
+            config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
 
-            _config.ButtonMappings["DPadLeft"] = new ButtonAction { Action = "MouseScrollLeft", Label = "Scroll Left" };
-            _config.ButtonMappings["DPadRight"] = new ButtonAction { Action = "MouseScrollRight", Label = "Scroll Right" };
-            _config.ButtonMappings["DPadUp"] = new ButtonAction { Action = "MouseScrollUp", Label = "Scroll Up" };
-            _config.ButtonMappings["DPadDown"] = new ButtonAction { Action = "MouseScrollDown", Label = "Scroll Down" };
+            config.ButtonMappings["DPadLeft"] = new ButtonAction { Action = "MouseScrollLeft", Label = "Scroll Left" };
+            config.ButtonMappings["DPadRight"] = new ButtonAction { Action = "MouseScrollRight", Label = "Scroll Right" };
+            config.ButtonMappings["DPadUp"] = new ButtonAction { Action = "MouseScrollUp", Label = "Scroll Up" };
+            config.ButtonMappings["DPadDown"] = new ButtonAction { Action = "MouseScrollDown", Label = "Scroll Down" };
 
-            _config.ButtonMappings["LStickClick"] = new ButtonAction { Action = "ShowOSK", Label = "Virtual Keyboard" };
-            _config.ButtonMappings["RStickClick"] = new ButtonAction
+            config.ButtonMappings["LStickClick"] = new ButtonAction { Action = "ShowOSK", Label = "Virtual Keyboard" };
+            config.ButtonMappings["RStickClick"] = new ButtonAction
             {
                 Action = "ComboPress",
                 VirtualKeys = new List<string> { "Win", "Tab" },
@@ -4880,10 +4881,10 @@ namespace JoyGlide
                 }
             };
 
-            _config.AppSpecificMappings["chrome"] = browserSpecificMappings;
-            _config.AppSpecificMappings["firefox"] = new Dictionary<string, ButtonAction>(browserSpecificMappings);
+            config.AppSpecificMappings["chrome"] = browserSpecificMappings;
+            config.AppSpecificMappings["firefox"] = new Dictionary<string, ButtonAction>(browserSpecificMappings);
 
-            _config.QuickActions = new List<ButtonAction>
+            config.QuickActions = new List<ButtonAction>
             {
                 new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "A" }, Label = "全選 (Ctrl+A)" },
                 new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "X" }, Label = "剪下 (Ctrl+X)" },
@@ -4893,14 +4894,14 @@ namespace JoyGlide
                 new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "重做 (Ctrl+R)" },
                 new() { Action = "CalibrateStick", Label = "校正搖桿" },
             };
-            _config.AppSpecificQuickActions = new();
-            _config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵?�單" };
+            config.AppSpecificQuickActions = new();
+            config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵?�單" };
 
-            _config.LongPressLibraryAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
-            _config.LongPressControlCenterAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
+            config.LongPressLibraryAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
+            config.LongPressControlCenterAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
 
             // Default GameModeMappings (e.g. Back + X -> Alt + R, Back + B -> Alt + Z)
-            _config.GameModeMappings = new List<GameModeComboMapping>
+            config.GameModeMappings = new List<GameModeComboMapping>
             {
                 new()
                 {
@@ -4925,155 +4926,157 @@ namespace JoyGlide
             };
 
             // Default stick gestures (Layer 2 + stick direction)
-            _config.EnableStickGestures = true;
-            _config.LeftStickGestures = new()
+            config.EnableStickGestures = true;
+            config.LeftStickGestures = new()
             {
                 [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
                 [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
                 [Direction.Up] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
                 [Direction.Down] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
             };
-            _config.RightStickGestures = new()
+            config.RightStickGestures = new()
             {
                 [Direction.Up] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
                 [Direction.Down] = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
                 [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+)" },
                 [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+)" },
             };
+            return config;
         }
 
-        internal static bool MergeConfiguration(AppConfig source)
+        internal static bool MergeConfiguration(AppConfig source, AppConfig? target = null)
         {
+            var config = target ?? _config;
             // Override simple properties if they are present or not default
-            _config.Deadzone = source.Deadzone;
-            _config.StartAngleThresholdDegrees = source.StartAngleThresholdDegrees;
-            _config.KeepAngleThresholdDegrees = source.KeepAngleThresholdDegrees;
-            _config.RepeatDelayMs = source.RepeatDelayMs;
-            _config.RepeatIntervalMs = source.RepeatIntervalMs;
-            _config.DpadDebounceMs = source.DpadDebounceMs;
-            _config.EnableLStickDynamicRepeat = source.EnableLStickDynamicRepeat;
-            _config.LStickRepeatIntervalMaxMs = source.LStickRepeatIntervalMaxMs;
-            _config.LStickRepeatDelayMaxMs = source.LStickRepeatDelayMaxMs;
-            _config.EnableTerminalStrictMode = source.EnableTerminalStrictMode;
-            _config.TerminalStartAngleThresholdDegrees = source.TerminalStartAngleThresholdDegrees;
-            _config.TerminalKeepAngleThresholdDegrees = source.TerminalKeepAngleThresholdDegrees;
-            _config.TerminalRepeatDelayMinMs = source.TerminalRepeatDelayMinMs;
-            _config.TerminalRepeatDelayMaxMs = source.TerminalRepeatDelayMaxMs;
-            _config.TerminalRepeatIntervalMinMs = source.TerminalRepeatIntervalMinMs;
-            _config.TerminalRepeatIntervalMaxMs = source.TerminalRepeatIntervalMaxMs;
-            _config.LStickAxisSnapRangeDegrees = source.LStickAxisSnapRangeDegrees;
-            _config.EnableLStickAxisLock = source.EnableLStickAxisLock;
-            _config.EnableTerminalAxisLock = source.EnableTerminalAxisLock;
-            _config.VerticalSectorAngleDegrees = source.VerticalSectorAngleDegrees;
-            _config.MouseSpeed = source.MouseSpeed;
-            _config.MouseCurveMode = source.MouseCurveMode;
-            _config.MouseSpeedExponent = source.MouseSpeedExponent;
-            _config.MouseAccelerationTime = source.MouseAccelerationTime;
-            _config.MouseMaxAccelerationMultiplier = source.MouseMaxAccelerationMultiplier;
-            _config.MouseSmoothingFactor = source.MouseSmoothingFactor;
-            _config.MouseYAxisRatio = source.MouseYAxisRatio;
-            _config.MouseEdgeBoostThreshold = source.MouseEdgeBoostThreshold;
-            _config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
-            _config.TriggerLightThreshold = source.TriggerLightThreshold;
-            _config.TriggerHardThreshold = source.TriggerHardThreshold;
-            _config.TriggerDigitalHardDwellMs = source.TriggerDigitalHardDwellMs;
+            config.Deadzone = source.Deadzone;
+            config.StartAngleThresholdDegrees = source.StartAngleThresholdDegrees;
+            config.KeepAngleThresholdDegrees = source.KeepAngleThresholdDegrees;
+            config.RepeatDelayMs = source.RepeatDelayMs;
+            config.RepeatIntervalMs = source.RepeatIntervalMs;
+            config.DpadDebounceMs = source.DpadDebounceMs;
+            config.EnableLStickDynamicRepeat = source.EnableLStickDynamicRepeat;
+            config.LStickRepeatIntervalMaxMs = source.LStickRepeatIntervalMaxMs;
+            config.LStickRepeatDelayMaxMs = source.LStickRepeatDelayMaxMs;
+            config.EnableTerminalStrictMode = source.EnableTerminalStrictMode;
+            config.TerminalStartAngleThresholdDegrees = source.TerminalStartAngleThresholdDegrees;
+            config.TerminalKeepAngleThresholdDegrees = source.TerminalKeepAngleThresholdDegrees;
+            config.TerminalRepeatDelayMinMs = source.TerminalRepeatDelayMinMs;
+            config.TerminalRepeatDelayMaxMs = source.TerminalRepeatDelayMaxMs;
+            config.TerminalRepeatIntervalMinMs = source.TerminalRepeatIntervalMinMs;
+            config.TerminalRepeatIntervalMaxMs = source.TerminalRepeatIntervalMaxMs;
+            config.LStickAxisSnapRangeDegrees = source.LStickAxisSnapRangeDegrees;
+            config.EnableLStickAxisLock = source.EnableLStickAxisLock;
+            config.EnableTerminalAxisLock = source.EnableTerminalAxisLock;
+            config.VerticalSectorAngleDegrees = source.VerticalSectorAngleDegrees;
+            config.MouseSpeed = source.MouseSpeed;
+            config.MouseCurveMode = source.MouseCurveMode;
+            config.MouseSpeedExponent = source.MouseSpeedExponent;
+            config.MouseAccelerationTime = source.MouseAccelerationTime;
+            config.MouseMaxAccelerationMultiplier = source.MouseMaxAccelerationMultiplier;
+            config.MouseSmoothingFactor = source.MouseSmoothingFactor;
+            config.MouseYAxisRatio = source.MouseYAxisRatio;
+            config.MouseEdgeBoostThreshold = source.MouseEdgeBoostThreshold;
+            config.MouseEdgeBoostMultiplier = source.MouseEdgeBoostMultiplier;
+            config.TriggerLightThreshold = source.TriggerLightThreshold;
+            config.TriggerHardThreshold = source.TriggerHardThreshold;
+            config.TriggerDigitalHardDwellMs = source.TriggerDigitalHardDwellMs;
 
             // Gyro settings (Switch-Pro raw gyro + ROG Ally built-in IMU gyro)
-            _config.EnableGyroMouse = source.EnableGyroMouse;
-            _config.GyroSensitivityX = source.GyroSensitivityX;
-            _config.GyroSensitivityY = source.GyroSensitivityY;
-            _config.GyroDeadzone = source.GyroDeadzone;
-            _config.GyroHorizontalAxis = source.GyroHorizontalAxis;
-            _config.GyroInvertX = source.GyroInvertX;
-            _config.GyroInvertY = source.GyroInvertY;
-            _config.GyroActivationMode = source.GyroActivationMode;
-            _config.GyroActivationButton = source.GyroActivationButton;
-            _config.GyroSpace = source.GyroSpace;
-            _config.GyroAutoCalibrate = source.GyroAutoCalibrate;
-            _config.GyroEnableTightening = source.GyroEnableTightening;
-            _config.GyroTighteningThreshold = source.GyroTighteningThreshold;
-            _config.GyroEnableAcceleration = source.GyroEnableAcceleration;
-            _config.GyroSlowSens = source.GyroSlowSens;
-            _config.GyroFastSens = source.GyroFastSens;
-            _config.GyroSlowThreshold = source.GyroSlowThreshold;
-            _config.GyroFastThreshold = source.GyroFastThreshold;
-            _config.GyroEnableSmoothing = source.GyroEnableSmoothing;
-            _config.GyroSmoothingStrength = source.GyroSmoothingStrength;
+            config.EnableGyroMouse = source.EnableGyroMouse;
+            config.GyroSensitivityX = source.GyroSensitivityX;
+            config.GyroSensitivityY = source.GyroSensitivityY;
+            config.GyroDeadzone = source.GyroDeadzone;
+            config.GyroHorizontalAxis = source.GyroHorizontalAxis;
+            config.GyroInvertX = source.GyroInvertX;
+            config.GyroInvertY = source.GyroInvertY;
+            config.GyroActivationMode = source.GyroActivationMode;
+            config.GyroActivationButton = source.GyroActivationButton;
+            config.GyroSpace = source.GyroSpace;
+            config.GyroAutoCalibrate = source.GyroAutoCalibrate;
+            config.GyroEnableTightening = source.GyroEnableTightening;
+            config.GyroTighteningThreshold = source.GyroTighteningThreshold;
+            config.GyroEnableAcceleration = source.GyroEnableAcceleration;
+            config.GyroSlowSens = source.GyroSlowSens;
+            config.GyroFastSens = source.GyroFastSens;
+            config.GyroSlowThreshold = source.GyroSlowThreshold;
+            config.GyroFastThreshold = source.GyroFastThreshold;
+            config.GyroEnableSmoothing = source.GyroEnableSmoothing;
+            config.GyroSmoothingStrength = source.GyroSmoothingStrength;
             if (source.AppSpecificGyroSensitivity != null && source.AppSpecificGyroSensitivity.Count > 0)
-                _config.AppSpecificGyroSensitivity = source.AppSpecificGyroSensitivity;
-            _config.EnableAllyGyro = source.EnableAllyGyro;
-            _config.AllyGyroDeadzoneDegPerSec = source.AllyGyroDeadzoneDegPerSec;
-            _config.AllyGyroInvertX = source.AllyGyroInvertX;
-            _config.AllyGyroInvertY = source.AllyGyroInvertY;
-            _config.AllyGyroHorizontalAxis = source.AllyGyroHorizontalAxis;
-            _config.AllyGyroRequireLtBottom = source.AllyGyroRequireLtBottom;
+                config.AppSpecificGyroSensitivity = source.AppSpecificGyroSensitivity;
+            config.EnableAllyGyro = source.EnableAllyGyro;
+            config.AllyGyroDeadzoneDegPerSec = source.AllyGyroDeadzoneDegPerSec;
+            config.AllyGyroInvertX = source.AllyGyroInvertX;
+            config.AllyGyroInvertY = source.AllyGyroInvertY;
+            config.AllyGyroHorizontalAxis = source.AllyGyroHorizontalAxis;
+            config.AllyGyroRequireLtBottom = source.AllyGyroRequireLtBottom;
 
             // Linearity Optimizations
-            _config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
-            _config.MinMouseSmoothingFactor = source.MinMouseSmoothingFactor;
-            _config.MaxMouseSmoothingFactor = source.MaxMouseSmoothingFactor;
-            _config.PiecewiseMouseThreshold = source.PiecewiseMouseThreshold;
-            _config.PiecewiseMouseLowSpeedMax = source.PiecewiseMouseLowSpeedMax;
-            _config.EnableAmplitudeDependentAcceleration = source.EnableAmplitudeDependentAcceleration;
-            _config.MouseAccelerationMagnitudeThreshold = source.MouseAccelerationMagnitudeThreshold;
-            _config.AutoDetectMouseYAxisRatio = source.AutoDetectMouseYAxisRatio;
+            config.EnableDynamicMouseSmoothing = source.EnableDynamicMouseSmoothing;
+            config.MinMouseSmoothingFactor = source.MinMouseSmoothingFactor;
+            config.MaxMouseSmoothingFactor = source.MaxMouseSmoothingFactor;
+            config.PiecewiseMouseThreshold = source.PiecewiseMouseThreshold;
+            config.PiecewiseMouseLowSpeedMax = source.PiecewiseMouseLowSpeedMax;
+            config.EnableAmplitudeDependentAcceleration = source.EnableAmplitudeDependentAcceleration;
+            config.MouseAccelerationMagnitudeThreshold = source.MouseAccelerationMagnitudeThreshold;
+            config.AutoDetectMouseYAxisRatio = source.AutoDetectMouseYAxisRatio;
 
-            _config.EnableEllipticalDeadzone = source.EnableEllipticalDeadzone;
-            _config.RStickDeadzoneX = source.RStickDeadzoneX;
-            _config.RStickDeadzoneY = source.RStickDeadzoneY;
-            _config.EnableMouseInertia = source.EnableMouseInertia;
-            _config.MouseInertiaDeceleration = source.MouseInertiaDeceleration;
-            _config.MouseInertiaThreshold = source.MouseInertiaThreshold;
+            config.EnableEllipticalDeadzone = source.EnableEllipticalDeadzone;
+            config.RStickDeadzoneX = source.RStickDeadzoneX;
+            config.RStickDeadzoneY = source.RStickDeadzoneY;
+            config.EnableMouseInertia = source.EnableMouseInertia;
+            config.MouseInertiaDeceleration = source.MouseInertiaDeceleration;
+            config.MouseInertiaThreshold = source.MouseInertiaThreshold;
 
-            _config.EnableDualStickPrecision = source.EnableDualStickPrecision;
-            _config.DualStickPrecisionReductionLimit = source.DualStickPrecisionReductionLimit;
+            config.EnableDualStickPrecision = source.EnableDualStickPrecision;
+            config.DualStickPrecisionReductionLimit = source.DualStickPrecisionReductionLimit;
 
-            _config.EnableDualStickDirectionalSpeed = source.EnableDualStickDirectionalSpeed;
-            _config.DualStickSameDirectionBoostLimit = source.DualStickSameDirectionBoostLimit;
-            _config.DualStickOppositeDirectionReductionLimit = source.DualStickOppositeDirectionReductionLimit;
+            config.EnableDualStickDirectionalSpeed = source.EnableDualStickDirectionalSpeed;
+            config.DualStickSameDirectionBoostLimit = source.DualStickSameDirectionBoostLimit;
+            config.DualStickOppositeDirectionReductionLimit = source.DualStickOppositeDirectionReductionLimit;
 
-            _config.EnableLtFrequencyScaling = source.EnableLtFrequencyScaling;
-            _config.LtMaxRepeatRateHz = source.LtMaxRepeatRateHz;
-            _config.LtDigitalRampMs = source.LtDigitalRampMs;
-            _config.EnableLtMouseSpeedTransition = source.EnableLtMouseSpeedTransition;
-            _config.LtMouseDecelFactor = source.LtMouseDecelFactor;
-            _config.LtMouseAccelFactor = source.LtMouseAccelFactor;
+            config.EnableLtFrequencyScaling = source.EnableLtFrequencyScaling;
+            config.LtMaxRepeatRateHz = source.LtMaxRepeatRateHz;
+            config.LtDigitalRampMs = source.LtDigitalRampMs;
+            config.EnableLtMouseSpeedTransition = source.EnableLtMouseSpeedTransition;
+            config.LtMouseDecelFactor = source.LtMouseDecelFactor;
+            config.LtMouseAccelFactor = source.LtMouseAccelFactor;
 
-            _config.EnableRtMouseSpeedTransition = source.EnableRtMouseSpeedTransition;
-            _config.RtMouseDecelFactor = source.RtMouseDecelFactor;
-            _config.RtMouseAccelFactor = source.RtMouseAccelFactor;
+            config.EnableRtMouseSpeedTransition = source.EnableRtMouseSpeedTransition;
+            config.RtMouseDecelFactor = source.RtMouseDecelFactor;
+            config.RtMouseAccelFactor = source.RtMouseAccelFactor;
 
-            _config.EnableLtSmoothingControl = source.EnableLtSmoothingControl;
-            _config.LtExtremeSmoothingTarget = source.LtExtremeSmoothingTarget;
+            config.EnableLtSmoothingControl = source.EnableLtSmoothingControl;
+            config.LtExtremeSmoothingTarget = source.LtExtremeSmoothingTarget;
 
-            _config.EnableOskCursorPrecision = source.EnableOskCursorPrecision;
-            _config.OskCursorSpeedMultiplier = source.OskCursorSpeedMultiplier;
-            _config.OskCursorEdgePaddingPx = source.OskCursorEdgePaddingPx;
+            config.EnableOskCursorPrecision = source.EnableOskCursorPrecision;
+            config.OskCursorSpeedMultiplier = source.OskCursorSpeedMultiplier;
+            config.OskCursorEdgePaddingPx = source.OskCursorEdgePaddingPx;
 
-            _config.EnableLeftStickMapping = source.EnableLeftStickMapping;
-            _config.EnableRightStickMouse = source.EnableRightStickMouse;
-            _config.EnableButtonMappings = source.EnableButtonMappings;
+            config.EnableLeftStickMapping = source.EnableLeftStickMapping;
+            config.EnableRightStickMouse = source.EnableRightStickMouse;
+            config.EnableButtonMappings = source.EnableButtonMappings;
 
-            _config.EnableStartBackToggle = source.EnableStartBackToggle;
+            config.EnableStartBackToggle = source.EnableStartBackToggle;
 
             if (!string.IsNullOrEmpty(source.KeyMode))
-                _config.KeyMode = source.KeyMode;
+                config.KeyMode = source.KeyMode;
 
             if (!string.IsNullOrEmpty(source.BaseMode))
-                _config.BaseMode = source.BaseMode;
+                config.BaseMode = source.BaseMode;
 
-            _config.ControlHardwareMode = source.ControlHardwareMode;
+            config.ControlHardwareMode = source.ControlHardwareMode;
 
             // Merge FullscreenWhitelist
             if (source.FullscreenWhitelist != null)
             {
-                _config.FullscreenWhitelist = new List<string>(source.FullscreenWhitelist);
+                config.FullscreenWhitelist = new List<string>(source.FullscreenWhitelist);
             }
 
             // Merge TerminalProcesses
             if (source.TerminalProcesses != null)
             {
-                _config.TerminalProcesses = new List<string>(source.TerminalProcesses);
+                config.TerminalProcesses = new List<string>(source.TerminalProcesses);
             }
 
             // Merge AppSpecificModes
@@ -5081,20 +5084,20 @@ namespace JoyGlide
             {
                 foreach (var kvp in source.AppSpecificModes)
                 {
-                    _config.AppSpecificModes[kvp.Key] = kvp.Value;
+                    config.AppSpecificModes[kvp.Key] = kvp.Value;
                 }
             }
 
             // Merge ActiveControllers
             if (source.ActiveControllers != null)
             {
-                _config.ActiveControllers = new List<string>(source.ActiveControllers);
+                config.ActiveControllers = new List<string>(source.ActiveControllers);
             }
 
             // Merge AppSpecificMouseSpeed
             if (source.AppSpecificMouseSpeed != null)
                 foreach (var kvp in source.AppSpecificMouseSpeed)
-                    _config.AppSpecificMouseSpeed[kvp.Key] = kvp.Value;
+                    config.AppSpecificMouseSpeed[kvp.Key] = kvp.Value;
 
             // Stick drift offsets and stick range reaches are NOT merged here:
             // they live in config.learned.json (see LearnedConfig.cs) and are loaded
@@ -5106,10 +5109,10 @@ namespace JoyGlide
             // destructive (the calibrators will re-learn them naturally).
 
             // Merge range calibration parameters (hand-tunable algorithm knobs)
-            _config.StickCalPlateauWindow = source.StickCalPlateauWindow;
-            _config.StickCalPlateauTightness = source.StickCalPlateauTightness;
-            _config.StickCalActiveRegionFraction = source.StickCalActiveRegionFraction;
-            _config.StickCalMaxBoost = source.StickCalMaxBoost;
+            config.StickCalPlateauWindow = source.StickCalPlateauWindow;
+            config.StickCalPlateauTightness = source.StickCalPlateauTightness;
+            config.StickCalActiveRegionFraction = source.StickCalActiveRegionFraction;
+            config.StickCalMaxBoost = source.StickCalMaxBoost;
 
 
             // Merge ButtonMappings
@@ -5117,18 +5120,18 @@ namespace JoyGlide
             {
                 foreach (var kvp in source.ButtonMappings)
                 {
-                    _config.ButtonMappings[kvp.Key] = kvp.Value;
+                    config.ButtonMappings[kvp.Key] = kvp.Value;
                 }
             }
 
             // Merge AppSpecificMappings
             if (source.AppSpecificMappings != null)
             {
-                _config.AppSpecificMappings.Clear();
+                config.AppSpecificMappings.Clear();
                 foreach (var kvp in source.AppSpecificMappings)
                 {
                     var destAppMappings = new Dictionary<string, ButtonAction>();
-                    _config.AppSpecificMappings[kvp.Key] = destAppMappings;
+                    config.AppSpecificMappings[kvp.Key] = destAppMappings;
                     foreach (var btnKvp in kvp.Value)
                     {
                         destAppMappings[btnKvp.Key] = btnKvp.Value;
@@ -5139,16 +5142,16 @@ namespace JoyGlide
             // Merge Layer2Mappings
             if (source.Layer2Mappings != null)
                 foreach (var kvp in source.Layer2Mappings)
-                    _config.Layer2Mappings[kvp.Key] = kvp.Value;
+                    config.Layer2Mappings[kvp.Key] = kvp.Value;
 
             // Merge AppSpecificLayer2Mappings
             if (source.AppSpecificLayer2Mappings != null)
             {
-                _config.AppSpecificLayer2Mappings.Clear();
+                config.AppSpecificLayer2Mappings.Clear();
                 foreach (var kvp in source.AppSpecificLayer2Mappings)
                 {
                     var dest = new Dictionary<string, ButtonAction>();
-                    _config.AppSpecificLayer2Mappings[kvp.Key] = dest;
+                    config.AppSpecificLayer2Mappings[kvp.Key] = dest;
                     foreach (var btnKvp in kvp.Value)
                         dest[btnKvp.Key] = btnKvp.Value;
                 }
@@ -5157,17 +5160,17 @@ namespace JoyGlide
             // Merge process groups (group name → member process names).
             if (source.ProcessGroups != null)
             {
-                _config.ProcessGroups.Clear();
+                config.ProcessGroups.Clear();
                 foreach (var kvp in source.ProcessGroups)
-                    _config.ProcessGroups[kvp.Key] = new List<string>(kvp.Value ?? new List<string>());
+                    config.ProcessGroups[kvp.Key] = new List<string>(kvp.Value ?? new List<string>());
             }
 
             // Merge Stick Gesture settings (these were previously NOT merged, so
             // gesture maps in config.json never reached _config and never fired).
-            _config.EnableStickGestures = source.EnableStickGestures;
-            _config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
-            _config.GestureStartThreshold = source.GestureStartThreshold;
-            _config.GestureReleaseThreshold = source.GestureReleaseThreshold;
+            config.EnableStickGestures = source.EnableStickGestures;
+            config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
+            config.GestureStartThreshold = source.GestureStartThreshold;
+            config.GestureReleaseThreshold = source.GestureReleaseThreshold;
 
             if (source.LeftStickGestures != null)
             {
@@ -5177,7 +5180,7 @@ namespace JoyGlide
                     bool hasKeys = (a.VirtualKeys != null && a.VirtualKeys.Count > 0)
                                 || !string.IsNullOrEmpty(a.VirtualKey);
                     if (!hasKeys) continue; // skip broken entry, keep default
-                    _config.LeftStickGestures[kvp.Key] = a;
+                    config.LeftStickGestures[kvp.Key] = a;
                 }
             }
             if (source.RightStickGestures != null)
@@ -5188,71 +5191,71 @@ namespace JoyGlide
                     bool hasKeys = (a.VirtualKeys != null && a.VirtualKeys.Count > 0)
                                 || !string.IsNullOrEmpty(a.VirtualKey);
                     if (!hasKeys) continue;
-                    _config.RightStickGestures[kvp.Key] = a;
+                    config.RightStickGestures[kvp.Key] = a;
                 }
             }
             if (source.AppSpecificLeftStickGestures != null)
             {
-                _config.AppSpecificLeftStickGestures.Clear();
+                config.AppSpecificLeftStickGestures.Clear();
                 foreach (var kvp in source.AppSpecificLeftStickGestures)
                 {
                     var dest = new Dictionary<Direction, ButtonAction>();
-                    _config.AppSpecificLeftStickGestures[kvp.Key] = dest;
+                    config.AppSpecificLeftStickGestures[kvp.Key] = dest;
                     foreach (var d in kvp.Value) dest[d.Key] = d.Value;
                 }
             }
             if (source.AppSpecificRightStickGestures != null)
             {
-                _config.AppSpecificRightStickGestures.Clear();
+                config.AppSpecificRightStickGestures.Clear();
                 foreach (var kvp in source.AppSpecificRightStickGestures)
                 {
                     var dest = new Dictionary<Direction, ButtonAction>();
-                    _config.AppSpecificRightStickGestures[kvp.Key] = dest;
+                    config.AppSpecificRightStickGestures[kvp.Key] = dest;
                     foreach (var d in kvp.Value) dest[d.Key] = d.Value;
                 }
             }
 
             // Merge multi-segment gesture sequences
             if (source.LeftStickGestureSequences != null)
-                _config.LeftStickGestureSequences = new List<StickGestureSequence>(source.LeftStickGestureSequences);
+                config.LeftStickGestureSequences = new List<StickGestureSequence>(source.LeftStickGestureSequences);
             if (source.RightStickGestureSequences != null)
-                _config.RightStickGestureSequences = new List<StickGestureSequence>(source.RightStickGestureSequences);
+                config.RightStickGestureSequences = new List<StickGestureSequence>(source.RightStickGestureSequences);
             if (source.AppSpecificLeftStickGestureSequences != null)
             {
-                _config.AppSpecificLeftStickGestureSequences.Clear();
+                config.AppSpecificLeftStickGestureSequences.Clear();
                 foreach (var kvp in source.AppSpecificLeftStickGestureSequences)
-                    _config.AppSpecificLeftStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
+                    config.AppSpecificLeftStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
             }
             if (source.AppSpecificRightStickGestureSequences != null)
             {
-                _config.AppSpecificRightStickGestureSequences.Clear();
+                config.AppSpecificRightStickGestureSequences.Clear();
                 foreach (var kvp in source.AppSpecificRightStickGestureSequences)
-                    _config.AppSpecificRightStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
+                    config.AppSpecificRightStickGestureSequences[kvp.Key] = new List<StickGestureSequence>(kvp.Value);
             }
 
-            _config.LibraryButtonVK = source.LibraryButtonVK;
-            _config.CommandCenterButtonVK = source.CommandCenterButtonVK;
+            config.LibraryButtonVK = source.LibraryButtonVK;
+            config.CommandCenterButtonVK = source.CommandCenterButtonVK;
 
             if (source.QuickActions != null && source.QuickActions.Count > 0)
-                _config.QuickActions = new List<ButtonAction>(source.QuickActions);
+                config.QuickActions = new List<ButtonAction>(source.QuickActions);
             if (source.AppSpecificQuickActions != null)
             {
-                _config.AppSpecificQuickActions.Clear();
+                config.AppSpecificQuickActions.Clear();
                 foreach (var kvp in source.AppSpecificQuickActions)
-                    _config.AppSpecificQuickActions[kvp.Key] = new List<ButtonAction>(kvp.Value);
+                    config.AppSpecificQuickActions[kvp.Key] = new List<ButtonAction>(kvp.Value);
             }
 
             if (source.LongPressLibraryAction != null)
-                _config.LongPressLibraryAction = source.LongPressLibraryAction;
+                config.LongPressLibraryAction = source.LongPressLibraryAction;
             if (source.LongPressControlCenterAction != null)
-                _config.LongPressControlCenterAction = source.LongPressControlCenterAction;
+                config.LongPressControlCenterAction = source.LongPressControlCenterAction;
 
             if (source.GameModeMappings != null && source.GameModeMappings.Count > 0)
             {
-                _config.GameModeMappings = new List<GameModeComboMapping>(source.GameModeMappings);
+                config.GameModeMappings = new List<GameModeComboMapping>(source.GameModeMappings);
             }
 
-            return MigrateAndEnforceMappingInvariants(source.ConfigurationVersion);
+            return MigrateAndEnforceMappingInvariants(source.ConfigurationVersion, config);
         }
 
         private static bool HasButtons(GameModeComboMapping mapping, params string[] buttons) =>
@@ -5283,38 +5286,39 @@ namespace JoyGlide
             (a.VirtualKeys ?? new List<string>()).SequenceEqual(b.VirtualKeys ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Applies the non-negotiable controller-mapping rules to loaded settings.</summary>
-        internal static bool MigrateAndEnforceMappingInvariants(int sourceVersion)
+        internal static bool MigrateAndEnforceMappingInvariants(int sourceVersion, AppConfig? candidate = null)
         {
+            var config = candidate ?? _config;
             // This runs only during configuration load; serialising is a concise way
             // to determine whether the canonicalised settings should be written back.
-            string before = JsonSerializer.Serialize(_config);
-            _config.EnableRightStickMouse = true;
-            _config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
-            _config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
+            string before = JsonSerializer.Serialize(config);
+            config.EnableRightStickMouse = true;
+            config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick", Label = "Mouse L-Click" };
+            config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick", Label = "Mouse R-Click" };
 
             // Layer 2 may customise RB but never RT; application profiles may not
             // override either first-layer mouse button.
-            _config.Layer2Mappings.Remove("RT");
-            foreach (var app in _config.AppSpecificMappings.Values)
+            config.Layer2Mappings.Remove("RT");
+            foreach (var app in config.AppSpecificMappings.Values)
             {
                 app.Remove("RB");
                 app.Remove("RT");
             }
-            foreach (var app in _config.AppSpecificLayer2Mappings.Values)
+            foreach (var app in config.AppSpecificLayer2Mappings.Values)
                 app.Remove("RT");
 
             // Do not allow an application profile to replace a globally-defined
             // cross-application shortcut.  Equal copies are harmless but redundant.
-            foreach (var app in _config.AppSpecificLayer2Mappings.Values)
-                foreach (var pair in _config.Layer2Mappings.Where(p => IsCrossApplicationAction(p.Value)).ToList())
+            foreach (var app in config.AppSpecificLayer2Mappings.Values)
+                foreach (var pair in config.Layer2Mappings.Where(p => IsCrossApplicationAction(p.Value)).ToList())
                     if (app.TryGetValue(pair.Key, out var local) && !SameAction(pair.Value, local))
                         app.Remove(pair.Key);
 
             // Version 0/1 shipped Back+LB / Back+RB as defaults.  Move exactly those
             // known defaults to face buttons; preserve unrelated user customisations.
-            if (sourceVersion < 2 && _config.GameModeMappings != null)
+            if (sourceVersion < 2 && config.GameModeMappings != null)
             {
-                foreach (var mapping in _config.GameModeMappings)
+                foreach (var mapping in config.GameModeMappings)
                 {
                     if (IsLegacyDefaultGameModeMapping(mapping, "LB", "R"))
                         mapping.TriggerButtons = new List<string> { "Back", "X" };
@@ -5322,10 +5326,10 @@ namespace JoyGlide
                         mapping.TriggerButtons = new List<string> { "Back", "B" };
                 }
             }
-            _config.GameModeMappings?.RemoveAll(m => m.TriggerButtons?.Any(b =>
+            config.GameModeMappings?.RemoveAll(m => m.TriggerButtons?.Any(b =>
                 string.Equals(b, "RB", StringComparison.OrdinalIgnoreCase) || string.Equals(b, "RT", StringComparison.OrdinalIgnoreCase)) == true);
-            _config.ConfigurationVersion = 2;
-            return !string.Equals(before, JsonSerializer.Serialize(_config), StringComparison.Ordinal);
+            config.ConfigurationVersion = 2;
+            return !string.Equals(before, JsonSerializer.Serialize(config), StringComparison.Ordinal);
         }
 
         internal static void LoadConfiguration()
@@ -5333,7 +5337,7 @@ namespace JoyGlide
             EnsureConfigLocation();
 
             // Initialize default values first
-            InitializeDefaultConfiguration();
+            var candidate = CreateDefaultConfiguration();
 
             try
             {
@@ -5347,9 +5351,9 @@ namespace JoyGlide
                     var config = JsonSerializer.Deserialize<AppConfig>(json, options);
                     if (config != null)
                     {
-                        bool configWasNormalized = MergeConfiguration(config);
-                        ParseConfigurationKeys(_config); // Parse string names to VirtualKey codes
-                        ApplyModeMappings(_config);
+                        bool configWasNormalized = MergeConfiguration(config, candidate);
+                        ParseConfigurationKeys(candidate);
+                        ApplyConfiguration(candidate, save: false);
 
                         // Persist migrations and safety-rule corrections so an existing
                         // installation receives the new defaults exactly once.
@@ -5407,8 +5411,7 @@ namespace JoyGlide
             // defaults and seed the on-disk file so subsequent runs have something to
             // read.  This is the ONLY legitimate place a "save defaults" write is made
             // by LoadConfiguration — never reached when the file exists but fails to parse.
-            ParseConfigurationKeys(_config);
-            ApplyModeMappings(_config);
+            ApplyConfiguration(candidate, save: false);
             ParseDInputConfig(_config.DInput);
             // No learned file on first run, but call anyway for symmetry.
             LoadLearnedConfiguration();
@@ -5662,13 +5665,14 @@ namespace JoyGlide
             {
                 EnsureConfigLocation();
                 if (_config == null) return;
-                _config.BaseMode = _baseMode.ToString();
+                var persistedConfig = new ConfigurationSnapshot(_config).Restore();
+                persistedConfig.BaseMode = _baseMode.ToString();
                 var options = new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
                 };
-                string json = JsonSerializer.Serialize(_config, options);
+                string json = JsonSerializer.Serialize(persistedConfig, options);
 
                 // Atomic write: stage to a sibling .tmp file then File.Replace it onto
                 // the real path.  This avoids leaving a half-written config.json if the

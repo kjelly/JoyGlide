@@ -20,6 +20,10 @@ namespace JoyGlide
         private Button _btnSaveClose = null!;
 
         private ConfigurationSnapshot _snapshot = null!;
+        private AppConfig _draft = null!;
+        private bool _discarding;
+        private bool _previewDirty;
+        private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 100 };
 
         // ── conditional controls (shown / hidden dynamically) ──────────────
         private NumericUpDown? _nudExponent;
@@ -43,28 +47,46 @@ namespace JoyGlide
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
 
-            TakeSnapshot();
+            _snapshot = new ConfigurationSnapshot(Program._config);
+            _draft = _snapshot.Restore();
             BuildUI();
             PopulateControls();
 
+            WatchDraft(this);
+            _previewTimer.Tick += (_, _) =>
+            {
+                if (!_previewDirty) return;
+                _previewDirty = false;
+                Program.QueueConfiguration(new ConfigurationSnapshot(_draft));
+            };
+            Shown += (_, _) => _previewTimer.Start();
+            FormClosed += (_, _) => _previewTimer.Dispose();
             FormClosing += OnFormClosing;
         }
 
-        private void TakeSnapshot() => _snapshot = new ConfigurationSnapshot(Program._config);
+        private void WatchDraft(Control control)
+        {
+            EventHandler changed = (_, _) => _previewDirty = true;
+            if (control is NumericUpDown number) number.ValueChanged += changed;
+            else if (control is ComboBox combo) combo.SelectedIndexChanged += changed;
+            else if (control is CheckBox check) check.CheckedChanged += changed;
+            else if (control is TextBox text) text.TextChanged += changed;
+            else if (control is Button button) button.Click += changed;
+            control.ControlAdded += (_, e) => { if (e.Control != null) WatchDraft(e.Control); };
+            foreach (Control child in control.Controls) WatchDraft(child);
+        }
 
         private void RestoreSnapshot()
         {
-            Program._config = _snapshot.Restore();
-            Program.ParseDInputConfig(Program._config.DInput);
-            Program.ConfigureCalibrators();
-        }
-        // ── Form closing ───────────────────────────────────────────────────
-        private void OnFormClosing(object? sender, FormClosingEventArgs e)
-        {
-            // Auto-save on close (X or "儲存並關閉")
-            Program.SaveConfiguration();
+            _discarding = true;
+            Program.QueueConfiguration(_snapshot, save: true);
         }
 
+        private void OnFormClosing(object? sender, FormClosingEventArgs e)
+        {
+            _previewTimer.Stop();
+            if (!_discarding) Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true);
+        }
         // ── Build UI skeleton ──────────────────────────────────────────────
         private void BuildUI()
         {
@@ -93,7 +115,7 @@ namespace JoyGlide
             _btnDiscard = new Button { Text = "放棄變更", Width = 100, Height = 30, Dock = DockStyle.Left };
             _btnDiscard.Click += (_, _) => { RestoreSnapshot(); Close(); };
             _btnSaveApply = new Button { Text = "儲存並套用", Width = 110, Height = 30, Dock = DockStyle.Left, Margin = new Padding(8, 0, 0, 0) };
-            _btnSaveApply.Click += (_, _) => { Program.SaveConfiguration(); };
+            _btnSaveApply.Click += (_, _) => { Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true); };
             _btnSaveClose = new Button { Text = "儲存並關閉", Width = 110, Height = 30, Dock = DockStyle.Right };
             _btnSaveClose.Click += (_, _) => Close();
 
@@ -112,8 +134,8 @@ namespace JoyGlide
                 };
                 btnAdmin.Click += (_, _) =>
                 {
-                    Program.SaveConfiguration();
-                    Program.RestartAsAdmin();
+                    Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true);
+                    Program.PostInputCommand(() => { Program.FlushPendingConfigSave(); Program.RestartAsAdmin(); });
                 };
                 bottom.Controls.Add(btnAdmin);
             }
@@ -133,16 +155,16 @@ namespace JoyGlide
             int r = 0;
 
             AddNumeric(t, r++, "死區 (Deadzone)", 0, 30000, 500, 0,
-                Program._config.Deadzone, v => { Program._config.Deadzone = (int)v; });
+                _draft.Deadzone, v => { _draft.Deadzone = (int)v; });
 
             AddNumeric(t, r++, "滑鼠速度 (MouseSpeed)", 1, 100, 1, 1,
-                (decimal)Program._config.MouseSpeed, v => { Program._config.MouseSpeed = (double)v; });
+                (decimal)_draft.MouseSpeed, v => { _draft.MouseSpeed = (double)v; });
 
             AddNumeric(t, r++, "重複延遲 (RepeatDelayMs)", 50, 1000, 50, 0,
-                Program._config.RepeatDelayMs, v => { Program._config.RepeatDelayMs = (int)v; });
+                _draft.RepeatDelayMs, v => { _draft.RepeatDelayMs = (int)v; });
 
             AddNumeric(t, r++, "重複間隔 (RepeatIntervalMs)", 20, 500, 10, 0,
-                Program._config.RepeatIntervalMs, v => { Program._config.RepeatIntervalMs = (int)v; });
+                _draft.RepeatIntervalMs, v => { _draft.RepeatIntervalMs = (int)v; });
 
             page.Controls.Add(t);
             return page;
@@ -161,11 +183,11 @@ namespace JoyGlide
                 DataSource = Enum.GetValues<MouseCurveMode>(),
                 Width = 160
             };
-            cmbCurve.SelectedItem = Program._config.MouseCurveMode;
+            cmbCurve.SelectedItem = _draft.MouseCurveMode;
             cmbCurve.SelectedIndexChanged += (_, _) =>
             {
                 var mode = (MouseCurveMode)cmbCurve.SelectedItem!;
-                Program._config.MouseCurveMode = mode;
+                _draft.MouseCurveMode = mode;
                 ShowConditionalCurveControls(mode);
             };
             AddControlRow(t, r++, "曲線模式", cmbCurve);
@@ -173,38 +195,38 @@ namespace JoyGlide
             // -- Exponent (Exponential only) --
             _lblExponent = new Label { Text = "指數 (Exponent)", AutoSize = true };
             _nudExponent = new NumericUpDown { Minimum = 1.0m, Maximum = 4.0m, Increment = 0.1m, DecimalPlaces = 2, Width = 90 };
-            _nudExponent.Value = (decimal)Program._config.MouseSpeedExponent;
+            _nudExponent.Value = (decimal)_draft.MouseSpeedExponent;
             _nudExponent.ValueChanged += (_, _) =>
-            { Program._config.MouseSpeedExponent = (double)_nudExponent.Value; };
+            { _draft.MouseSpeedExponent = (double)_nudExponent.Value; };
             t.Controls.Add(_lblExponent, 0, r); t.Controls.Add(_nudExponent, 1, r); r++;
 
             // -- Piecewise threshold --
             _lblPwThreshold = new Label { Text = "分段門檻 (PiecewiseThreshold)", AutoSize = true };
             _nudPwThreshold = new NumericUpDown { Minimum = 0.10m, Maximum = 0.90m, Increment = 0.05m, DecimalPlaces = 2, Width = 90 };
-            _nudPwThreshold.Value = (decimal)Program._config.PiecewiseMouseThreshold;
+            _nudPwThreshold.Value = (decimal)_draft.PiecewiseMouseThreshold;
             _nudPwThreshold.ValueChanged += (_, _) =>
-            { Program._config.PiecewiseMouseThreshold = (double)_nudPwThreshold.Value; };
+            { _draft.PiecewiseMouseThreshold = (double)_nudPwThreshold.Value; };
             t.Controls.Add(_lblPwThreshold, 0, r); t.Controls.Add(_nudPwThreshold, 1, r); r++;
 
             // -- Piecewise low speed max --
             _lblPwLowSpeedMax = new Label { Text = "分段低速上限 (PiecewiseLowSpeedMax)", AutoSize = true };
             _nudPwLowSpeedMax = new NumericUpDown { Minimum = 0.05m, Maximum = 0.50m, Increment = 0.05m, DecimalPlaces = 2, Width = 90 };
-            _nudPwLowSpeedMax.Value = (decimal)Program._config.PiecewiseMouseLowSpeedMax;
+            _nudPwLowSpeedMax.Value = (decimal)_draft.PiecewiseMouseLowSpeedMax;
             _nudPwLowSpeedMax.ValueChanged += (_, _) =>
-            { Program._config.PiecewiseMouseLowSpeedMax = (double)_nudPwLowSpeedMax.Value; };
+            { _draft.PiecewiseMouseLowSpeedMax = (double)_nudPwLowSpeedMax.Value; };
             t.Controls.Add(_lblPwLowSpeedMax, 0, r); t.Controls.Add(_nudPwLowSpeedMax, 1, r); r++;
 
             // -- Smoothing factor --
             AddNumeric(t, r++, "平滑係數 (SmoothingFactor)", 0, 1, 0.05m, 2,
-                (decimal)Program._config.MouseSmoothingFactor,
-                v => { Program._config.MouseSmoothingFactor = (double)v; });
+                (decimal)_draft.MouseSmoothingFactor,
+                v => { _draft.MouseSmoothingFactor = (double)v; });
 
             // -- Dynamic smoothing --
             var chkDynSmooth = new CheckBox { Text = "動態平滑 (DynamicSmoothing)", AutoSize = true };
-            chkDynSmooth.Checked = Program._config.EnableDynamicMouseSmoothing;
+            chkDynSmooth.Checked = _draft.EnableDynamicMouseSmoothing;
             chkDynSmooth.CheckedChanged += (_, _) =>
             {
-                Program._config.EnableDynamicMouseSmoothing = chkDynSmooth.Checked;
+                _draft.EnableDynamicMouseSmoothing = chkDynSmooth.Checked;
                 _lblMinSmooth!.Visible = _nudMinSmooth!.Visible = chkDynSmooth.Checked;
                 _lblMaxSmooth!.Visible = _nudMaxSmooth!.Visible = chkDynSmooth.Checked;
             };
@@ -214,37 +236,37 @@ namespace JoyGlide
             // -- Min/Max smoothing (conditional) --
             _lblMinSmooth = new Label { Text = "  最小平滑係數", AutoSize = true };
             _nudMinSmooth = new NumericUpDown { Minimum = 0, Maximum = 1, Increment = 0.05m, DecimalPlaces = 2, Width = 90 };
-            _nudMinSmooth.Value = (decimal)Program._config.MinMouseSmoothingFactor;
+            _nudMinSmooth.Value = (decimal)_draft.MinMouseSmoothingFactor;
             _nudMinSmooth.ValueChanged += (_, _) =>
-            { Program._config.MinMouseSmoothingFactor = (double)_nudMinSmooth.Value; };
+            { _draft.MinMouseSmoothingFactor = (double)_nudMinSmooth.Value; };
             t.Controls.Add(_lblMinSmooth, 0, r); t.Controls.Add(_nudMinSmooth, 1, r); r++;
 
             _lblMaxSmooth = new Label { Text = "  最大平滑係數", AutoSize = true };
             _nudMaxSmooth = new NumericUpDown { Minimum = 0, Maximum = 1, Increment = 0.05m, DecimalPlaces = 2, Width = 90 };
-            _nudMaxSmooth.Value = (decimal)Program._config.MaxMouseSmoothingFactor;
+            _nudMaxSmooth.Value = (decimal)_draft.MaxMouseSmoothingFactor;
             _nudMaxSmooth.ValueChanged += (_, _) =>
-            { Program._config.MaxMouseSmoothingFactor = (double)_nudMaxSmooth.Value; };
+            { _draft.MaxMouseSmoothingFactor = (double)_nudMaxSmooth.Value; };
             t.Controls.Add(_lblMaxSmooth, 0, r); t.Controls.Add(_nudMaxSmooth, 1, r); r++;
 
             // -- Inertia --
             var chkInertia = new CheckBox { Text = "慣性滑行 (MouseInertia)", AutoSize = true };
-            chkInertia.Checked = Program._config.EnableMouseInertia;
+            chkInertia.Checked = _draft.EnableMouseInertia;
             chkInertia.CheckedChanged += (_, _) =>
-            { Program._config.EnableMouseInertia = chkInertia.Checked; };
+            { _draft.EnableMouseInertia = chkInertia.Checked; };
             t.Controls.Add(chkInertia, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkInertia, 2);
 
             // -- Edge boost --
             AddNumeric(t, r++, "邊緣加速門檻 (EdgeBoostThreshold)", 0.5m, 1.0m, 0.05m, 2,
-                (decimal)Program._config.MouseEdgeBoostThreshold,
-                v => { Program._config.MouseEdgeBoostThreshold = (double)v; });
+                (decimal)_draft.MouseEdgeBoostThreshold,
+                v => { _draft.MouseEdgeBoostThreshold = (double)v; });
 
             AddNumeric(t, r++, "邊緣加速乘數 (EdgeBoostMultiplier)", 1.0m, 3.0m, 0.1m, 1,
-                (decimal)Program._config.MouseEdgeBoostMultiplier,
-                v => { Program._config.MouseEdgeBoostMultiplier = (double)v; });
+                (decimal)_draft.MouseEdgeBoostMultiplier,
+                v => { _draft.MouseEdgeBoostMultiplier = (double)v; });
 
-            ShowConditionalCurveControls(Program._config.MouseCurveMode);
-            bool dyn = Program._config.EnableDynamicMouseSmoothing;
+            ShowConditionalCurveControls(_draft.MouseCurveMode);
+            bool dyn = _draft.EnableDynamicMouseSmoothing;
             _lblMinSmooth.Visible = _nudMinSmooth.Visible = dyn;
             _lblMaxSmooth.Visible = _nudMaxSmooth.Visible = dyn;
 
@@ -259,12 +281,12 @@ namespace JoyGlide
             int r = 0;
 
             AddNumeric(t, r++, "輕按門檻 (LT/RT Light Threshold)", 0, 255, 5, 0,
-                Program._config.TriggerLightThreshold,
-                v => { Program._config.TriggerLightThreshold = (byte)v; });
+                _draft.TriggerLightThreshold,
+                v => { _draft.TriggerLightThreshold = (byte)v; });
 
             AddNumeric(t, r++, "重按門檻 (LT_Hard/RT_Hard Threshold)", 0, 255, 5, 0,
-                Program._config.TriggerHardThreshold,
-                v => { Program._config.TriggerHardThreshold = (byte)v; });
+                _draft.TriggerHardThreshold,
+                v => { _draft.TriggerHardThreshold = (byte)v; });
 
             var lbl = new Label
             {
@@ -288,135 +310,135 @@ namespace JoyGlide
 
             // ── On-Screen Keyboard: RT → switch input method ──
             var chkOskRt = new CheckBox { Text = "螢幕鍵盤開啟時按 RT 切換輸入法 (OskRtSwitchInputMethod)", AutoSize = true };
-            chkOskRt.Checked = Program._config.EnableOskRtSwitchInputMethod;
+            chkOskRt.Checked = _draft.EnableOskRtSwitchInputMethod;
             chkOskRt.CheckedChanged += (_, _) =>
-            { Program._config.EnableOskRtSwitchInputMethod = chkOskRt.Checked; };
+            { _draft.EnableOskRtSwitchInputMethod = chkOskRt.Checked; };
             t.Controls.Add(chkOskRt, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkOskRt, 2);
 
             // ── On-Screen Keyboard: Command Center → switch input method ──
             var chkOskCc = new CheckBox { Text = "螢幕鍵盤開啟時按 Command Center 鍵切換輸入法 (OskCcSwitchInputMethod)", AutoSize = true };
-            chkOskCc.Checked = Program._config.EnableOskCcSwitchInputMethod;
+            chkOskCc.Checked = _draft.EnableOskCcSwitchInputMethod;
             chkOskCc.CheckedChanged += (_, _) =>
-            { Program._config.EnableOskCcSwitchInputMethod = chkOskCc.Checked; };
+            { _draft.EnableOskCcSwitchInputMethod = chkOskCc.Checked; };
             t.Controls.Add(chkOskCc, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkOskCc, 2);
 
             // ── On-Screen Keyboard: Armoury Crate → switch input method ──
             var chkOskAc = new CheckBox { Text = "螢幕鍵盤開啟時按 Armoury Crate 鍵切換輸入法 (OskAcSwitchInputMethod)", AutoSize = true };
-            chkOskAc.Checked = Program._config.EnableOskAcSwitchInputMethod;
+            chkOskAc.Checked = _draft.EnableOskAcSwitchInputMethod;
             chkOskAc.CheckedChanged += (_, _) =>
-            { Program._config.EnableOskAcSwitchInputMethod = chkOskAc.Checked; };
+            { _draft.EnableOskAcSwitchInputMethod = chkOskAc.Checked; };
             t.Controls.Add(chkOskAc, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkOskAc, 2);
 
             // ── On-Screen Keyboard: Keyboard Hook VK code → switch input method ──
             AddNumeric(t, r++, "  螢幕鍵盤開啟時切換輸入法虛擬鍵碼 (OskSwitchInputMethodVK, 例如 135=F24)", 0, 255, 1, 0,
-                (decimal)Program._config.OskSwitchInputMethodVK,
-                v => { Program._config.OskSwitchInputMethodVK = (uint)v; });
+                (decimal)_draft.OskSwitchInputMethodVK,
+                v => { _draft.OskSwitchInputMethodVK = (uint)v; });
 
             // ── On-Screen Keyboard: cursor precision (slowdown) ──
             // When the cursor is over the OSK, the right-stick mouse is slowed
             // down so the small key targets are easier to aim at (AGENTS.md
             // §1 — RStick is still the mouse, just slower over the OSK).
             var chkOskCursor = new CheckBox { Text = "螢幕鍵盤區域減速（右搖桿滑鼠在 OSK 上方時減速） (OskCursorPrecision)", AutoSize = true };
-            chkOskCursor.Checked = Program._config.EnableOskCursorPrecision;
+            chkOskCursor.Checked = _draft.EnableOskCursorPrecision;
             chkOskCursor.CheckedChanged += (_, _) =>
-            { Program._config.EnableOskCursorPrecision = chkOskCursor.Checked; };
+            { _draft.EnableOskCursorPrecision = chkOskCursor.Checked; };
             t.Controls.Add(chkOskCursor, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkOskCursor, 2);
 
             AddNumeric(t, r++, "  螢幕鍵盤區域減速倍率 (OskCursorSpeedMultiplier, 0.05–1.0)", 0.05m, 1.0m, 0.05m, 2,
-                (decimal)Program._config.OskCursorSpeedMultiplier,
-                v => { Program._config.OskCursorSpeedMultiplier = (double)v; });
+                (decimal)_draft.OskCursorSpeedMultiplier,
+                v => { _draft.OskCursorSpeedMultiplier = (double)v; });
 
             AddNumeric(t, r++, "  螢幕鍵盤邊緣內收像素（OskCursorEdgePaddingPx）", 0, 64, 1, 0,
-                (decimal)Program._config.OskCursorEdgePaddingPx,
-                v => { Program._config.OskCursorEdgePaddingPx = (int)v; });
+                (decimal)_draft.OskCursorEdgePaddingPx,
+                v => { _draft.OskCursorEdgePaddingPx = (int)v; });
 
             // ── LT Frequency Scaling ──
             var chkLtFreq = new CheckBox { Text = "LT 深度影響重複頻率 (LtFrequencyScaling)", AutoSize = true };
-            chkLtFreq.Checked = Program._config.EnableLtFrequencyScaling;
+            chkLtFreq.Checked = _draft.EnableLtFrequencyScaling;
             chkLtFreq.CheckedChanged += (_, _) =>
-            { Program._config.EnableLtFrequencyScaling = chkLtFreq.Checked; };
+            { _draft.EnableLtFrequencyScaling = chkLtFreq.Checked; };
             t.Controls.Add(chkLtFreq, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkLtFreq, 2);
 
             AddNumeric(t, r++, "  LT 滿壓時最高重複頻率 (LtMaxRepeatRateHz, 次/秒)", 1, 120, 1m, 0,
-                (decimal)Program._config.LtMaxRepeatRateHz,
-                v => { Program._config.LtMaxRepeatRateHz = (double)v; });
+                (decimal)_draft.LtMaxRepeatRateHz,
+                v => { _draft.LtMaxRepeatRateHz = (double)v; });
             AddNumeric(t, r++, "  數位扳機漸進時間 (LtDigitalRampMs, 毫秒)", 0, 3000, 50m, 0,
-                (decimal)Program._config.LtDigitalRampMs,
-                v => { Program._config.LtDigitalRampMs = (double)v; });
+                (decimal)_draft.LtDigitalRampMs,
+                v => { _draft.LtDigitalRampMs = (double)v; });
 
             // ── LT Smoothing Control ──
             var chkLtSmooth = new CheckBox { Text = "LT 深度控制平滑度 (LtSmoothingControl)", AutoSize = true };
-            chkLtSmooth.Checked = Program._config.EnableLtSmoothingControl;
+            chkLtSmooth.Checked = _draft.EnableLtSmoothingControl;
             chkLtSmooth.CheckedChanged += (_, _) =>
-            { Program._config.EnableLtSmoothingControl = chkLtSmooth.Checked; };
+            { _draft.EnableLtSmoothingControl = chkLtSmooth.Checked; };
             t.Controls.Add(chkLtSmooth, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkLtSmooth, 2);
 
             AddNumeric(t, r++, "  LT 滿壓時目標平滑係數 (LtExtremeSmoothingTarget)", 0, 0.2m, 0.01m, 3,
-                (decimal)Program._config.LtExtremeSmoothingTarget,
-                v => { Program._config.LtExtremeSmoothingTarget = (double)v; });
+                (decimal)_draft.LtExtremeSmoothingTarget,
+                v => { _draft.LtExtremeSmoothingTarget = (double)v; });
 
             // ── LT Mouse Speed Transition ──
             var chkLtSpeed = new CheckBox { Text = "LT 動態速度過渡 (LtMouseSpeedTransition)", AutoSize = true };
-            chkLtSpeed.Checked = Program._config.EnableLtMouseSpeedTransition;
+            chkLtSpeed.Checked = _draft.EnableLtMouseSpeedTransition;
             chkLtSpeed.CheckedChanged += (_, _) =>
-            { Program._config.EnableLtMouseSpeedTransition = chkLtSpeed.Checked; };
+            { _draft.EnableLtMouseSpeedTransition = chkLtSpeed.Checked; };
             t.Controls.Add(chkLtSpeed, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkLtSpeed, 2);
 
             AddNumeric(t, r++, "  LT 速度過渡起點 (LtMouseDecelFactor)", 0.1m, 3.0m, 0.1m, 2,
-                (decimal)Program._config.LtMouseDecelFactor,
-                v => { Program._config.LtMouseDecelFactor = (double)v; });
+                (decimal)_draft.LtMouseDecelFactor,
+                v => { _draft.LtMouseDecelFactor = (double)v; });
 
             AddNumeric(t, r++, "  LT 速度過渡終點 (LtMouseAccelFactor)", 0.1m, 5.0m, 0.1m, 2,
-                (decimal)Program._config.LtMouseAccelFactor,
-                v => { Program._config.LtMouseAccelFactor = (double)v; });
+                (decimal)_draft.LtMouseAccelFactor,
+                v => { _draft.LtMouseAccelFactor = (double)v; });
 
             // ── RT Mouse Speed Transition ──
             var chkRtSpeed = new CheckBox { Text = "RT 動態速度過渡 (RtMouseSpeedTransition)", AutoSize = true };
-            chkRtSpeed.Checked = Program._config.EnableRtMouseSpeedTransition;
+            chkRtSpeed.Checked = _draft.EnableRtMouseSpeedTransition;
             chkRtSpeed.CheckedChanged += (_, _) =>
-            { Program._config.EnableRtMouseSpeedTransition = chkRtSpeed.Checked; };
+            { _draft.EnableRtMouseSpeedTransition = chkRtSpeed.Checked; };
             t.Controls.Add(chkRtSpeed, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkRtSpeed, 2);
 
             AddNumeric(t, r++, "  RT 速度過渡起點 (RtMouseDecelFactor)", 0.1m, 3.0m, 0.1m, 2,
-                (decimal)Program._config.RtMouseDecelFactor,
-                v => { Program._config.RtMouseDecelFactor = (double)v; });
+                (decimal)_draft.RtMouseDecelFactor,
+                v => { _draft.RtMouseDecelFactor = (double)v; });
 
             AddNumeric(t, r++, "  RT 速度過渡終點 (RtMouseAccelFactor)", 0.1m, 5.0m, 0.1m, 2,
-                (decimal)Program._config.RtMouseAccelFactor,
-                v => { Program._config.RtMouseAccelFactor = (double)v; });
+                (decimal)_draft.RtMouseAccelFactor,
+                v => { _draft.RtMouseAccelFactor = (double)v; });
 
             // ── Dual Stick ──
             var chkDualPrec = new CheckBox { Text = "雙搖桿精準減速 (DualStickPrecision)", AutoSize = true };
-            chkDualPrec.Checked = Program._config.EnableDualStickPrecision;
+            chkDualPrec.Checked = _draft.EnableDualStickPrecision;
             chkDualPrec.CheckedChanged += (_, _) =>
-            { Program._config.EnableDualStickPrecision = chkDualPrec.Checked; };
+            { _draft.EnableDualStickPrecision = chkDualPrec.Checked; };
             t.Controls.Add(chkDualPrec, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkDualPrec, 2);
 
             AddNumeric(t, r++, "  精準減速上限 (PrecisionReductionLimit)", 0.1m, 1.0m, 0.05m, 2,
-                (decimal)Program._config.DualStickPrecisionReductionLimit,
-                v => { Program._config.DualStickPrecisionReductionLimit = (double)v; });
+                (decimal)_draft.DualStickPrecisionReductionLimit,
+                v => { _draft.DualStickPrecisionReductionLimit = (double)v; });
 
             var chkDualDir = new CheckBox { Text = "雙搖桿同/反向速度加成 (DualStickDirectional)", AutoSize = true };
-            chkDualDir.Checked = Program._config.EnableDualStickDirectionalSpeed;
+            chkDualDir.Checked = _draft.EnableDualStickDirectionalSpeed;
             chkDualDir.CheckedChanged += (_, _) =>
-            { Program._config.EnableDualStickDirectionalSpeed = chkDualDir.Checked; };
+            { _draft.EnableDualStickDirectionalSpeed = chkDualDir.Checked; };
             t.Controls.Add(chkDualDir, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkDualDir, 2);
 
             // ── Amplitude Dependent Accel ──
             var chkAmpAccel = new CheckBox { Text = "振幅依賴加速 (AmplitudeDependentAcceleration)", AutoSize = true };
-            chkAmpAccel.Checked = Program._config.EnableAmplitudeDependentAcceleration;
+            chkAmpAccel.Checked = _draft.EnableAmplitudeDependentAcceleration;
             chkAmpAccel.CheckedChanged += (_, _) =>
-            { Program._config.EnableAmplitudeDependentAcceleration = chkAmpAccel.Checked; };
+            { _draft.EnableAmplitudeDependentAcceleration = chkAmpAccel.Checked; };
             t.Controls.Add(chkAmpAccel, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkAmpAccel, 2);
 
@@ -444,7 +466,7 @@ namespace JoyGlide
             var btnResetRange = new Button { Text = "重置所有範圍校準", Width = 180, Height = 32 };
             btnResetRange.Click += (s, e) =>
             {
-                Program.ResetStickRangeCalibration();
+                Program.PostInputCommand(Program.ResetStickRangeCalibration);
                 MessageBox.Show("已重置所有範圍校準！將重新開始學習搖桿最大實體極限。", "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             AddControlRow(t, r++, "重置實體邊界範圍", btnResetRange);
@@ -453,7 +475,7 @@ namespace JoyGlide
             btnStartDriftCal.Click += (s, e) =>
             {
                 MessageBox.Show("請放開雙手，保持左右搖桿靜止 2 秒鐘。\n\n點擊確認後開始校正，完成時會發出嗶聲。", "JoyGlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                Program.StartStickDriftCalibrationExternally();
+                Program.PostInputCommand(Program.StartStickDriftCalibrationExternally);
             };
             AddControlRow(t, r++, "中心偏移校正", btnStartDriftCal);
 
@@ -463,23 +485,23 @@ namespace JoyGlide
             t.SetColumnSpan(lblParamsHeader, 2);
 
             // StickCalPlateauWindow
-            var nudWindow = new NumericUpDown { Minimum = 5, Maximum = 100, Value = Program._config.StickCalPlateauWindow, Width = 90 };
-            nudWindow.ValueChanged += (s, e) => { Program._config.StickCalPlateauWindow = (int)nudWindow.Value; Program.ConfigureCalibrators(); };
+            var nudWindow = new NumericUpDown { Minimum = 5, Maximum = 100, Value = _draft.StickCalPlateauWindow, Width = 90 };
+            nudWindow.ValueChanged += (s, e) => { _draft.StickCalPlateauWindow = (int)nudWindow.Value; };
             AddControlRow(t, r++, "  高原檢測視窗大小 (PlateauWindow)", nudWindow);
 
             // StickCalPlateauTightness
-            var nudTightness = new NumericUpDown { Minimum = 0.005m, Maximum = 0.100m, Increment = 0.005m, DecimalPlaces = 3, Value = (decimal)Program._config.StickCalPlateauTightness, Width = 90 };
-            nudTightness.ValueChanged += (s, e) => { Program._config.StickCalPlateauTightness = (double)nudTightness.Value; Program.ConfigureCalibrators(); };
+            var nudTightness = new NumericUpDown { Minimum = 0.005m, Maximum = 0.100m, Increment = 0.005m, DecimalPlaces = 3, Value = (decimal)_draft.StickCalPlateauTightness, Width = 90 };
+            nudTightness.ValueChanged += (s, e) => { _draft.StickCalPlateauTightness = (double)nudTightness.Value; };
             AddControlRow(t, r++, "  邊緣抖動容差率 (PlateauTightness)", nudTightness);
 
             // StickCalActiveRegionFraction
-            var nudActiveRegion = new NumericUpDown { Minimum = 0.10m, Maximum = 0.90m, Increment = 0.05m, DecimalPlaces = 2, Value = (decimal)Program._config.StickCalActiveRegionFraction, Width = 90 };
-            nudActiveRegion.ValueChanged += (s, e) => { Program._config.StickCalActiveRegionFraction = (double)nudActiveRegion.Value; Program.ConfigureCalibrators(); };
+            var nudActiveRegion = new NumericUpDown { Minimum = 0.10m, Maximum = 0.90m, Increment = 0.05m, DecimalPlaces = 2, Value = (decimal)_draft.StickCalActiveRegionFraction, Width = 90 };
+            nudActiveRegion.ValueChanged += (s, e) => { _draft.StickCalActiveRegionFraction = (double)nudActiveRegion.Value; };
             AddControlRow(t, r++, "  主動校準振幅起點 (ActiveRegionFraction)", nudActiveRegion);
 
             // StickCalMaxBoost
-            var nudMaxBoost = new NumericUpDown { Minimum = 1.0m, Maximum = 5.0m, Increment = 0.1m, DecimalPlaces = 1, Value = (decimal)Program._config.StickCalMaxBoost, Width = 90 };
-            nudMaxBoost.ValueChanged += (s, e) => { Program._config.StickCalMaxBoost = (double)nudMaxBoost.Value; Program.ConfigureCalibrators(); };
+            var nudMaxBoost = new NumericUpDown { Minimum = 1.0m, Maximum = 5.0m, Increment = 0.1m, DecimalPlaces = 1, Value = (decimal)_draft.StickCalMaxBoost, Width = 90 };
+            nudMaxBoost.ValueChanged += (s, e) => { _draft.StickCalMaxBoost = (double)nudMaxBoost.Value; };
             AddControlRow(t, r++, "  最大校準放大倍率 (MaxBoost)", nudMaxBoost);
 
             // Setup a timer to poll calibration status live
@@ -519,27 +541,27 @@ namespace JoyGlide
 
             // ?? master toggles ?????????????????????????????????????????????
             var chkEnable = new CheckBox { Text = "??▼? (EnableStickGestures)", AutoSize = true };
-            chkEnable.Checked = Program._config.EnableStickGestures;
+            chkEnable.Checked = _draft.EnableStickGestures;
             chkEnable.CheckedChanged += (_, _) =>
-            { Program._config.EnableStickGestures = chkEnable.Checked; };
+            { _draft.EnableStickGestures = chkEnable.Checked; };
             t.Controls.Add(chkEnable, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkEnable, 2);
 
             var chkShow = new CheckBox { Text = "憿舐內?恍??Ｘ (ShowStickGestureOverlay)", AutoSize = true };
-            chkShow.Checked = Program._config.ShowStickGestureOverlay;
+            chkShow.Checked = _draft.ShowStickGestureOverlay;
             chkShow.CheckedChanged += (_, _) =>
-            { Program._config.ShowStickGestureOverlay = chkShow.Checked; };
+            { _draft.ShowStickGestureOverlay = chkShow.Checked; };
             t.Controls.Add(chkShow, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkShow, 2);
 
             // ?? thresholds ?????????????????????????????????????????????????
             AddNumeric(t, r++, "韏瑕??瑼?(GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
-                Program._config.GestureStartThreshold,
-                v => { Program._config.GestureStartThreshold = (int)v; });
+                _draft.GestureStartThreshold,
+                v => { _draft.GestureStartThreshold = (int)v; });
 
             AddNumeric(t, r++, "??瑼?(GestureReleaseThreshold, 0-32767)", 0, 32767, 500, 0,
-                Program._config.GestureReleaseThreshold,
-                v => { Program._config.GestureReleaseThreshold = (int)v; });
+                _draft.GestureReleaseThreshold,
+                v => { _draft.GestureReleaseThreshold = (int)v; });
 
             // ?? action dropdown options (kept in sync with ButtonAction.Action) ?
             var actionOptions = new[]
@@ -617,13 +639,13 @@ namespace JoyGlide
 
         // Helper: build the 4 direction rows (Up/Down/Left/Right) for a given stick.
         // Each row is [direction label] [action dropdown] [argument textbox].
-        // Reads from / writes to Program._config.LeftStickGestures or .RightStickGestures.
+        // Reads from / writes to _draft.LeftStickGestures or .RightStickGestures.
         private void BuildGestureRows(TableLayoutPanel t, ref int r,
             StickGestureOverlay.Stick stick, string[] actionOptions)
         {
             var dict = (stick == StickGestureOverlay.Stick.Left)
-                ? Program._config.LeftStickGestures
-                : Program._config.RightStickGestures;
+                ? _draft.LeftStickGestures
+                : _draft.RightStickGestures;
 
             var dirNames = new (Direction dir, string label)[]
             {
@@ -723,8 +745,8 @@ namespace JoyGlide
             StickGestureOverlay.Stick stick, string[] actionOptions)
         {
             var list = (stick == StickGestureOverlay.Stick.Left)
-                ? Program._config.LeftStickGestureSequences
-                : Program._config.RightStickGestureSequences;
+                ? _draft.LeftStickGestureSequences
+                : _draft.RightStickGestureSequences;
 
             var title = new Label
             {
@@ -1057,7 +1079,7 @@ namespace JoyGlide
                 int r = 0;
                 string cat = cmbCat.SelectedItem as string ?? "一般按鍵";
                 string app = CurrentApp();
-                var c = Program._config;
+                var c = _draft;
 
                 var info = new Label
                 {
@@ -1180,7 +1202,7 @@ namespace JoyGlide
             void ReloadGroups(string? sel = null)
             {
                 cmbGroup.Items.Clear();
-                foreach (var g in Program._config.ProcessGroups.Keys) cmbGroup.Items.Add(g);
+                foreach (var g in _draft.ProcessGroups.Keys) cmbGroup.Items.Add(g);
                 if (sel != null && cmbGroup.Items.Contains(sel)) cmbGroup.SelectedItem = sel;
                 else if (cmbGroup.Items.Count > 0) cmbGroup.SelectedIndex = 0;
                 else { cmbGroup.Text = ""; txtMembers.Lines = System.Array.Empty<string>(); }
@@ -1188,7 +1210,7 @@ namespace JoyGlide
             void LoadMembers()
             {
                 string g = (cmbGroup.Text ?? "").Trim().ToLower();
-                txtMembers.Lines = Program._config.ProcessGroups.TryGetValue(g, out var mem)
+                txtMembers.Lines = _draft.ProcessGroups.TryGetValue(g, out var mem)
                     ? mem.ToArray() : System.Array.Empty<string>();
             }
 
@@ -1218,21 +1240,21 @@ namespace JoyGlide
                     string s = line.Trim().ToLower();
                     if (s.Length > 0 && !list.Contains(s)) list.Add(s);
                 }
-                Program._config.ProcessGroups[g] = list;
+                _draft.ProcessGroups[g] = list;
                 ReloadGroups(g);
             };
             btnNew.Click += (_, _) =>
             {
                 string g = (cmbGroup.Text ?? "").Trim().ToLower();
                 if (g.Length == 0) { MessageBox.Show("請在群組欄輸入新群組名稱後再按新增。", "JoyGlide"); return; }
-                if (!Program._config.ProcessGroups.ContainsKey(g))
-                    Program._config.ProcessGroups[g] = new List<string>();
+                if (!_draft.ProcessGroups.ContainsKey(g))
+                    _draft.ProcessGroups[g] = new List<string>();
                 ReloadGroups(g); LoadMembers();
             };
             btnDel.Click += (_, _) =>
             {
                 string g = (cmbGroup.SelectedItem as string) ?? (cmbGroup.Text ?? "").Trim().ToLower();
-                if (Program._config.ProcessGroups.Remove(g)) { ReloadGroups(); LoadMembers(); }
+                if (_draft.ProcessGroups.Remove(g)) { ReloadGroups(); LoadMembers(); }
             };
 
             ReloadGroups();
@@ -1406,10 +1428,10 @@ namespace JoyGlide
         }
 
         // Distinct, sorted list of every program that has any app-specific override.
-        private static List<string> KnownApps()
+        private List<string> KnownApps()
         {
             var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-            var c = Program._config;
+            var c = _draft;
             foreach (var k in c.ProcessGroups.Keys) set.Add(k);
             foreach (var k in c.AppSpecificMappings.Keys) set.Add(k);
             foreach (var k in c.AppSpecificLayer2Mappings.Keys) set.Add(k);
@@ -1527,7 +1549,7 @@ namespace JoyGlide
             layout.Controls.Add(clbControllers);
 
             // Populate the checklist
-            var c = Program._config;
+            var c = _draft;
             if (c.ActiveControllers == null)
             {
                 c.ActiveControllers = new List<string> { "All" };
@@ -1692,7 +1714,7 @@ namespace JoyGlide
                     g.DrawEllipse(pen, cx - rMax, cy - rMax, rMax * 2, rMax * 2);
                 }
 
-                int dz = Program._config.Deadzone;
+                int dz = _draft.Deadzone;
                 float rDz = (float)((dz / 32768.0) * rMax);
                 using (var pen = new Pen(Color.FromArgb(180, 80, 80), 1.2f))
                 {
@@ -1736,14 +1758,14 @@ namespace JoyGlide
                     g.DrawEllipse(pen, cx - rMax, cy - rMax, rMax * 2, rMax * 2);
                 }
 
-                int dzX = Program._config.RStickDeadzoneX > 0 ? Program._config.RStickDeadzoneX : Program._config.Deadzone;
-                int dzY = Program._config.RStickDeadzoneY > 0 ? Program._config.RStickDeadzoneY : Program._config.Deadzone;
+                int dzX = _draft.RStickDeadzoneX > 0 ? _draft.RStickDeadzoneX : _draft.Deadzone;
+                int dzY = _draft.RStickDeadzoneY > 0 ? _draft.RStickDeadzoneY : _draft.Deadzone;
                 float rDzX = (float)((dzX / 32768.0) * rMax);
                 float rDzY = (float)((dzY / 32768.0) * rMax);
                 using (var pen = new Pen(Color.FromArgb(180, 80, 80), 1.2f))
                 {
                     pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-                    if (Program._config.EnableEllipticalDeadzone)
+                    if (_draft.EnableEllipticalDeadzone)
                     {
                         g.DrawEllipse(pen, cx - rDzX, cy - rDzY, rDzX * 2, rDzY * 2);
                     }
@@ -1803,8 +1825,8 @@ namespace JoyGlide
                     g.FillRectangle(rtBrush, rtX, 10 + activeH * (1 - rtPct), barW, activeH * rtPct);
                 }
 
-                int lightY = 10 + (int)(activeH * (1 - Program._config.TriggerLightThreshold / 255f));
-                int hardY = 10 + (int)(activeH * (1 - Program._config.TriggerHardThreshold / 255f));
+                int lightY = 10 + (int)(activeH * (1 - _draft.TriggerLightThreshold / 255f));
+                int hardY = 10 + (int)(activeH * (1 - _draft.TriggerHardThreshold / 255f));
                 using (var lightPen = new Pen(Color.FromArgb(200, 200, 200), 1f))
                 using (var hardPen = new Pen(Color.FromArgb(255, 60, 60), 1.2f))
                 {
@@ -1874,14 +1896,14 @@ namespace JoyGlide
                 Text = "啟用觸覺震動回饋 (EnableHaptics)",
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Checked = Program._config.EnableHaptics,
+                Checked = _draft.EnableHaptics,
                 Margin = new Padding(0, 0, 0, 6)
             };
-            chkHaptics.CheckedChanged += (_, _) => { Program._config.EnableHaptics = chkHaptics.Checked; };
+            chkHaptics.CheckedChanged += (_, _) => { _draft.EnableHaptics = chkHaptics.Checked; };
 
             var lblIntensity = new Label
             {
-                Text = $"震動強度 (HapticIntensity): {(int)(Program._config.HapticIntensity * 100)}%",
+                Text = $"震動強度 (HapticIntensity): {(int)(_draft.HapticIntensity * 100)}%",
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5F),
                 Margin = new Padding(0, 0, 0, 2)
@@ -1891,7 +1913,7 @@ namespace JoyGlide
             {
                 Minimum = 0,
                 Maximum = 100,
-                Value = (int)(Program._config.HapticIntensity * 100),
+                Value = (int)(_draft.HapticIntensity * 100),
                 TickFrequency = 10,
                 Width = 220,
                 Height = 35,
@@ -1899,27 +1921,27 @@ namespace JoyGlide
             };
             tbIntensity.ValueChanged += (_, _) =>
             {
-                Program._config.HapticIntensity = tbIntensity.Value / 100.0;
+                _draft.HapticIntensity = tbIntensity.Value / 100.0;
                 lblIntensity.Text = $"震動強度 (HapticIntensity): {tbIntensity.Value}%";
             };
 
-            var chkSectorChange = new CheckBox { Text = "圓形鍵盤選區切換 (HapticSectorChange)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticSectorChange, Margin = new Padding(0, 0, 0, 4) };
-            chkSectorChange.CheckedChanged += (_, _) => { Program._config.HapticSectorChange = chkSectorChange.Checked; };
+            var chkSectorChange = new CheckBox { Text = "圓形鍵盤選區切換 (HapticSectorChange)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticSectorChange, Margin = new Padding(0, 0, 0, 4) };
+            chkSectorChange.CheckedChanged += (_, _) => { _draft.HapticSectorChange = chkSectorChange.Checked; };
 
-            var chkKeyType = new CheckBox { Text = "圓形鍵盤確定按鍵 (HapticKeyType)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticKeyType, Margin = new Padding(0, 0, 0, 4) };
-            chkKeyType.CheckedChanged += (_, _) => { Program._config.HapticKeyType = chkKeyType.Checked; };
+            var chkKeyType = new CheckBox { Text = "圓形鍵盤確定按鍵 (HapticKeyType)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticKeyType, Margin = new Padding(0, 0, 0, 4) };
+            chkKeyType.CheckedChanged += (_, _) => { _draft.HapticKeyType = chkKeyType.Checked; };
 
-            var chkStickSnap = new CheckBox { Text = "左搖桿磁吸方向對齊 (HapticStickSnap)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticStickSnap, Margin = new Padding(0, 0, 0, 4) };
-            chkStickSnap.CheckedChanged += (_, _) => { Program._config.HapticStickSnap = chkStickSnap.Checked; };
+            var chkStickSnap = new CheckBox { Text = "左搖桿磁吸方向對齊 (HapticStickSnap)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticStickSnap, Margin = new Padding(0, 0, 0, 4) };
+            chkStickSnap.CheckedChanged += (_, _) => { _draft.HapticStickSnap = chkStickSnap.Checked; };
 
-            var chkGestureStroke = new CheckBox { Text = "手勢新增筆劃 (HapticGestureStroke)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticGestureStroke, Margin = new Padding(0, 0, 0, 4) };
-            chkGestureStroke.CheckedChanged += (_, _) => { Program._config.HapticGestureStroke = chkGestureStroke.Checked; };
+            var chkGestureStroke = new CheckBox { Text = "手勢新增筆劃 (HapticGestureStroke)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticGestureStroke, Margin = new Padding(0, 0, 0, 4) };
+            chkGestureStroke.CheckedChanged += (_, _) => { _draft.HapticGestureStroke = chkGestureStroke.Checked; };
 
-            var chkGestureCommit = new CheckBox { Text = "手勢完成確認 (HapticGestureCommit)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticGestureCommit, Margin = new Padding(0, 0, 0, 4) };
-            chkGestureCommit.CheckedChanged += (_, _) => { Program._config.HapticGestureCommit = chkGestureCommit.Checked; };
+            var chkGestureCommit = new CheckBox { Text = "手勢完成確認 (HapticGestureCommit)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticGestureCommit, Margin = new Padding(0, 0, 0, 4) };
+            chkGestureCommit.CheckedChanged += (_, _) => { _draft.HapticGestureCommit = chkGestureCommit.Checked; };
 
-            var chkStateToggle = new CheckBox { Text = "手動暫停/啟動切換 (HapticStateToggle)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = Program._config.HapticStateToggle, Margin = new Padding(0, 0, 0, 4) };
-            chkStateToggle.CheckedChanged += (_, _) => { Program._config.HapticStateToggle = chkStateToggle.Checked; };
+            var chkStateToggle = new CheckBox { Text = "手動暫停/啟動切換 (HapticStateToggle)", AutoSize = true, Font = new Font("Segoe UI", 8.5F), Checked = _draft.HapticStateToggle, Margin = new Padding(0, 0, 0, 4) };
+            chkStateToggle.CheckedChanged += (_, _) => { _draft.HapticStateToggle = chkStateToggle.Checked; };
 
             hapticsFlow.Controls.Add(chkHaptics);
             hapticsFlow.Controls.Add(lblIntensity);

@@ -88,7 +88,7 @@ namespace JoyGlide
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) =>
             {
-                Program.LoadConfiguration();
+                Program.PostInputCommand(Program.LoadConfiguration);
                 UpdateTrayUI();
             }));
             _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
@@ -96,13 +96,13 @@ namespace JoyGlide
             _contextMenu.Items.Add(new ToolStripMenuItem("重新校正陀螺儀", null, (s, e) =>
             {
                 // Hold the controller still; the next ~20 samples re-capture the rest bias.
-                Program.RequestGyroRecalibration();
+                Program.PostInputCommand(Program.RequestGyroRecalibration);
                 try { Console.Beep(1200, 120); } catch { }
             }));
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重置搖桿範圍校準", null, (s, e) =>
             {
-                Program.ResetStickRangeCalibration();
+                Program.PostInputCommand(Program.ResetStickRangeCalibration);
                 try { Console.Beep(1000, 150); } catch { }
             }));
 
@@ -122,8 +122,7 @@ namespace JoyGlide
             {
                 _contextMenu.Items.Add(new ToolStripMenuItem("以系統管理員身分重新啟動", null, (s, e) =>
                 {
-                    Program.SaveConfiguration();
-                    Program.RestartAsAdmin();
+                    Program.PostInputCommand(() => { Program.FlushPendingConfigSave(); Program.RestartAsAdmin(); });
                 }));
             }
 
@@ -150,40 +149,22 @@ namespace JoyGlide
 
         private void ToggleMappingStatus(object? sender, EventArgs e)
         {
-            Program._manualSuspend = !Program._manualSuspend;
-
-            // Release all simulated inputs immediately when suspending
-            Program.TransitionTo(Direction.None);
-            Program.ReleaseAllButtons();
-
-            UpdateTrayUI();
-
-            try
+            Program.PostInputCommand(() =>
             {
-                Console.Beep(Program._manualSuspend ? 800 : 1200, 200);
-            }
-            catch { }
-            if (Program._config.HapticStateToggle)
-            {
-                Program.TriggerHapticRumble(35000, 35000, 200);
-            }
+                Program._manualSuspend = !Program._manualSuspend;
+                Program.TransitionTo(Direction.None);
+                Program.ReleaseAllButtons();
+                Program._uiSyncContext?.Post(_ => UpdateTrayUI(), null);
+                if (Program._config.HapticStateToggle) Program.TriggerHapticRumble(35000, 35000, 200);
+            });
         }
 
         public void SetBaseMode(HelperMode mode)
         {
-            Program._baseMode = mode;
-            Program.SaveConfiguration();
-            Program.TransitionTo(Direction.None);
-            Program.ReleaseAllButtons();
-            UpdateTrayUI();
-
-            try
-            {
-                Console.Beep(1000, 150);
-            }
-            catch { }
+            var candidate = new ConfigurationSnapshot(Program._config).Restore();
+            candidate.BaseMode = mode.ToString();
+            Program.QueueConfiguration(new ConfigurationSnapshot(candidate), save: true);
         }
-
         public void UpdateTrayUI()
         {
             var oldIcon = _trayIcon.Icon;
@@ -272,12 +253,10 @@ namespace JoyGlide
 
         private void ToggleMode(object? sender, EventArgs e)
         {
-            Program._config.KeyMode = Program._config.KeyMode.Equals("ArrowKeys", StringComparison.OrdinalIgnoreCase) ? "WASD" : "ArrowKeys";
-            Program.ApplyModeMappings(Program._config);
-            Program.SaveConfiguration();
-            UpdateTrayUI();
+            var candidate = new ConfigurationSnapshot(Program._config).Restore();
+            candidate.KeyMode = candidate.KeyMode.Equals("ArrowKeys", StringComparison.OrdinalIgnoreCase) ? "WASD" : "ArrowKeys";
+            Program.QueueConfiguration(new ConfigurationSnapshot(candidate), save: true);
         }
-
         private void OpenConfigFile(object? sender, EventArgs e)
         {
             try
@@ -302,7 +281,7 @@ namespace JoyGlide
         {
             parentMenu.DropDownItems.Clear();
 
-            var c = Program._config;
+            var c = new ConfigurationSnapshot(Program._config).Restore();
             if (c.ActiveControllers == null)
             {
                 c.ActiveControllers = new List<string> { "All" };
@@ -314,7 +293,7 @@ namespace JoyGlide
             {
                 if (isAll) return;
                 c.ActiveControllers = new List<string> { "All" };
-                Program.SaveConfiguration();
+                Program.QueueConfiguration(new ConfigurationSnapshot(c), save: true);
                 RefreshActiveGamepadsSubmenu(parentMenu);
             });
             allItem.Checked = isAll;
@@ -341,7 +320,7 @@ namespace JoyGlide
                             c.ActiveControllers.Add(id);
                     }
                 }
-                Program.SaveConfiguration();
+                Program.QueueConfiguration(new ConfigurationSnapshot(c), save: true);
                 RefreshActiveGamepadsSubmenu(parentMenu);
             };
 
