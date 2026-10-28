@@ -26,6 +26,8 @@ namespace JoyGlide
         // Latest reading (deg/s). Written by the sensor callback, read by the poll loop.
         private double _x, _y, _z;
         private readonly object _lock = new();
+        private long _nextStartAttempt;
+        private uint _reportInterval;
 
         /// <summary>True once a gyrometer was found and reporting was started.</summary>
         public bool Available => _available;
@@ -35,6 +37,7 @@ namespace JoyGlide
 
         public void Start()
         {
+            if (_available) return;
             try
             {
                 _gyro = Gyrometer.GetDefault();
@@ -48,7 +51,8 @@ namespace JoyGlide
                 // Drive it as fast as the device allows (Ally minimum ~10 ms),
                 // matching the ~10 ms gamepad poll cadence.
                 uint min = _gyro.MinimumReportInterval;
-                _gyro.ReportInterval = min == 0 ? 10 : min;
+                _reportInterval = ControllerPollingPolicy.GyroReportInterval(min, false);
+                _gyro.ReportInterval = _reportInterval;
                 _gyro.ReadingChanged += OnReadingChanged;
                 _available = true;
                 Status = $"已啟用 (report interval {_gyro.ReportInterval} ms)";
@@ -58,6 +62,28 @@ namespace JoyGlide
                 _available = false;
                 Status = "初始化失敗: " + ex.Message;
             }
+        }
+
+        internal void UpdateActivity(bool enabled, bool active)
+        {
+            if (!enabled)
+            {
+                if (_available) Stop();
+                return;
+            }
+            long now = Environment.TickCount64;
+            if (!_available)
+            {
+                if (now < _nextStartAttempt) return;
+                _nextStartAttempt = now + 10000;
+                Start();
+                Program.Log("[AllyGyro] " + Status);
+            }
+            if (_gyro == null || !_available) return;
+            uint interval = ControllerPollingPolicy.GyroReportInterval(_gyro.MinimumReportInterval, active);
+            if (_reportInterval == interval) return;
+            try { _gyro.ReportInterval = interval; _reportInterval = interval; }
+            catch (Exception ex) { Status = "更新取樣頻率失敗: " + ex.Message; Stop(); }
         }
 
         public void Stop()

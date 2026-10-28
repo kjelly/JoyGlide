@@ -245,6 +245,7 @@ namespace JoyGlide
         private static DInputDevice.AxisSource _diMapRT = DInputDevice.AxisSource.None;
         private static bool _diTrigCombined = false;
         private static DateTime _lastDInputScanTime = DateTime.MinValue;
+        private static readonly ControllerPollingPolicy ControllerPolling = new();
 
         // Stick calibration
         private static volatile bool _calibrating = false;
@@ -911,13 +912,6 @@ namespace JoyGlide
             _switchListenerThread.Start();
             Log("Switch Pro HID listener thread started.");
 
-            // Start the ROG Ally built-in IMU gyro (LT-bottom fine-aim).
-            if (_config.EnableAllyGyro)
-            {
-                AllyGyro.Instance.Start();
-                Log("[AllyGyro] " + AllyGyro.Instance.Status);
-            }
-
             Application.Run(context);
         }
 
@@ -1141,9 +1135,11 @@ namespace JoyGlide
                     // --- Read from all XInput controllers ---
                     for (uint i = 0; i < 4; i++)
                     {
-                        if (IsControllerEnabled($"XInput #{i + 1}"))
+                        if (IsControllerEnabled($"XInput #{i + 1}") && ControllerPolling.ShouldPoll(i, pollTickMs))
                         {
-                            if (XInputNative.XInputGetState(i, out var xiState) == 0)
+                            bool slotConnected = XInputNative.XInputGetState(i, out var xiState) == 0;
+                            ControllerPolling.Record(i, slotConnected, pollTickMs);
+                            if (slotConnected)
                             {
                                 if (!connected)
                                 {
@@ -1804,6 +1800,9 @@ namespace JoyGlide
                     }
 
                     // Slow down polling if disconnected or inactive to preserve battery
+                    bool gyroActive = connected && _mappingActive &&
+                        (!_config.AllyGyroRequireLtBottom || _currentLtVal >= _config.TriggerHardThreshold);
+                    AllyGyro.Instance.UpdateActivity(_config.EnableAllyGyro, gyroActive);
                     PollHeartbeat.Progress(Environment.TickCount64, "poll wait");
                     // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
                     Thread.Sleep((connected && _mappingActive) ? 10 : 50);
