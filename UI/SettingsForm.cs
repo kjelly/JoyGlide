@@ -511,7 +511,6 @@ namespace JoyGlide
                 if (page.Disposing || page.IsDisposed)
                 {
                     liveTimer.Stop();
-                    liveTimer.Dispose();
                     return;
                 }
 
@@ -523,8 +522,7 @@ namespace JoyGlide
                     lblRStickRange.Text = rMax;
                 }
             };
-            page.HandleCreated += (s, e) => liveTimer.Start();
-            page.HandleDestroyed += (s, e) => { liveTimer.Stop(); liveTimer.Dispose(); };
+            BindLiveTimer(page, liveTimer);
 
             page.Controls.Add(t);
             return page;
@@ -1629,8 +1627,8 @@ namespace JoyGlide
             {
                 clbControllers.Items.Add(item);
                 // Set checked status
-                bool isChecked = !isAll && 
-                    (item.Identifier.StartsWith("DInput: ") 
+                bool isChecked = !isAll &&
+                    (item.Identifier.StartsWith("DInput: ")
                         ? c.ActiveControllers.Any(x => x.StartsWith("DInput: " + item.Identifier.Substring(8).Split('|')[0], StringComparison.OrdinalIgnoreCase))
                         : c.ActiveControllers.Contains(item.Identifier));
                 clbControllers.SetItemChecked(clbControllers.Items.Count - 1, isChecked);
@@ -1688,10 +1686,10 @@ namespace JoyGlide
                 RowCount = 1,
                 Margin = new Padding(0, 0, 0, 8)
             };
-            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130)); 
-            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130)); 
-            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));  
-            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); 
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+            monitorTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             monitorTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             var panelLeft = new DoubleBufferedPanel { Size = new Size(120, 150), Font = new Font("Segoe UI", 8F) };
@@ -1968,7 +1966,7 @@ namespace JoyGlide
             {
                 try
                 {
-                    if (page.IsDisposed) return;
+                    if (page.IsDisposed || !Visible || _tabs.SelectedTab != page) return;
                     panelLeft.Invalidate();
                     panelRight.Invalidate();
                     panelTriggers.Invalidate();
@@ -1983,30 +1981,39 @@ namespace JoyGlide
                         lblPerformance.Text = $"CPU：{cpu:F2}%（整機）\n每輪處理：平均 {timing.Mean:F2} ms / P99 {timing.P99:F2} ms / 最長 {timing.Maximum:F2} ms";
                         previousCpuMs = cpuMs;
                         previousSampleTick = sampleTick;
+                        var bat = Program.GetCurrentBatteryStatus();
+                        lblBattery.Text = bat.Connected
+                            ? $"裝置: {bat.DeviceName}\n電量: {bat.Percentage}% ({bat.LevelText}){(bat.IsCharging ? " [充電中]" : "")}"
+                            : "裝置: 未連接手把";
                     }
 
                     lblPitch.Text = $"Pitch: {Program.LiveGyroPitch,6:F2} °/s";
                     lblRoll.Text = $"Roll:  {Program.LiveGyroRoll,6:F2} °/s";
                     lblYaw.Text = $"Yaw:   {Program.LiveGyroYaw,6:F2} °/s";
-
-                    var bat = Program.GetCurrentBatteryStatus();
-                    if (bat.Connected)
-                    {
-                        lblBattery.Text = $"裝置: {bat.DeviceName}\n電量: {bat.Percentage}% ({bat.LevelText}){(bat.IsCharging ? " [充電中]" : "")}";
-                    }
-                    else
-                    {
-                        lblBattery.Text = "裝置: 未連接手把";
-                    }
                 }
                 catch { }
             };
 
-            page.HandleCreated += (s, e) => liveTimer.Start();
-            page.HandleDestroyed += (s, e) => { liveTimer.Stop(); liveTimer.Dispose(); };
+            BindLiveTimer(page, liveTimer);
 
             page.Controls.Add(mainFlow);
             return page;
+        }
+
+        private void BindLiveTimer(TabPage page, System.Windows.Forms.Timer timer)
+        {
+            void Update(object? sender, EventArgs e) => timer.Enabled =
+                !page.IsDisposed && page.IsHandleCreated && Visible && _tabs.SelectedTab == page;
+            _tabs.SelectedIndexChanged += Update;
+            VisibleChanged += Update;
+            page.HandleCreated += Update;
+            page.HandleDestroyed += (_, _) => timer.Stop();
+            page.Disposed += (_, _) =>
+            {
+                _tabs.SelectedIndexChanged -= Update;
+                VisibleChanged -= Update;
+                timer.Dispose();
+            };
         }
 
         private class DoubleBufferedPanel : Panel
