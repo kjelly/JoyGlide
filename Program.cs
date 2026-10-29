@@ -28,7 +28,7 @@ namespace JoyGlide
         internal static readonly string ConfigFilePath = Path.Combine(ConfigDir, ConfigFileName);
         internal static readonly string LearnedConfigFilePath = Path.Combine(ConfigDir, LearnedConfigFileName);
         private static bool _configLocationReady = false;
-        internal static AppConfig _config = new AppConfig();
+        internal static volatile AppConfig _config = new AppConfig();
         // Machine-learned values (stick drift offsets + per-source reach) live in their
         // own file so the user-editable config.json stays clean and reviewable in
         // version control.  See Config/LearnedConfig.cs.
