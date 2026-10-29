@@ -22,8 +22,21 @@ public class KeyTapSchedulerTests
         scheduler.Cancel();
         now = 100;
         scheduler.ProcessDue();
-        Assert.Equal("Cleanup", events.Last());
+        Assert.Contains("Cleanup", events);
+        Assert.Equal("65:True", events.Last());
         Assert.DoesNotContain("Unexpected", events);
+    }
+
+    [Fact]
+    public void CancellingMacroCannotLoseADeferredReleaseForAnAlreadyHeldKey()
+    {
+        var events = new List<bool>();
+        using var scheduler = new KeyTapScheduler((_, _, up) => events.Add(up), () => 0, false);
+        scheduler.Key(65, false, false);
+        scheduler.Sequence(new (Action, int)[] { (() => { }, 15), (() => { }, 0) }, () => { });
+        scheduler.Key(65, false, true);
+        scheduler.Cancel();
+        Assert.Equal(new[] { false, true }, events);
     }
 
     [Fact]

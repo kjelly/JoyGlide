@@ -14,6 +14,7 @@ internal sealed class KeyTapScheduler : IDisposable
     private readonly Queue<Action> _deferred = new();
     private Action? _sequenceCleanup;
     private long _sequenceDue;
+    private readonly HashSet<(ushort Key, bool Extended)> _held = new();
 
     internal KeyTapScheduler(Action<ushort, bool, bool> send, Func<long>? clock = null, bool automatic = true)
     {
@@ -28,7 +29,7 @@ internal sealed class KeyTapScheduler : IDisposable
         {
             if (_sequence != null) { _deferred.Enqueue(() => Key(key, extended, up)); return; }
             CompletePending();
-            _send(key, extended, up);
+            SendTracked(key, extended, up);
         }
     }
 
@@ -38,7 +39,7 @@ internal sealed class KeyTapScheduler : IDisposable
         {
             if (_sequence != null) { _deferred.Enqueue(() => Tap(key, extended)); return; }
             CompletePending();
-            _send(key, extended, false);
+            SendTracked(key, extended, false);
             _pending = (key, extended, _clock() + 30);
             _timer?.Change(30, Timeout.Infinite);
         }
@@ -106,6 +107,9 @@ internal sealed class KeyTapScheduler : IDisposable
             _sequenceCleanup = null;
             cleanup?.Invoke();
             CompletePending();
+            // Deferred releases may belong to keys pressed before the macro.
+            // Cancelling the queue must still release those injected keys.
+            foreach (var held in _held.ToArray()) SendTracked(held.Key, held.Extended, true);
         }
     }
 
@@ -114,7 +118,14 @@ internal sealed class KeyTapScheduler : IDisposable
         if (_pending is not { } pending) return;
         _pending = null;
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);
-        _send(pending.Key, pending.Extended, true);
+        SendTracked(pending.Key, pending.Extended, true);
+    }
+
+    private void SendTracked(ushort key, bool extended, bool up)
+    {
+        _send(key, extended, up);
+        if (up) _held.Remove((key, extended));
+        else _held.Add((key, extended));
     }
 
     public void Dispose()
