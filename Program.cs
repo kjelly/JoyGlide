@@ -302,7 +302,9 @@ namespace JoyGlide
         internal static void Log(string message)
         {
             string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
-            Console.WriteLine(formatted);
+            // A closed redirected console/pipe must not terminate polling,
+            // its watchdog, or a timer that is reporting an input failure.
+            try { Console.WriteLine(formatted); } catch { }
             LogWriter.TryWrite(formatted);
         }
 
