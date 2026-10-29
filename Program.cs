@@ -1011,6 +1011,7 @@ namespace JoyGlide
                         if (t != null && !t.IsAlive)
                         {
                             Log("[Watchdog] Polling thread is not alive — restarting it.");
+                            try { TransitionTo(Direction.None); } catch { }
                             try { ReleaseAllButtons(); } catch { }
                             var restarted = new Thread(PollControllerLoop) { IsBackground = true };
                             _pollingThread = restarted;
@@ -1819,7 +1820,7 @@ namespace JoyGlide
                         // try/catch wrapped the whole loop, so one throw ended the
                         // thread for good and key mapping silently died until the app
                         // was restarted. Recover this iteration and keep polling.
-                        try { ReleaseAllButtons(); } catch { }
+                        try { TransitionTo(Direction.None); ReleaseAllButtons(); } catch { }
                         Log($"[PollLoop] Recovered from iteration exception: {iterEx}");
                         PollPerformance.Record(System.Diagnostics.Stopwatch.GetElapsedTime(iterationStart).TotalMilliseconds);
                         try { Thread.Sleep(50); } catch { }

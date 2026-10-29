@@ -4,6 +4,32 @@ using Xunit;
 public class KeyTapSchedulerTests
 {
     [Fact]
+    public void ButtonCleanupPreservesIndependentHeldDirectionAndCompletesPendingTap()
+    {
+        var events = new List<(ushort, bool)>();
+        using var scheduler = new KeyTapScheduler((key, _, up) => events.Add((key, up)), () => 0, false);
+        scheduler.Key(37, true, false); // Left-stick direction, independently enabled.
+        scheduler.Tap(65, false);
+        scheduler.Cancel(releaseHeldKeys: false);
+        scheduler.Cancel(releaseHeldKeys: false);
+        Assert.Equal(new (ushort, bool)[] { (37, false), (65, false), (65, true) }, events);
+        scheduler.Key(37, true, true);
+        Assert.Equal(((ushort)37, true), events.Last());
+    }
+
+    [Fact]
+    public void ScopedCancellationStillCompletesAnAlreadyRequestedRelease()
+    {
+        var events = new List<bool>();
+        using var scheduler = new KeyTapScheduler((_, _, up) => events.Add(up), () => 0, false);
+        scheduler.Key(37, true, false);
+        scheduler.Sequence(new (Action, int)[] { (() => { }, 15), (() => { }, 0) }, () => { });
+        scheduler.Key(37, true, true);
+        scheduler.Cancel(releaseHeldKeys: false);
+        Assert.Equal(new[] { false, true }, events);
+    }
+
+    [Fact]
     public void MacroWaitsWithoutBlockingAndDefersOtherKeysUntilModifiersAreReleased()
     {
         long now = 0;

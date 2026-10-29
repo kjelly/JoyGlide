@@ -89,7 +89,7 @@ namespace JoyGlide
         public static void SendKeyDown(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, false);
         public static void SendKeyUp(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, true);
         internal static void ReleasePendingKeyTaps() => KeyTaps.Flush();
-        internal static void CancelPendingInput() => KeyTaps.Cancel();
+        internal static void CancelPendingInput() => KeyTaps.Cancel(releaseHeldKeys: false);
 
         private static void SendKeyEvent(ushort vk, bool isExtended, bool isUp)
         {

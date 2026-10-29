@@ -11,7 +11,7 @@ internal sealed class KeyTapScheduler : IDisposable
     private readonly System.Threading.Timer? _timer;
     private (ushort Key, bool Extended, long Due)? _pending;
     private Queue<(Action Run, int DelayAfterMs)>? _sequence;
-    private readonly Queue<Action> _deferred = new();
+    private readonly Queue<(Action Run, Action? Cancel)> _deferred = new();
     private Action? _sequenceCleanup;
     private long _sequenceDue;
     private readonly HashSet<(ushort Key, bool Extended)> _held = new();
@@ -27,7 +27,14 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
-            if (_sequence != null) { _deferred.Enqueue(() => Key(key, extended, up)); return; }
+            if (_sequence != null)
+            {
+                _deferred.Enqueue((() => Key(key, extended, up), up ? () =>
+                {
+                    if (_held.Contains((key, extended))) SendTracked(key, extended, true);
+                } : null));
+                return;
+            }
             CompletePending();
             SendTracked(key, extended, up);
         }
@@ -37,7 +44,7 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
-            if (_sequence != null) { _deferred.Enqueue(() => Tap(key, extended)); return; }
+            if (_sequence != null) { _deferred.Enqueue((() => Tap(key, extended), null)); return; }
             CompletePending();
             SendTracked(key, extended, false);
             _pending = (key, extended, _clock() + 30);
@@ -72,7 +79,7 @@ internal sealed class KeyTapScheduler : IDisposable
     {
         lock (_gate)
         {
-            if (_sequence != null) { _deferred.Enqueue(() => Sequence(steps, cleanup)); return; }
+            if (_sequence != null) { _deferred.Enqueue((() => Sequence(steps, cleanup), null)); return; }
             CompletePending();
             _sequence = new(steps);
             _sequenceCleanup = cleanup;
@@ -93,23 +100,26 @@ internal sealed class KeyTapScheduler : IDisposable
         }
         _sequence = null;
         _sequenceCleanup = null;
-        while (_sequence == null && _deferred.TryDequeue(out var next)) next();
+        while (_sequence == null && _deferred.TryDequeue(out var next)) next.Run();
     }
 
-    internal void Cancel()
+    internal void Cancel(bool releaseHeldKeys = true)
     {
         lock (_gate)
         {
+            if (_pending == null && _sequence == null && _sequenceCleanup == null && _deferred.Count == 0 &&
+                (!releaseHeldKeys || _held.Count == 0)) return;
             _timer?.Change(Timeout.Infinite, Timeout.Infinite);
             _sequence = null;
-            _deferred.Clear();
+            while (_deferred.TryDequeue(out var deferred)) deferred.Cancel?.Invoke();
             var cleanup = _sequenceCleanup;
             _sequenceCleanup = null;
             cleanup?.Invoke();
             CompletePending();
             // Deferred releases may belong to keys pressed before the macro.
             // Cancelling the queue must still release those injected keys.
-            foreach (var held in _held.ToArray()) SendTracked(held.Key, held.Extended, true);
+            if (releaseHeldKeys)
+                foreach (var held in _held.ToArray()) SendTracked(held.Key, held.Extended, true);
         }
     }
 
