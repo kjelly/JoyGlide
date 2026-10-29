@@ -4,6 +4,36 @@ using Xunit;
 public class InputCommandQueueTests
 {
     [Fact]
+    public void PreviewFloodRetainsOnlyNewestSnapshotWhileConsumerIsStalled()
+    {
+        var queue = new InputCommandQueue();
+        int applied = -1;
+        int applications = 0;
+        for (int i = 0; i < 10000; i++)
+        {
+            int value = i;
+            queue.PostLatest("preview", () => { applied = value; applications++; });
+        }
+        Assert.Equal(1, queue.PendingCount);
+        queue.Drain();
+        Assert.Equal(9999, applied);
+        Assert.Equal(1, applications);
+    }
+
+    [Fact]
+    public void PreviewCoalescingCannotCrossExplicitSaveOrDiscard()
+    {
+        var queue = new InputCommandQueue();
+        var applied = new List<int>();
+        queue.PostLatest("preview", () => applied.Add(1));
+        queue.Post(() => applied.Add(2));
+        queue.PostLatest("preview", () => applied.Add(3));
+        queue.PostLatest("preview", () => applied.Add(4));
+        queue.Drain();
+        Assert.Equal(new[] { 1, 2, 4 }, applied);
+    }
+
+    [Fact]
     public void ConcurrentProducersExecuteOnConsumerAndPreserveEachProducerOrder()
     {
         var queue = new InputCommandQueue();

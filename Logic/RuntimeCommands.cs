@@ -3,12 +3,17 @@ namespace JoyGlide;
 partial class Program
 {
     private static readonly InputCommandQueue InputCommands = new();
+    private static readonly object ConfigurationPreviewKey = new();
 
     internal static void PostInputCommand(Action command) => InputCommands.Post(command);
     internal static void DrainInputCommands() => InputCommands.Drain();
 
-    internal static void QueueConfiguration(ConfigurationSnapshot snapshot, bool save = false) =>
-        PostInputCommand(() => ApplyConfiguration(snapshot.Restore(), save));
+    internal static void QueueConfiguration(ConfigurationSnapshot snapshot, bool save = false)
+    {
+        Action apply = () => ApplyConfiguration(snapshot.Restore(), save);
+        if (save) PostInputCommand(apply);
+        else InputCommands.PostLatest(ConfigurationPreviewKey, apply);
+    }
 
     private static void ApplyConfiguration(AppConfig candidate, bool save)
     {
