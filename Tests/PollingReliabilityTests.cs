@@ -17,7 +17,8 @@ public sealed class PollingReliabilityTests : IDisposable
         foreach (string name in new[] { "_lastActiveProcess", "_lastOskVisible", "_mappingActive",
             "_lastResolvedMode", "_baseMode", "_layer2Active", "_lbPressStart", "_lbPressTickMs",
             "_dpadLockedDirection", "_l2TaskSwitcherOpen", "_quickActionOverlayVisible",
-            "_customKeyboardOverlayVisible" })
+            "_customKeyboardOverlayVisible", "_repeatingButtonName", "_repeatingButtonLayer2",
+            "_buttonIsRepeating", "_lastLbReleaseTime", "_lbComboTriggered" })
         {
             var field = Field(name);
             _saved[field] = field.GetValue(null);
@@ -67,6 +68,23 @@ public sealed class PollingReliabilityTests : IDisposable
         Program.UpdateMappingStatus("editor", false, true, HelperMode.Auto);
         Program.UpdateMappingStatus("browser", false, true, HelperMode.Auto);
         Assert.Equal(3, context.Posts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LbReleaseStopsOnlyRepeatsThatBelongToLayer2(bool layer2Repeat)
+    {
+        PressLb();
+        Set("_layer2Active", true);
+        Set("_repeatingButtonName", "A");
+        Set("_repeatingButtonLayer2", layer2Repeat);
+        Set("_buttonIsRepeating", true);
+        typeof(Program).GetMethod("ProcessButtonState", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, new object[] { "LB", false });
+        Assert.Equal(layer2Repeat ? null : "A", Get<string?>("_repeatingButtonName"));
+        Assert.Equal(!layer2Repeat, Get<bool>("_buttonIsRepeating"));
+        Assert.False(Get<bool>("_layer2Active"));
     }
 
     [Theory]

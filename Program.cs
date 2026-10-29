@@ -68,6 +68,7 @@ namespace JoyGlide
 
         // Button repeating (Turbo / Scroll repeat)
         private static string? _repeatingButtonName = null;
+        private static bool _repeatingButtonLayer2;
         private static DateTime _buttonLastEventTime = DateTime.MinValue;
         private static bool _buttonIsRepeating = false;
 
@@ -3981,6 +3982,14 @@ namespace JoyGlide
 
                     bool wasLayer2 = _layer2Active;
                     _layer2Active = false;
+                    // A Layer 2 action must not keep repeating after its held
+                    // modifiers are released (e.g. Ctrl+C turning into plain C).
+                    if (_repeatingButtonLayer2)
+                    {
+                        _repeatingButtonName = null;
+                        _repeatingButtonLayer2 = false;
+                        _buttonIsRepeating = false;
+                    }
                     ReleaseLayer2Modifiers();
                     HideL2HintOverlay();
                     CancelStickGestures();
@@ -4039,6 +4048,7 @@ namespace JoyGlide
                     if (isRepeatable)
                     {
                         _repeatingButtonName = btnName;
+                        _repeatingButtonLayer2 = _layer2Active && _layer2Eligible.Contains(btnName);
                         _buttonLastEventTime = DateTime.UtcNow;
                         _buttonIsRepeating = false;
                     }
@@ -4060,6 +4070,7 @@ namespace JoyGlide
                 if (_repeatingButtonName == btnName)
                 {
                     _repeatingButtonName = null;
+                    _repeatingButtonLayer2 = false;
                 }
             }
         }
@@ -4736,6 +4747,7 @@ namespace JoyGlide
             }
             _activeButtonMappings.Clear();
             _repeatingButtonName = null;
+            _repeatingButtonLayer2 = false;
         }
 
         #endregion
