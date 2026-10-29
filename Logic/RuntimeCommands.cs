@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace JoyGlide;
 
 partial class Program
@@ -7,6 +9,19 @@ partial class Program
 
     internal static void PostInputCommand(Action command) => InputCommands.Post(command);
     internal static void DrainInputCommands() => InputCommands.Drain();
+
+    internal static void QueueQuickAction(ButtonAction action)
+    {
+        string snapshot = JsonSerializer.Serialize(action);
+        PostInputCommand(() =>
+        {
+            var command = JsonSerializer.Deserialize<ButtonAction>(snapshot)!;
+            ParseButtonAction(command);
+            ExecuteButtonAction(command, true);
+            ExecuteButtonAction(command, false);
+            Log($"[QuickAction] Executed: {command.Action} ({command.Label})");
+        });
+    }
 
     internal static void QueueConfiguration(ConfigurationSnapshot snapshot, bool save = false)
     {

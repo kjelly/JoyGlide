@@ -4387,12 +4387,7 @@ namespace JoyGlide
             _uiSyncContext?.Post(_ =>
             {
                 _quickActionOverlay?.Close();
-                _quickActionOverlay = new QuickActionOverlay(actions, action =>
-                {
-                    ExecuteButtonAction(action, true);
-                    ExecuteButtonAction(action, false);
-                    Log($"[QuickAction] Executed: {action.Action} ({action.Label})");
-                });
+                _quickActionOverlay = new QuickActionOverlay(actions, QueueQuickAction);
                 _quickActionOverlay.FormClosed += (s, e) =>
                 {
                     _quickActionOverlayVisible = false;

@@ -70,6 +70,18 @@ public sealed class PollingReliabilityTests : IDisposable
         Assert.Equal(3, context.Posts);
     }
 
+    [Fact]
+    public void QuickActionDoesNotClearInputStateOnTheUiProducerThread()
+    {
+        Set("_layer2Active", true);
+        var action = new ButtonAction { Action = "ShowCustomKeyboard" };
+        Program.QueueQuickAction(action);
+        action.Action = "None";
+        Assert.True(Get<bool>("_layer2Active"));
+        Program.DrainInputCommands();
+        Assert.False(Get<bool>("_layer2Active"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
