@@ -1958,6 +1958,11 @@ namespace JoyGlide
 
             var lblDelivery = new Label { AutoSize = true, Text = "輸入傳送失敗：0 次" };
             mainFlow.Controls.Add(lblDelivery);
+            var lblPerformance = new Label { AutoSize = true, Text = "效能數據取樣中…" };
+            mainFlow.Controls.Add(lblPerformance);
+            long previousSampleTick = Environment.TickCount64;
+            double previousCpuMs;
+            using (var self = System.Diagnostics.Process.GetCurrentProcess()) previousCpuMs = self.TotalProcessorTime.TotalMilliseconds;
             var liveTimer = new System.Windows.Forms.Timer { Interval = 33 };
             liveTimer.Tick += (s, e) =>
             {
@@ -1968,6 +1973,17 @@ namespace JoyGlide
                     panelRight.Invalidate();
                     panelTriggers.Invalidate();
                     lblDelivery.Text = $"輸入傳送失敗：{InputSimulator.FailedDeliveryCalls} 次（詳細原因見日誌）";
+                    long sampleTick = Environment.TickCount64;
+                    if (sampleTick - previousSampleTick >= 1000)
+                    {
+                        using var self = System.Diagnostics.Process.GetCurrentProcess();
+                        double cpuMs = self.TotalProcessorTime.TotalMilliseconds;
+                        double cpu = (cpuMs - previousCpuMs) / (sampleTick - previousSampleTick) * 100 / Environment.ProcessorCount;
+                        var timing = Program.PollPerformance.Snapshot();
+                        lblPerformance.Text = $"CPU：{cpu:F2}%（整機）\n每輪處理：平均 {timing.Mean:F2} ms / P99 {timing.P99:F2} ms / 最長 {timing.Maximum:F2} ms";
+                        previousCpuMs = cpuMs;
+                        previousSampleTick = sampleTick;
+                    }
 
                     lblPitch.Text = $"Pitch: {Program.LiveGyroPitch,6:F2} °/s";
                     lblRoll.Text = $"Roll:  {Program.LiveGyroRoll,6:F2} °/s";

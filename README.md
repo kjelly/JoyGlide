@@ -442,6 +442,21 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 
 ## 疑難排解
 
+### 效能監測與開發驗證
+
+設定視窗的「即時監測」會每秒顯示 JoyGlide 占整台機器的 CPU 百分比，以及最近 512 輪輸入處理的平均、P99、最長耗時。處理耗時不包含輪詢等待，也不代表完整的手把到畫面延遲。另有輸入傳送失敗計數，可搭配日誌的 `[InputDelivery]` 訊息定位問題。
+
+比較效能時，請在相同控制器與前景應用下，分別觀察閒置、持續推動右搖桿、開啟螢幕鍵盤、斷線後重連。控制器、休眠恢復與電力消耗仍需在實機驗證。
+
+開發期間使用以下指令，避免建置自動終止正在使用的 JoyGlide：
+
+```powershell
+dotnet test Tests/JoyGlide.Tests.csproj -p:SkipKillJoyGlide=true
+dotnet build JoyGlide.csproj -c Release -p:SkipKillJoyGlide=true -p:OutputPath=bin/Improved/
+```
+
+未連線的 XInput 插槽最多每 500 ms 探測一次；連線中的插槽維持每輪讀取。陀螺儀閒置時採 100 ms 回報，啟用瞄準時恢復快速回報，並遵守感測器最低間隔。磁碟日誌由容量有限的背景佇列處理，避免磁碟變慢時阻塞輸入。看門狗會回報超過 5 秒沒有進度的輪詢階段，並在原執行緒恢復後清除輸入狀態；它不會另外啟動一條與卡住執行緒競爭的輪詢。
+
 | 現象 | 處理方式 |
 |---|---|
 | 系統匣圖示出現,但搖桿完全沒反應 | 確認 XInput 控制器有被 Windows 辨識(Steam / `xinputtest` 都能測)。JoyGlide 只會取第一個連線中的 XInput 裝置 (index 0–3)。 |

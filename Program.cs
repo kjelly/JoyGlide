@@ -988,6 +988,7 @@ namespace JoyGlide
 
         private static Thread? _pollWatchdogThread;
         private static readonly PollingHeartbeat PollHeartbeat = new();
+        internal static readonly PollingPerformance PollPerformance = new();
 
         /// <summary>
         /// Periodically verifies the controller polling thread is still alive and
@@ -1059,6 +1060,7 @@ namespace JoyGlide
 
                 while (_running)
                 {
+                    long iterationStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     try
                     {
                     PollHeartbeat.Progress(Environment.TickCount64, "UI commands/configuration");
@@ -1804,6 +1806,7 @@ namespace JoyGlide
                     bool gyroActive = connected && _mappingActive &&
                         (!_config.AllyGyroRequireLtBottom || _currentLtVal >= _config.TriggerHardThreshold);
                     AllyGyro.Instance.UpdateActivity(_config.EnableAllyGyro, gyroActive);
+                    PollPerformance.Record(System.Diagnostics.Stopwatch.GetElapsedTime(iterationStart).TotalMilliseconds);
                     PollHeartbeat.Progress(Environment.TickCount64, "poll wait");
                     // Use 50ms (not 200ms) so always-on buttons stay responsive even in Gamepad mode
                     Thread.Sleep((connected && _mappingActive) ? 10 : 50);
@@ -1818,6 +1821,7 @@ namespace JoyGlide
                         // was restarted. Recover this iteration and keep polling.
                         try { ReleaseAllButtons(); } catch { }
                         Log($"[PollLoop] Recovered from iteration exception: {iterEx}");
+                        PollPerformance.Record(System.Diagnostics.Stopwatch.GetElapsedTime(iterationStart).TotalMilliseconds);
                         try { Thread.Sleep(50); } catch { }
                     }
                 }
