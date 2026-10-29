@@ -85,11 +85,17 @@ namespace JoyGlide
         public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
         private static readonly KeyTapScheduler KeyTaps = new(SendKeyEvent);
+        private static readonly InjectedMouseButtons MouseButtons = new(SendMouseButtonRaw);
 
         public static void SendKeyDown(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, false);
         public static void SendKeyUp(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, true);
         internal static void ReleasePendingKeyTaps() => KeyTaps.Flush();
         internal static void CancelPendingInput() => KeyTaps.Cancel(releaseHeldKeys: false);
+        internal static void ReleaseInjectedInput()
+        {
+            KeyTaps.Cancel();
+            MouseButtons.ReleaseAll();
+        }
 
         private static void SendKeyEvent(ushort vk, bool isExtended, bool isUp)
         {
@@ -169,7 +175,9 @@ namespace JoyGlide
             SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
-        public static void SendMouseButton(uint mouseFlags)
+        public static void SendMouseButton(uint mouseFlags) => MouseButtons.Send(mouseFlags);
+
+        private static bool SendMouseButtonRaw(uint mouseFlags)
         {
             INPUT[] inputs = new INPUT[1];
             inputs[0] = new INPUT
@@ -188,7 +196,7 @@ namespace JoyGlide
                     }
                 }
             };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+            return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT))) == 1;
         }
 
         public static void SendMouseScroll(int scrollAmount)

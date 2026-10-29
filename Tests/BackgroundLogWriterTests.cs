@@ -24,6 +24,7 @@ public class BackgroundLogWriterTests
             Assert.Equal(1, writer.Dropped);
         }
         finally { unblock.Set(); writer.Dispose(); }
+        writer.Dispose(); // UI shutdown and owner completion may both drain it.
         Assert.Equal(new[] { "first", "second" }, written);
     }
 }

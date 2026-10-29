@@ -7,6 +7,7 @@ internal sealed class BackgroundLogWriter : IDisposable
     private readonly BlockingCollection<string> _lines;
     private readonly Thread _worker;
     private long _dropped;
+    private int _disposed;
     internal long Dropped => Interlocked.Read(ref _dropped);
 
     internal BackgroundLogWriter(Action<string> write, int capacity = 2048)
@@ -29,6 +30,7 @@ internal sealed class BackgroundLogWriter : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _lines.CompleteAdding();
         // A blocked filesystem cannot prevent the application from shutting down.
         if (_worker.Join(2000)) _lines.Dispose();

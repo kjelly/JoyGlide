@@ -838,8 +838,15 @@ namespace JoyGlide
 
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            // An elevated replacement waits for the old poller to release keys
+            // before the normal single-instance takeover can terminate it.
+            if (args.Length == 2 && args[0] == "--wait-for-exit" && int.TryParse(args[1], out int previousPid) && previousPid != Environment.ProcessId)
+            {
+                try { using var previous = System.Diagnostics.Process.GetProcessById(previousPid); previous.WaitForExit(5000); }
+                catch (ArgumentException) { /* The old instance already exited. */ }
+            }
             // Avoid duplicate execution by terminating existing instances
             try
             {
@@ -894,6 +901,7 @@ namespace JoyGlide
             // Start the background controller polling loop
             _pollingThread = new Thread(PollControllerLoop);
             _pollingThread.IsBackground = true;
+            ShutdownFlow.PollingStarted();
             _pollingThread.Start();
             Log("Controller polling thread started.");
 
@@ -915,55 +923,7 @@ namespace JoyGlide
             Log("Switch Pro HID listener thread started.");
 
             Application.Run(context);
-        }
-
-        internal static void Shutdown()
-        {
-            if (!_running) return;
-            _running = false;
-
-            try { AllyGyro.Instance.Stop(); } catch { }
-
-            if (_keyboardHook != IntPtr.Zero)
-            {
-                UnhookWindowsHookEx(_keyboardHook);
-                _keyboardHook = IntPtr.Zero;
-            }
-
-            if (_wmiWatcher != null)
-            {
-                try
-                {
-                    _wmiWatcher.Stop();
-                    _wmiWatcher.Dispose();
-                }
-                catch { }
-            }
-
-            // Release DInput devices if active
-            lock (_diDevices)
-            {
-                foreach (var dev in _diDevices)
-                {
-                    try { dev.Dispose(); } catch { }
-                }
-                _diDevices.Clear();
-            }
-
-            // Release active keys and buttons
-            _layer2Active = false;
-            ReleaseLayer2Modifiers();
-            TransitionTo(Direction.None);
-            ReleaseAllButtons();
-
-            // Final flush of any coalesced config changes so the last calibrator
-            // event / mapping tweak of the session is persisted to disk.  The
-            // polling thread is already winding down (it checks _running on each
-            // tick), so we must do this synchronously here — otherwise a settings
-            // change made in the last 250ms before shutdown would be lost.
-            FlushPendingConfigSave();
-            FlushPendingLearnedSave();
-            LogWriter.Dispose();
+            Shutdown();
         }
 
         private static short MergeAxis(short val1, short val2)
@@ -1006,7 +966,7 @@ namespace JoyGlide
                     try
                     {
                         Thread.Sleep(2000);
-                        if (!_running) break;
+                        if (!_running || ShutdownFlow.IsRequested) break;
 
                         var t = _pollingThread;
                         if (t != null && !t.IsAlive)
@@ -1016,6 +976,7 @@ namespace JoyGlide
                             try { ReleaseAllButtons(); } catch { }
                             var restarted = new Thread(PollControllerLoop) { IsBackground = true };
                             _pollingThread = restarted;
+                            ShutdownFlow.PollingStarted();
                             restarted.Start();
                             Log("[Watchdog] Polling thread restarted.");
                         }
@@ -1067,6 +1028,7 @@ namespace JoyGlide
                     {
                     PollHeartbeat.Progress(Environment.TickCount64, "UI commands/configuration");
                     DrainInputCommands();
+                    if (!_running) break;
                     // File metadata checks need not run at the controller's 100 Hz.
                     long pollTickMs = Environment.TickCount64;
                     if (pollTickMs - lastConfigCheckTickMs >= ConfigFlushIntervalMs)
@@ -1834,6 +1796,10 @@ namespace JoyGlide
                 // never fire, but if it does the watchdog (StartPollWatchdog) will
                 // notice the dead thread and restart it instead of needing a restart.
                 Log($"FATAL exception in PollControllerLoop: {ex}");
+            }
+            finally
+            {
+                if (!_running) CompletePollingShutdown();
             }
         }
 
@@ -5887,14 +5853,14 @@ namespace JoyGlide
                     UseShellExecute = true,
                     Verb = "runas" // triggers UAC elevation
                 };
+                startInfo.ArgumentList.Add("--wait-for-exit");
+                startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                FlushPendingConfigSave();
+                FlushPendingLearnedSave();
                 System.Diagnostics.Process.Start(startInfo);
 
                 // Shutdown this instance so the admin one takes over
-                _running = false;
-                // Persist any coalesced config changes before we exit; the new
-                // elevated instance will LoadConfiguration() on its own start.
-                FlushPendingConfigSave();
-                FlushPendingLearnedSave();
+                Shutdown();
                 Application.Exit();
             }
             catch (System.ComponentModel.Win32Exception)
