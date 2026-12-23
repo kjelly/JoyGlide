@@ -1000,6 +1000,7 @@ namespace JoyGlide
                 _lastLearnedConfigWriteTime = File.Exists(LearnedConfigFilePath) ? File.GetLastWriteTime(LearnedConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
                 var xboxMode = new XboxModeMonitor(Log);
+                using var composition = new XboxCursorComposition(new DesktopColorEffect(), Log);
                 var inputGate = new XboxInputGate();
                 bool rawRequested = false;
                 DateTime lastBatteryCheck = DateTime.MinValue;
@@ -1409,8 +1410,9 @@ namespace JoyGlide
                     _rtTrigger.Update(_currentRtVal, _config.TriggerLightThreshold, triggerNowMs);
 
                     // Use the same foreground snapshot for system hotkeys and normal mappings.
-                    IntPtr foreground = connected ? GetForegroundWindow() : IntPtr.Zero;
+                    IntPtr foreground = connected || xbox ? GetForegroundWindow() : IntPtr.Zero;
                     string activeProcess = GetForegroundApp(foreground, out var imagePath);
+                    composition.Update(xbox, activeProcess, pollTickMs);
                     bool nativeXbox = ForegroundPolicy.IsXboxApp(activeProcess);
 
                     // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
@@ -1808,6 +1810,7 @@ namespace JoyGlide
                     }
                     catch (Exception iterEx)
                     {
+                        composition.Update(false, "", Environment.TickCount64);
                         // A single bad iteration — a transient P/Invoke / COM / IO
                         // failure (stale window handle, lost DInput device, slow disk,
                         // etc.) — must NOT kill the polling thread. Previously the
