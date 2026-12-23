@@ -340,26 +340,57 @@ Stick Snap Helper
 
 | 欄位 | 說明 |
 |---|---|
-| `FullscreenWhitelist` | 即使全螢幕也視為桌面環境、仍要套用映射的處理序清單(預設 `chrome`, `firefox`)。 |
-| `AppSpecificModes` | 強制覆寫 `BaseMode` 的處理序清單,值為 `Mouse` / `Gamepad` / `Auto`。預設 `tabtip`、`textinputhost`、`osk` 強制為 `Gamepad`,確保虛擬鍵盤在前景時不要把搖桿吃成滑鼠。 |
+| `FullscreenWhitelist` | 全螢幕時仍套用鍵鼠映射的處理序清單，預設為 `chrome`、`firefox`、`chatgpt`。 |
+| `AppSpecificModes` | 以小寫處理序名稱（不含 `.exe`）指定 `Mouse` / `Gamepad` / `Auto`，覆寫 `BaseMode`。 |
 
-`Auto` 模式下判斷是否要暫停映射的優先順序為:
+手動暫停優先。螢幕鍵盤可見時，JoyGlide 會保持鍵鼠轉譯，即使前景是遊戲或設定為 `Gamepad`。關閉鍵盤後，依應用程式設定及全域模式恢復操作。`Mouse` 強制開啟映射，`Gamepad` 暫停一般映射。`Auto` 在桌面遇到無標題列且覆蓋整個螢幕的視窗時暫停，白名單、桌面系統程序及已有專用設定的程式除外。
 
-1. `BaseMode == Gamepad` → 暫停
-2. `BaseMode == Mouse` → 不暫停
-3. 觸控鍵盤可見 / `AppSpecificModes` 指定 `Gamepad` → 暫停
-4. 前景為全螢幕 + 不在 `FullscreenWhitelist` → 暫停
-5. `AutoSuspendWithGHelper` 啟用且 GHelper 顯示為遊戲 → 暫停
-6. 其他情況 → 套用映射
+### ROG Xbox Ally X 開機進入 Xbox 模式
+
+1. 確認 Windows「設定 → 應用程式 → 啟動」已有 JoyGlide。若沒有，把正式版 `JoyGlide.exe` 的捷徑放進 `shell:startup`。
+2. 在「設定 → 遊戲 → XBOX 模式」選擇 Xbox 為主畫面應用程式，開啟「啟動時進入 XBOX 模式」。
+3. 點選同頁的「啟動應用程式」，把 JoyGlide 設為「登入時啟動」。選「退出桌面時啟動」會延至第一次進入 Windows 桌面。詳見 [Microsoft 的啟動說明](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience)。
+4. 保留 JoyGlide 的 `Auto` 模式，讓內建控制器提供原生手把訊號。避免同時在其他工具啟用搖桿轉滑鼠。
+
+JoyGlide 依前景視窗決定是否轉譯手把輸入。**Xbox 應用程式在前景時，所有操作都交給 Xbox 原生手把控制**，在 Windows 桌面和 Xbox 模式都適用。Xbox 留在背景不會影響其他程式。
+
+Xbox 模式下，背景程式有時會收到已連線但所有按鍵和搖桿都為零的 XInput 讀數。JoyGlide 會透過隱藏視窗接收 ROG Xbox Ally X 內建手把（`0B05:1B4C`、`MI_05&IG_00`）的 Windows Raw Input。當 XInput 全為零時，使用這份手把資料，仍套用下方的前景規則。回到桌面後會取消這項註冊。
+
+若游標和按鍵都沒反應，先切到 ChatGPT 或 Chrome，推動右搖桿，再查看執行檔旁的 `helper_log.txt`。`[AllyRaw] Gamepad input sink enabled=True` 代表註冊成功，`[Source]` 切換至 `RawInput(Ally)` 及 `[AllyRaw] First active gamepad input` 可確認備援已收到操作。此介面使用 [Windows XUSB 的共用扳機軸](https://learn.microsoft.com/en-us/windows/win32/xinput/directinput-and-xusb-devices)，LT 和 RT 同時按住時會互相抵消，單獨按下仍各自套用原本的映射。
+
+JoyGlide 在啟動時及約每 200 毫秒查詢一次 [Windows Xbox 模式狀態](https://learn.microsoft.com/en-us/windows/win32/api/gamingexperience/nf-gamingexperience-isgamingfullscreenexperienceactive)。Xbox 模式下的自動判斷如下。
+
+| 前景 | JoyGlide 的操作 |
+|---|---|
+| Xbox 應用程式（首頁、遊戲庫及同程序的雲端遊戲） | 停用 JoyGlide 鍵鼠映射、陀螺儀滑鼠、快速啟動及全域組合鍵。 |
+| Chrome、Tabby、ChatGPT、瀏覽器、終端機、文字編輯器群組及白名單程式 | 切到前景就恢復完整鍵鼠映射。 |
+| Game Bar | 保留原生導航。可用右搖桿移動指標、RB 左鍵、RT 右鍵及 LB + View 快速啟動。 |
+| 無邊框全螢幕遊戲、路徑含 `\SteamApps\common\` 或 `\XboxGames\` 的遊戲 | 暫停一般映射，保留 `GameModeMappings`。離開遊戲後按新前景恢復。 |
+| 螢幕鍵盤 | 依原有規則操作，RT 只在開啟輸入法切換選項時改為切換輸入法。 |
+
+遊戲辨識依視窗與安裝路徑推斷。若視窗化遊戲未被辨識，請在 `AppSpecificModes` 指定 `Gamepad`。全螢幕工具誤被暫停時可指定 `Mouse`。Xbox 應用程式本身優先使用原生操作，無法以 `Mouse` 或白名單覆寫。
+
+驗證時，從 Xbox 首頁開啟 Chrome，再返回首頁。檢查執行檔旁的 `helper_log.txt`，應看到 `[XboxMode] Active=True`，切入 Chrome 時 `MappingActive=False->True`，回到 `xboxpcapp` 時 `MappingActive=True->False`。
+
+### Xbox 模式快速啟動
+
+在 Windows Xbox 模式中，先開啟 **Game Bar**，或切到已啟用鍵鼠映射的程式。**按住 LB，再按 View（Back，兩個重疊方框）**，接著放開兩鍵。Xbox 首頁與遊戲庫不會回應這個組合鍵。
+
+1. 用方向鍵或左搖桿選擇 **Chrome、Tabby、ChatGPT**。
+2. 按 **A** 啟動，按 **B** 取消。也可以用右搖桿移動指標，再按 **RB** 點選，或直接觸控。
+
+選單透過 Windows 開始功能表的應用程式識別碼啟動已安裝的程式。若啟動失敗，請檢查 `helper_log.txt` 中的 `[XboxLauncher]` 記錄。ChatGPT 已加入全螢幕白名單，Tabby 在 Xbox 模式下套用終端機群組設定。
+
+切回 Xbox 應用程式或桌面、暫停映射、進入 Gamepad 模式或開啟螢幕鍵盤時，快速啟動選單會關閉。
 
 ### Game Mode 組合鍵
 
-`GameModeMappings` 允許在 **任何模式**(包括 Gamepad 暫停中)都會觸發的組合按鍵,常用於「在遊戲中按 Back+LB 開某個工具」。
+`GameModeMappings` 可在一般映射暫停時使用，例如在遊戲中按 Back+X 觸發 Alt+R。請保留 LB + View 給 Xbox 模式快速啟動。
 
 ```json
 "GameModeMappings": [
   {
-    "TriggerButtons": ["Back", "LB"],
+    "TriggerButtons": ["Back", "X"],
     "Action": { "Action": "ComboPress", "VirtualKeys": ["Alt", "R"], "Label": "Alt+R" }
   }
 ]
@@ -462,7 +493,7 @@ dotnet build JoyGlide.csproj -c Release -p:SkipKillJoyGlide=true -p:OutputPath=b
 | 系統匣圖示出現,但搖桿完全沒反應 | 確認 XInput 控制器有被 Windows 辨識(Steam / `xinputtest` 都能測)。JoyGlide 只會取第一個連線中的 XInput 裝置 (index 0–3)。 |
 | `Start+Back` 切換 Active 沒效果 | 檢查 `EnableStartBackToggle` 是否為 `true`;若啟用,Start/Back 在切換期間不會送出原本的 `Enter` / `Win+Space`。 |
 | 進入遊戲後搖桿被 JoyGlide 吃掉 | 確認 `BaseMode = Auto` 且 `AutoSuspendWithGHelper = true`,並安裝 GHelper。或在遊戲中將 `BaseMode` 改為 `Gamepad`。 |
-| 進遊戲後 JoyGlide 沒暫停 | 預設排除的全螢幕白名單只有 `chrome` / `firefox`。若是其他瀏覽器(Edge 等)以全螢幕播放影片,請把處理序名稱加到 `FullscreenWhitelist`。 |
+| 進遊戲後 JoyGlide 沒暫停 | 檢查遊戲的處理序名稱是否在 `FullscreenWhitelist` 中，或在 `AppSpecificModes` 中指定為 `Mouse`。 |
 | `LB` 短按沒開啟快速鍵選單 | 確認 `ButtonMappings.LB.Action == "ShowQuickActions"`;若被改為長按 Layer 2,請檢查按鍵時間是否 < 400 ms。 |
 | `Layer 2` 提示沒出現 | 確認 `EnableButtonMappings = true` 且有對應的 `Layer2Mappings` 設定;Layer 2 只在 `A/B/X/Y/D-Pad` 八個鍵生效。 |
 | 虛擬鍵盤打不開 | Windows 觸控鍵盤需要手動啟用一次(設定 → 個人化 → 工作列 → 觸控鍵盤)。JoyGlide 會優先用 `ITipInvocation`,失敗時自動 fallback 到 `TabTip.exe` / `osk.exe`。 |

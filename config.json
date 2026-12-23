@@ -90,7 +90,8 @@
   "ControlHardwareMode": true,
   "FullscreenWhitelist": [
     "chrome",
-    "firefox"
+    "firefox",
+    "chatgpt"
   ],
   "AppSpecificModes": {
     "tabtip": "Gamepad",

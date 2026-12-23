@@ -15,6 +15,8 @@ partial class Program
         string snapshot = JsonSerializer.Serialize(action);
         PostInputCommand(() =>
         {
+            // A queued menu action may outlive its original foreground window.
+            if (ForegroundPolicy.IsXboxApp(GetActiveProcessName())) return;
             var command = JsonSerializer.Deserialize<ButtonAction>(snapshot)!;
             ParseButtonAction(command);
             ExecuteButtonAction(command, true);

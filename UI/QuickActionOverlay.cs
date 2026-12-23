@@ -10,14 +10,16 @@ namespace JoyGlide
     {
         private readonly List<ButtonAction> _actions;
         private readonly Action<ButtonAction> _onConfirm;
+        private readonly bool _xboxLauncher;
+        private string? _launchError;
         private int _selectedIndex = 0;
 
         // Grid layout
         private readonly int _columns;
         private readonly int _rows;
 
-        private const int ITEM_W = 110;
-        private const int ITEM_H = 44;
+        private readonly int _itemWidth;
+        private readonly int _itemHeight;
         private const int GAP = 6;
         private const int TITLE_H = 40;
         private const int FOOTER_H = 34;
@@ -29,13 +31,16 @@ namespace JoyGlide
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
 
-        public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm)
+        public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm, bool xboxLauncher = false)
         {
             _actions = actions;
             _onConfirm = onConfirm;
+            _xboxLauncher = xboxLauncher;
+            _itemWidth = xboxLauncher ? 164 : 110;
+            _itemHeight = xboxLauncher ? 76 : 44;
 
-            // Compute optimal grid: roughly square, between 2 and 5 columns
-            _columns = Math.Max(2, Math.Min(5, (int)Math.Ceiling(Math.Sqrt(actions.Count))));
+            // Keep the three launch targets in one row, with no empty grid cell.
+            _columns = xboxLauncher ? actions.Count : Math.Clamp((int)Math.Ceiling(Math.Sqrt(actions.Count)), 2, 5);
             _rows = (int)Math.Ceiling((double)actions.Count / _columns);
 
             FormBorderStyle = FormBorderStyle.None;
@@ -44,8 +49,8 @@ namespace JoyGlide
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
 
-            int formW = PAD * 2 + _columns * ITEM_W + (_columns - 1) * GAP;
-            int formH = TITLE_H + _rows * ITEM_H + (_rows - 1) * GAP + FOOTER_H + 10;
+            int formW = PAD * 2 + _columns * _itemWidth + (_columns - 1) * GAP;
+            int formH = TITLE_H + _rows * _itemHeight + (_rows - 1) * GAP + FOOTER_H + 10;
             Size = new Size(formW, formH);
 
             var screen = Screen.FromPoint(Cursor.Position);
@@ -61,7 +66,7 @@ namespace JoyGlide
             KeyDown += OnKeyDown;
         }
 
-        protected override bool ShowWithoutActivation => true;
+        protected override bool ShowWithoutActivation => !_xboxLauncher;
 
         protected override void OnShown(EventArgs e)
         {
@@ -85,20 +90,46 @@ namespace JoyGlide
         public void MoveSelection(int delta)
         {
             if (_actions.Count == 0) return;
+            _launchError = null;
             _selectedIndex = (_selectedIndex + delta + _actions.Count) % _actions.Count;
             Invalidate();
         }
 
-        public void MoveUp() => MoveSelection(-_columns);
-        public void MoveDown() => MoveSelection(_columns);
+        public void MoveUp() => MoveSelection(_xboxLauncher ? -1 : -_columns);
+        public void MoveDown() => MoveSelection(_xboxLauncher ? 1 : _columns);
         public void MoveLeft() => MoveSelection(-1);
         public void MoveRight() => MoveSelection(1);
 
         public void Confirm()
         {
-            if (_selectedIndex >= 0 && _selectedIndex < _actions.Count)
-                _onConfirm(_actions[_selectedIndex]);
+            if (IsDisposed || _selectedIndex < 0 || _selectedIndex >= _actions.Count) return;
+            var action = _actions[_selectedIndex];
+            try { _onConfirm(action); }
+            catch (Exception ex) when (_xboxLauncher)
+            {
+                Program.Log($"[XboxLauncher] {action.Label}: {ex.Message}");
+                _launchError = $"無法啟動 {action.Label}，請確認已安裝。    [B] 返回";
+                Invalidate();
+                return;
+            }
             Close();
+        }
+
+        private Rectangle ItemBounds(int index) => new(
+            PAD + index % _columns * (_itemWidth + GAP),
+            TITLE_H + index / _columns * (_itemHeight + GAP), _itemWidth, _itemHeight);
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (!_xboxLauncher || e.Button != MouseButtons.Left) return;
+            for (int i = 0; i < _actions.Count; ++i)
+            {
+                if (!ItemBounds(i).Contains(e.Location)) continue;
+                _selectedIndex = i;
+                Confirm();
+                return;
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -109,7 +140,7 @@ namespace JoyGlide
             // Title
             using var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold);
             using var titleBrush = new SolidBrush(Color.FromArgb(210, 210, 240));
-            g.DrawString("⚡ 快速鍵", titleFont, titleBrush, PAD, 10);
+            g.DrawString(_xboxLauncher ? "Xbox 模式  ·  快速啟動" : "⚡ 快速鍵", titleFont, titleBrush, PAD, 10);
 
             // Draw battery status on the top right
             var battery = Program.GetCurrentBatteryStatus();
@@ -128,33 +159,28 @@ namespace JoyGlide
             g.DrawLine(sepPen, PAD, TITLE_H - 5, Width - PAD, TITLE_H - 5);
 
             // Items grid
-            using var itemFont = new Font("Segoe UI", 10F);
-            using var selBgBrush = new SolidBrush(Color.FromArgb(0, 90, 190));
+            using var itemFont = new Font("Segoe UI", _xboxLauncher ? 14F : 10F);
+            using var selBgBrush = new SolidBrush(_xboxLauncher ? Color.FromArgb(16, 114, 37) : Color.FromArgb(0, 90, 190));
             using var normBgBrush = new SolidBrush(Color.FromArgb(35, 35, 48));
             using var normBorderPen = new Pen(Color.FromArgb(50, 50, 70));
-            using var selBorderPen = new Pen(Color.FromArgb(0, 140, 255));
+            using var selBorderPen = new Pen(_xboxLauncher ? Color.LightGreen : Color.FromArgb(0, 140, 255));
             using var normBrush = new SolidBrush(Color.FromArgb(200, 200, 225));
             using var selBrush = new SolidBrush(Color.White);
 
             for (int i = 0; i < _actions.Count; i++)
             {
-                int row = i / _columns;
-                int col = i % _columns;
-                int x = PAD + col * (ITEM_W + GAP);
-                int y = TITLE_H + row * (ITEM_H + GAP);
-
                 bool selected = i == _selectedIndex;
 
                 // Card background
-                var bgRect = new Rectangle(x, y, ITEM_W, ITEM_H);
+                var bgRect = ItemBounds(i);
                 g.FillRectangle(selected ? selBgBrush : normBgBrush, bgRect);
                 g.DrawRectangle(selected ? selBorderPen : normBorderPen, bgRect);
 
                 // Label
                 string text = _actions[i].Label;
                 var textSize = g.MeasureString(text, itemFont);
-                float textX = x + (ITEM_W - textSize.Width) / 2;
-                float textY = y + (ITEM_H - textSize.Height) / 2;
+                float textX = bgRect.X + (_itemWidth - textSize.Width) / 2;
+                float textY = bgRect.Y + (_itemHeight - textSize.Height) / 2;
                 g.DrawString(text, itemFont, selected ? selBrush : normBrush, textX, textY);
             }
 
@@ -164,8 +190,11 @@ namespace JoyGlide
 
             // Footer hint
             using var hintFont = new Font("Segoe UI", 9F);
-            using var hintBrush = new SolidBrush(Color.FromArgb(130, 130, 160));
-            g.DrawString("方向鍵 移動    [A/Enter] 執行    [B/Esc] 取消", hintFont, hintBrush, PAD, footerY + 9);
+            using var hintBrush = new SolidBrush(_launchError != null ? Color.LightSalmon :
+                _xboxLauncher ? Color.Gainsboro : Color.FromArgb(130, 130, 160));
+            string hint = _xboxLauncher ? "方向鍵或左搖桿 選擇    [A] 啟動    [B] 取消    [RB] 點選" :
+                "方向鍵 移動    [A/Enter] 執行    [B/Esc] 取消";
+            g.DrawString(_launchError ?? hint, hintFont, hintBrush, PAD, footerY + 9);
 
             // Outer border
             using var borderPen = new Pen(Color.FromArgb(65, 65, 95));

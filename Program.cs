@@ -41,7 +41,8 @@ namespace JoyGlide
         private static bool _isRepeating = false;
 
         internal static volatile bool _running = true;
-        internal static bool _mappingActive = true;
+        internal static volatile bool _mappingActive = true;
+        internal static bool _pointerOnly;
         internal static HelperMode _baseMode = HelperMode.Auto;
         internal static HelperMode _lastResolvedMode = HelperMode.Auto;
         private static string _lastActiveProcess = "";
@@ -259,6 +260,7 @@ namespace JoyGlide
         internal static QuickActionOverlay? _quickActionOverlay;
         internal static Layer2HintOverlay? _l2HintOverlay = null;
         internal static volatile bool _quickActionOverlayVisible = false;
+        private static volatile bool _xboxLauncherOpen;
         public static IntPtr TrayWindowHandle = IntPtr.Zero;
         private static bool _ovPrevUp, _ovPrevDown, _ovPrevLeft, _ovPrevRight, _ovPrevA, _ovPrevB;
 
@@ -720,28 +722,9 @@ namespace JoyGlide
             return x >= left && x <= right && y >= top && y <= bottom;
         }
 
-        private static bool IsForegroundWindowFullscreen()
+        private static bool IsBorderlessFullscreen(IntPtr hwnd)
         {
-            IntPtr hwnd = GetForegroundWindow();
             if (hwnd == IntPtr.Zero) return false;
-
-            string procName = GetActiveProcessName().ToLower();
-            if (procName == "explorer" || procName == "shellexperiencehost" || procName == "searchhost") return false;
-
-            // Exception list: specified apps in FullscreenWhitelist
-            if (_config.FullscreenWhitelist != null)
-            {
-                foreach (var app in _config.FullscreenWhitelist)
-                {
-                    if (procName.Equals(app.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            // Exception list: any program configured with custom profiles
-            if (_config.AppSpecificMappings.ContainsKey(procName) || _config.AppSpecificModes.ContainsKey(procName)) return false;
 
             int style = GetWindowLong(hwnd, GWL_STYLE);
             if ((style & WS_CAPTION) != 0)
@@ -1016,6 +999,9 @@ namespace JoyGlide
                 _lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
                 _lastLearnedConfigWriteTime = File.Exists(LearnedConfigFilePath) ? File.GetLastWriteTime(LearnedConfigFilePath) : DateTime.MinValue;
                 DateTime lastGHelperCheck = DateTime.MinValue;
+                var xboxMode = new XboxModeMonitor(Log);
+                var inputGate = new XboxInputGate();
+                bool rawRequested = false;
                 DateTime lastBatteryCheck = DateTime.MinValue;
                 bool lastLowBatteryNotified = false;
                 long lastConfigFlushTickMs = 0;
@@ -1033,6 +1019,12 @@ namespace JoyGlide
                     if (!_running) break;
                     // File metadata checks need not run at the controller's 100 Hz.
                     long pollTickMs = Environment.TickCount64;
+                    bool xbox = xboxMode.Poll(pollTickMs);
+                    if (xbox != rawRequested)
+                    {
+                        rawRequested = xbox;
+                        _uiSyncContext?.Post(_ => _trayContext?.GamepadWindow.SetEnabled(xbox), null);
+                    }
                     if (pollTickMs - lastConfigCheckTickMs >= ConfigFlushIntervalMs)
                     {
                         lastConfigCheckTickMs = pollTickMs;
@@ -1121,6 +1113,16 @@ namespace JoyGlide
                                 }
                             }
                         }
+                    }
+
+                    // Xbox mode may keep XInput connected while returning only zeros
+                    // to background apps. Substitute one report, never merge two
+                    // copies of the same controller. All foreground gates run below.
+                    bool allyRaw = false;
+                    if (xbox && connected && IsControllerEnabled("XInput #1") &&
+                        _trayContext?.GamepadWindow is { } gamepadWindow)
+                    {
+                        allyRaw = gamepadWindow.TrySubstitute(ref state.Gamepad);
                     }
 
                     // Normalize the XInput right stick to the canonical full-scale at
@@ -1376,7 +1378,8 @@ namespace JoyGlide
                     // Log when the live input source changes (XInput <-> DInput Ally
                     // <-> other <-> none). One line per transition, so a future mode
                     // flip is obvious in the log without flooding it every tick.
-                    string inputSource = xinputConnected ? "XInput"
+                    string inputSource = allyRaw ? "RawInput(Ally)"
+                                       : xinputConnected ? "XInput"
                                        : allyViaDInput ? "DInput(Ally)"
                                        : connected ? "Other"
                                        : "None";
@@ -1405,13 +1408,23 @@ namespace JoyGlide
                     _ltTrigger.Update(_currentLtVal, _config.TriggerLightThreshold, triggerNowMs);
                     _rtTrigger.Update(_currentRtVal, _config.TriggerLightThreshold, triggerNowMs);
 
+                    // Use the same foreground snapshot for system hotkeys and normal mappings.
+                    IntPtr foreground = connected ? GetForegroundWindow() : IntPtr.Zero;
+                    string activeProcess = GetForegroundApp(foreground, out var imagePath);
+                    bool nativeXbox = ForegroundPolicy.IsXboxApp(activeProcess);
+
                     // 4. Check Physical Hotkey Toggle (Start + Back held for 800ms) to toggle key mapping status
                     if (connected && _config.EnableStartBackToggle)
                     {
                         bool startPressed = (state.Gamepad.wButtons & 0x0010) != 0;
                         bool backPressed = (state.Gamepad.wButtons & 0x0020) != 0;
 
-                        if (startPressed && backPressed)
+                        if (nativeXbox)
+                        {
+                            _hotkeyHoldTicks = 0;
+                            _hotkeyTriggered = startPressed && backPressed;
+                        }
+                        else if (startPressed && backPressed)
                         {
                             _hotkeyHoldTicks++;
                             if (_hotkeyHoldTicks >= 80 && !_hotkeyTriggered) // 800ms (at 10ms poll)
@@ -1460,7 +1473,6 @@ namespace JoyGlide
                     if (connected)
                     {
                         bool prevMappingActive = _mappingActive;
-                        string activeProcess = GetActiveProcessName().ToLower();
 
                         // Single OSK scan per tick. RefreshOskState() fills the
                         // cached _oskVisibleCached / _oskHitRect fields that
@@ -1476,45 +1488,29 @@ namespace JoyGlide
                         if (_oskVisibleCached) RefreshCursorPos();
                         bool isOskVisible = _oskVisibleCached;
                         HelperMode resolvedMode = ResolveForegroundMode(activeProcess, isOskVisible);
-                        // Evaluate actual state of mapping
-                        bool mappingActive;
-                        if (_manualSuspend)
-                        {
-                            mappingActive = false;
-                        }
-                        else if (resolvedMode == HelperMode.Gamepad)
-                        {
-                            mappingActive = false;
-                        }
-                        else if (resolvedMode == HelperMode.Mouse)
-                        {
-                            // Mouse mode forces mapping ON everywhere — even over a
-                            // fullscreen game. This is the explicit difference from Auto:
-                            // the user has chosen keyboard/mouse and we never auto-suspend
-                            // for a game (manual suspend and per-app Gamepad still win above).
-                            mappingActive = true;
-                        }
-                        else
-                        {
-                            // Auto mode: map on the desktop, but auto-suspend for an actual
-                            // fullscreen game in the foreground. We deliberately do NOT
-                            // consult GHelper's mouse/gamepad state here — only the app/OSK
-                            // rules above and a real fullscreen game.
-                            if (IsForegroundWindowFullscreen())
-                            {
-                                mappingActive = false; // Directly send gamepad signals
-                            }
-                            else
-                            {
-                                mappingActive = true; // Send corresponding keyboard/mouse signals
-                            }
-                        }
+                        MappingScope scope = ForegroundPolicy.Resolve(resolvedMode, _manualSuspend, xbox,
+                            activeProcess, imagePath, _config, foreground, IsBorderlessFullscreen);
+                        if (scope == MappingScope.Pointer && _customKeyboardOverlayVisible)
+                            scope = MappingScope.Full;
 
-                        UpdateMappingStatus(activeProcess, isOskVisible, mappingActive, resolvedMode);
+                        // Check the global chord before Pointer filters out LB and View.
+                        // Keep a distinct scope while the form itself has focus so a
+                        // held A, LB or stick cannot spill into the launched app.
+                        bool allowLauncher = xbox && scope.MapsInput() && !isOskVisible
+                            && _config.EnableButtonMappings && !_customKeyboardOverlayVisible;
+                        if (!allowLauncher)
+                            CloseXboxLauncher();
+                        else if (!_xboxLauncherOpen && !_quickActionOverlayVisible &&
+                            inputGate.ShouldOpenLauncher(state.Gamepad.wButtons, scope, xbox))
+                            ShowQuickActionOverlay(xboxLauncher: true);
+                        if (_xboxLauncherOpen) scope = MappingScope.Launcher;
+
+                        UpdateMappingStatus(activeProcess, isOskVisible, scope.MapsInput(),
+                            resolvedMode, scope == MappingScope.Pointer);
 
                         // Close menus when entering game/suspended mode. Input
                         // and Layer 2 cleanup runs through ReleaseAllButtons below.
-                        if (prevMappingActive && !_mappingActive)
+                        if (prevMappingActive && !_mappingActive && !nativeXbox)
                             _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
 
                         bool isGamepadOverrideApp = false;
@@ -1527,7 +1523,7 @@ namespace JoyGlide
                         }
                         bool keyboardOverrideTriggered = isOskVisible || isGamepadOverrideApp;
 
-                        if (_config.ControlHardwareMode)
+                        if (_config.ControlHardwareMode && !nativeXbox)
                         {
                             if (keyboardOverrideTriggered)
                             {
@@ -1565,12 +1561,43 @@ namespace JoyGlide
                         LiveLT = state.Gamepad.bLeftTrigger;
                         LiveRT = state.Gamepad.bRightTrigger;
 
-                        // Process Game Mode combinations before ordinary mappings.  The
-                        // returned mask consumes their component buttons while a chord
-                        // is in progress, preventing e.g. Back+X from also typing X.
-                        ushort gameModeConsumedButtons = ProcessGameModeCombos(state.Gamepad.wButtons);
+                        // Xbox owns the controller. Other games can still use global chords.
+                        if (inputGate.Filter(ref state.Gamepad, _config.TriggerLightThreshold, scope, xbox))
+                        {
+                            TransitionTo(Direction.None);
+                            ReleaseAllButtons();
+                            _buttonLastReleaseTime.Clear();
+                            if (nativeXbox)
+                            {
+                                _smoothedMoveX = _smoothedMoveY = _remainderX = _remainderY = 0;
+                                _isInertiaActive = false;
+                                _rStickPushStartTime = _lastStickProcessTime = DateTime.MinValue;
+                                _uiSyncContext?.Post(_ =>
+                                {
+                                    _quickActionOverlay?.Close();
+                                    _customKeyboardOverlay?.Close();
+                                }, null);
+                            }
+                            if (_pointerOnly && _quickActionOverlayVisible)
+                                _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+                        }
+                        bool launching = scope == MappingScope.Launcher;
+                        ushort gameModeConsumedButtons = ProcessGameModeCombos(inputGate.GameButtons);
 
-                        if (_mappingActive)
+                        if (_pointerOnly || launching)
+                        {
+                            if (launching)
+                                HandleOverlayInput(state.Gamepad.wButtons, state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                            if (_config.EnableRightStickMouse)
+                                ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
+                            if (_config.EnableButtonMappings)
+                            {
+                                ProcessButtonState("RB", (state.Gamepad.wButtons & XInputButtons["RB"]) != 0);
+                                ProcessButtonState("RT", state.Gamepad.bRightTrigger >= _config.TriggerLightThreshold);
+                            }
+                            else ReleaseAllButtons();
+                        }
+                        else if (_mappingActive)
                         {
                             UpdateLayer2Hold(state.Gamepad.wButtons, Environment.TickCount64,
                                 state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
@@ -1714,13 +1741,14 @@ namespace JoyGlide
                     }
                     else
                     {
+                        CloseXboxLauncher();
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
                     }
 
-                    // Always-on button processing: runs regardless of _mappingActive or GHelper mode.
-                    // Any button mapped to ShowQuickActions fires even in Gamepad/suspended mode.
-                    if (connected)
+                    // Suspended desktop profiles can still use ShowQuickActions.
+                    // The Xbox app never participates in this fallback.
+                    if (connected && !nativeXbox)
                     {
                         foreach (var kvp in _config.ButtonMappings)
                         {
@@ -1736,10 +1764,11 @@ namespace JoyGlide
                                 Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
                             if (nowPressed && !wasPressed && !_mappingActive)
                             {
-                                // Suppress only when an actual fullscreen game is in the
-                                // foreground. GHelper's gamepad-mode state is no longer
-                                // consulted. Show the overlay in every other context.
-                                if (!IsForegroundWindowFullscreen())
+                                // Leave LB to the game or the native Xbox navigator.
+                                var hwnd = GetForegroundWindow();
+                                var name = GetForegroundApp(hwnd, out var path);
+                                if (ForegroundPolicy.Resolve(HelperMode.Auto, false, xbox, name, path,
+                                    _config, hwnd, IsBorderlessFullscreen) == MappingScope.Full)
                                     ShowQuickActionOverlay();
                             }
                             _prevButtonStates[alwaysKey] = nowPressed;
@@ -1820,13 +1849,14 @@ namespace JoyGlide
         // it with "tabtip (osk)" made every stable OSK frame look like an app change,
         // causing synchronous log writes and tray icon redraws at the input rate.
         internal static void UpdateMappingStatus(string activeProcess, bool oskVisible,
-            bool mappingActive, HelperMode resolvedMode)
+            bool mappingActive, HelperMode resolvedMode, bool pointerOnly = false)
         {
             bool changed = _mappingActive != mappingActive || _lastResolvedMode != resolvedMode ||
-                _lastActiveProcess != activeProcess || _lastOskVisible != oskVisible;
+                _lastActiveProcess != activeProcess || _lastOskVisible != oskVisible || _pointerOnly != pointerOnly;
             if (!changed) return;
 
-            Log($"[PollLoop] State changed: MappingActive={_mappingActive}->{mappingActive}, ResolvedMode={_lastResolvedMode}->{resolvedMode}, ActiveProcess='{_lastActiveProcess}'->'{activeProcess}' (OskVisible={oskVisible})");
+            Log($"[PollLoop] State changed: MappingActive={_mappingActive}->{mappingActive}, ResolvedMode={_lastResolvedMode}->{resolvedMode}, ActiveProcess='{_lastActiveProcess}'->'{activeProcess}' (OskVisible={oskVisible}, PointerOnly={pointerOnly})");
+            _pointerOnly = pointerOnly;
             _mappingActive = mappingActive;
             _lastResolvedMode = resolvedMode;
             _lastActiveProcess = activeProcess;
@@ -1877,11 +1907,33 @@ namespace JoyGlide
             return isD1Horizontal != isD2Horizontal;
         }
 
-        internal static string GetActiveProcessName()
+        internal static string GetActiveProcessName() => GetForegroundApp(GetForegroundWindow(), out _);
+
+        private static string GetForegroundApp(IntPtr hwnd, out string? imagePath)
         {
+            string name = GetWindowProcessName(hwnd, out imagePath);
+            // Identify a hosted UWP app by its child, but measure the outer frame.
+            if (name == "applicationframehost")
+            {
+                var child = FindWindowEx(hwnd, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+                if (child != IntPtr.Zero)
+                {
+                    var childName = GetWindowProcessName(child, out var childPath);
+                    if (childName.Length != 0)
+                    {
+                        imagePath = childPath;
+                        return childName;
+                    }
+                }
+            }
+            return name;
+        }
+
+        private static string GetWindowProcessName(IntPtr hwnd, out string? imagePath)
+        {
+            imagePath = null;
             try
             {
-                IntPtr hwnd = GetForegroundWindow();
                 if (hwnd == IntPtr.Zero) return "";
 
                 // Double protection: Check window class name first to detect touch keyboard instantly
@@ -1908,8 +1960,8 @@ namespace JoyGlide
                         int size = buffer.Capacity;
                         if (QueryFullProcessImageName(hProcess, 0, buffer, ref size))
                         {
-                            string fullPath = buffer.ToString();
-                            return Path.GetFileNameWithoutExtension(fullPath).ToLower();
+                            imagePath = buffer.ToString();
+                            return Path.GetFileNameWithoutExtension(imagePath).ToLowerInvariant();
                         }
                     }
                     finally
@@ -1921,7 +1973,7 @@ namespace JoyGlide
                 // Fallback to standard diagnostics process
                 using (var process = System.Diagnostics.Process.GetProcessById((int)pid))
                 {
-                    return process.ProcessName; // e.g. "chrome", "firefox", "cmd"
+                    return process.ProcessName.ToLowerInvariant();
                 }
             }
             catch
@@ -4364,38 +4416,57 @@ namespace JoyGlide
             }, null);
         }
 
-        private static void ShowQuickActionOverlay()
+        private static void CloseXboxLauncher()
         {
-            string activeProcess = GetActiveProcessName().ToLower();
+            if (!_xboxLauncherOpen) return;
+            _xboxLauncherOpen = false;
+            _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+        }
 
-            var actions = new List<ButtonAction>(_config.QuickActions);
-            if (!string.IsNullOrEmpty(activeProcess) &&
-                _config.AppSpecificQuickActions.TryGetValue(activeProcess, out var appActions))
+        private static void ShowQuickActionOverlay(bool xboxLauncher = false)
+        {
+            if (_uiSyncContext == null || _xboxLauncherOpen) return;
+            var actions = xboxLauncher ? XboxLauncher.CreateActions() : new List<ButtonAction>(_config.QuickActions);
+            if (!xboxLauncher)
             {
-                actions.AddRange(appActions);
+                string activeProcess = GetActiveProcessName().ToLowerInvariant();
+                if (_config.AppSpecificQuickActions.TryGetValue(activeProcess, out var appActions))
+                    actions.AddRange(appActions);
+                foreach (var a in actions) ParseButtonAction(a);
             }
 
             if (actions.Count == 0) return;
-
-            foreach (var a in actions) ParseButtonAction(a);
 
             // Release all inputs before showing overlay
             TransitionTo(Direction.None);
             ReleaseAllButtons();
             _ovPrevUp = _ovPrevDown = _ovPrevLeft = _ovPrevRight = _ovPrevA = _ovPrevB = false;
+            _ovStickLastMove = DateTime.MinValue;
+            _xboxLauncherOpen = xboxLauncher;
 
-            _uiSyncContext?.Post(_ =>
+            _uiSyncContext.Post(_ =>
             {
+                // Focus can change while this callback waits on the UI thread.
+                if (xboxLauncher && !_xboxLauncherOpen) return;
+                if (ForegroundPolicy.IsXboxApp(GetActiveProcessName()))
+                {
+                    if (xboxLauncher) _xboxLauncherOpen = false;
+                    return;
+                }
                 _quickActionOverlay?.Close();
-                _quickActionOverlay = new QuickActionOverlay(actions, QueueQuickAction);
+                // Shell activation should run on the STA UI thread, never in the poll loop.
+                _quickActionOverlay = new QuickActionOverlay(actions,
+                    xboxLauncher ? XboxLauncher.Launch : QueueQuickAction, xboxLauncher);
                 _quickActionOverlay.FormClosed += (s, e) =>
                 {
-                    _quickActionOverlayVisible = false;
+                    if (xboxLauncher) _xboxLauncherOpen = false;
+                    else _quickActionOverlayVisible = false;
                     _quickActionOverlay = null;
                 };
+                _quickActionOverlayVisible = !xboxLauncher;
                 _quickActionOverlay.Show();
-                _quickActionOverlayVisible = true;
-                TrayApplicationContext.HideFromAltTab(_quickActionOverlay.Handle);
+                if (_quickActionOverlay != null)
+                    TrayApplicationContext.HideFromAltTab(_quickActionOverlay.Handle);
             }, null);
         }
 
@@ -4614,7 +4685,11 @@ namespace JoyGlide
                 {
                     TriggerHapticRumble(40000, 40000, 50);
                 }
-                _uiSyncContext?.Post(_ => _customKeyboardOverlay?.TypeSelectedKey(), null);
+                _uiSyncContext?.Post(_ =>
+                {
+                    if (!ForegroundPolicy.IsXboxApp(GetActiveProcessName()))
+                        _customKeyboardOverlay?.TypeSelectedKey();
+                }, null);
             }
 
             // B: Cancel/Close
@@ -4856,8 +4931,6 @@ namespace JoyGlide
             config.AppSpecificModes["tabtip"] = "Gamepad";
             config.AppSpecificModes["textinputhost"] = "Gamepad";
             config.AppSpecificModes["osk"] = "Gamepad";
-
-            config.FullscreenWhitelist = new List<string> { "chrome", "firefox" };
 
             config.ButtonMappings["A"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Enter", Turbo = true, Label = "Enter" };
             config.ButtonMappings["B"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Esc", Turbo = true, Label = "Escape" };

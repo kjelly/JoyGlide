@@ -138,7 +138,7 @@ namespace JoyGlide
 
         public string BaseMode { get; set; } = "Auto";             // Mouse, Gamepad, Auto
         public bool ControlHardwareMode { get; set; } = true;
-        public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox" };
+        public List<string> FullscreenWhitelist { get; set; } = new() { "chrome", "firefox", "chatgpt" };
         public Dictionary<string, string> AppSpecificModes { get; set; } = new();
         public List<string> ActiveControllers { get; set; } = new() { "All" };
 

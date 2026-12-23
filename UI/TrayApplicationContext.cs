@@ -19,7 +19,7 @@ namespace JoyGlide
         private ToolStripMenuItem _baseModeAutoItem;
         private ToolStripMenuItem _baseModeMouseItem;
         private ToolStripMenuItem _baseModeGamepadItem;
-        private Form _messageWindow;
+        internal AllyRawInput GamepadWindow { get; }
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern bool DestroyIcon(IntPtr handle);
@@ -48,7 +48,7 @@ namespace JoyGlide
             Program._trayContext = this;
             Program._uiSyncContext = SynchronizationContext.Current;
 
-            _messageWindow = new Form
+            GamepadWindow = new AllyRawInput
             {
                 ShowInTaskbar = false,
                 FormBorderStyle = FormBorderStyle.None,
@@ -57,8 +57,9 @@ namespace JoyGlide
                 StartPosition = FormStartPosition.Manual,
                 Location = new Point(-10000, -10000)
             };
-            _messageWindow.Show();
-            Program.TrayWindowHandle = _messageWindow.Handle;
+            // DirectInput needs a top-level HWND. Showing this window can steal
+            // focus from Xbox Home at login, even with an offscreen location.
+            Program.TrayWindowHandle = GamepadWindow.Handle;
             HideFromAltTab(Program.TrayWindowHandle);
 
             // Create Context Menu
@@ -188,8 +189,10 @@ namespace JoyGlide
             _baseModeMouseItem.Checked = Program._baseMode == HelperMode.Mouse;
             _baseModeGamepadItem.Checked = Program._baseMode == HelperMode.Gamepad;
 
-            string activeStateText = Program._mappingActive ? "映射中 (Active)" : (Program._manualSuspend ? "手動暫停 (Paused)" : "暫停映射 (Suspended)");
             string activeProc = Program.GetActiveProcessName();
+            string activeStateText = ForegroundPolicy.IsXboxApp(activeProc) ? "Xbox 原生手把" :
+                Program._pointerOnly ? "Game Bar 滑鼠指標" :
+                Program._mappingActive ? "映射中 (Active)" : (Program._manualSuspend ? "手動暫停 (Paused)" : "暫停映射 (Suspended)");
             if (string.IsNullOrEmpty(activeProc)) activeProc = "無";
 
             var battery = Program.GetCurrentBatteryStatus();
@@ -274,7 +277,7 @@ namespace JoyGlide
         private void ExitApp(object? sender, EventArgs e)
         {
             Program.Shutdown();
-            _messageWindow.Dispose();
+            GamepadWindow.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             Application.Exit();
