@@ -336,10 +336,9 @@ namespace JoyGlide
                     // Handle repeating trigger (KeyPress with Turbo, or MouseScroll actions)
                     bool isRepeatable = (effectiveMapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) && effectiveMapping.Turbo) ||
                                         (effectiveMapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase) && effectiveMapping.Turbo) ||
-                                        effectiveMapping.Action.Equals("MouseScrollDown", StringComparison.OrdinalIgnoreCase) ||
-                                        effectiveMapping.Action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase) ||
-                                        effectiveMapping.Action.Equals("MouseScrollLeft", StringComparison.OrdinalIgnoreCase) ||
-                                        effectiveMapping.Action.Equals("MouseScrollRight", StringComparison.OrdinalIgnoreCase);
+                                        // Smooth scrolling runs on its own clock (TickSmoothScroll);
+                                        // only the legacy notch-per-repeat mode uses the repeat timer.
+                                        (TryGetScrollDirection(effectiveMapping.Action, out _, out _) && !IsSmoothScrollActive());
 
                     if (isRepeatable)
                     {
@@ -513,21 +512,24 @@ namespace JoyGlide
                 if (isPressed) InputSimulator.SendMouseButton(InputSimulator.MOUSEEVENTF_MIDDLEDOWN);
                 else InputSimulator.SendMouseButton(InputSimulator.MOUSEEVENTF_MIDDLEUP);
             }
-            else if (mapping.Action.Equals("MouseScrollDown", StringComparison.OrdinalIgnoreCase))
+            else if (TryGetScrollDirection(mapping.Action, out int scrollX, out int scrollY))
             {
-                if (isPressed) InputSimulator.SendMouseScroll(-120); // Scroll down (backward)
-            }
-            else if (mapping.Action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase))
-            {
-                if (isPressed) InputSimulator.SendMouseScroll(120); // Scroll up (forward)
-            }
-            else if (mapping.Action.Equals("MouseScrollLeft", StringComparison.OrdinalIgnoreCase))
-            {
-                if (isPressed) InputSimulator.SendMouseScrollH(-120); // Scroll left
-            }
-            else if (mapping.Action.Equals("MouseScrollRight", StringComparison.OrdinalIgnoreCase))
-            {
-                if (isPressed) InputSimulator.SendMouseScrollH(120); // Scroll right
+                if (!isPressed)
+                {
+                    // Always forwarded, even if the mode changed since the press, so
+                    // a smooth scroll can never be left running.
+                    _smoothScroller.Release(scrollX, scrollY);
+                }
+                else if (IsSmoothScrollActive())
+                {
+                    _smoothScroller.Press(scrollX, scrollY, Environment.TickCount64, _config.SmoothScrollStep);
+                }
+                else
+                {
+                    // Legacy: one full notch per press / repeat.
+                    if (scrollY != 0) InputSimulator.SendMouseScroll(scrollY * SmoothScroller.Notch);
+                    if (scrollX != 0) InputSimulator.SendMouseScrollH(scrollX * SmoothScroller.Notch);
+                }
             }
             else if (mapping.Action.Equals("ShowQuickActions", StringComparison.OrdinalIgnoreCase))
             {
@@ -627,6 +629,46 @@ namespace JoyGlide
             _activeButtonMappings.Clear();
             _repeatingButtonName = null;
             _repeatingButtonLayer2 = false;
+            _smoothScroller.Stop();
+        }
+
+        // ── Smooth scrolling ────────────────────────────────────────────────
+        private static readonly SmoothScroller _smoothScroller = new();
+
+        /// <summary>Wheel direction of a MouseScroll* action: up and right are positive.</summary>
+        internal static bool TryGetScrollDirection(string action, out int dirX, out int dirY)
+        {
+            dirX = 0; dirY = 0;
+            if (action.Equals("MouseScrollUp", StringComparison.OrdinalIgnoreCase)) dirY = 1;
+            else if (action.Equals("MouseScrollDown", StringComparison.OrdinalIgnoreCase)) dirY = -1;
+            else if (action.Equals("MouseScrollRight", StringComparison.OrdinalIgnoreCase)) dirX = 1;
+            else if (action.Equals("MouseScrollLeft", StringComparison.OrdinalIgnoreCase)) dirX = -1;
+            else return false;
+            return true;
+        }
+
+        /// <summary>Smooth scrolling is on and the focused program is not excluded from it.</summary>
+        private static bool IsSmoothScrollActive()
+        {
+            if (!_config.EnableSmoothScroll) return false;
+            var excluded = _config.SmoothScrollExcludedProcesses;
+            if (excluded == null || excluded.Count == 0) return true;
+            foreach (var key in GetScopeKeys(GetActiveProcessName()))
+                foreach (var name in excluded)
+                    if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+
+        /// <summary>Send whatever the smooth scroller has due. Called once per poll iteration.</summary>
+        private static void TickSmoothScroll()
+        {
+            if (!_smoothScroller.IsActive) return;
+            // LT speeds scrolling up the same way it speeds up key repeat.
+            double ltBoost = 1.0 / Math.Max(0.01, GetLtFrequencyScale(_config.RepeatIntervalMs));
+            var (dx, dy) = _smoothScroller.Tick(Environment.TickCount64, _config.SmoothScrollStep,
+                _config.SmoothScrollStartSpeed, _config.SmoothScrollMaxSpeed, _config.SmoothScrollAccelMs, ltBoost);
+            if (dy != 0) InputSimulator.SendMouseScroll(dy);
+            if (dx != 0) InputSimulator.SendMouseScrollH(dx);
         }
     }
 }

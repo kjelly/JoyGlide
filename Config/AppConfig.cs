@@ -92,6 +92,22 @@ namespace JoyGlide
         // ramps from 0 to 1 over this many milliseconds of holding, since pressure
         // is unavailable. Lower = reaches full boost faster.
         public double LtDigitalRampMs { get; set; } = 600.0;
+
+        // Smooth scrolling for the MouseScroll* actions: instead of one full wheel
+        // notch (120) per repeat, a held button sends many small deltas, starting
+        // slow and accelerating. A tap still scrolls exactly one notch in total.
+        public bool EnableSmoothScroll { get; set; } = true;
+        // Smallest wheel delta sent (1-120; 120 = one notch). Smaller is smoother.
+        public int SmoothScrollStep { get; set; } = 30;
+        // Speeds in notches per second: held speed starts here...
+        public double SmoothScrollStartSpeed { get; set; } = 6.0;
+        // ...and ramps up to this while the button stays down.
+        public double SmoothScrollMaxSpeed { get; set; } = 36.0;
+        // Time to go from start to max speed (after a short hold delay).
+        public double SmoothScrollAccelMs { get; set; } = 1800.0;
+        // Processes or process groups that keep the old one-notch-per-repeat
+        // scrolling, for programs that mishandle wheel deltas smaller than 120.
+        public List<string> SmoothScrollExcludedProcesses { get; set; } = new();
         public bool EnableLtMouseSpeedTransition { get; set; } = false;
         public double LtMouseDecelFactor { get; set; } = 1.00;
         public double LtMouseAccelFactor { get; set; } = 2.00;

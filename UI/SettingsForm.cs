@@ -397,6 +397,27 @@ namespace JoyGlide
                 (decimal)_draft.OskCursorEdgePaddingPx,
                 v => { _draft.OskCursorEdgePaddingPx = (int)v; });
 
+            // ── Smooth scrolling ──
+            var chkSmoothScroll = new CheckBox { Text = "平滑捲動：小步距、按住漸進加速 (SmoothScroll)", AutoSize = true };
+            chkSmoothScroll.Checked = _draft.EnableSmoothScroll;
+            chkSmoothScroll.CheckedChanged += (_, _) =>
+            { _draft.EnableSmoothScroll = chkSmoothScroll.Checked; };
+            t.Controls.Add(chkSmoothScroll, 0, r); r++;
+            t.SetColumnSpan(chkSmoothScroll, 2);
+
+            AddNumeric(t, r++, "  起始速度 (SmoothScrollStartSpeed, 格/秒)", 1, 60, 1m, 0,
+                (decimal)Math.Clamp(_draft.SmoothScrollStartSpeed, 1, 60),
+                v => { _draft.SmoothScrollStartSpeed = (double)v; });
+            AddNumeric(t, r++, "  最高速度 (SmoothScrollMaxSpeed, 格/秒)", 1, 200, 1m, 0,
+                (decimal)Math.Clamp(_draft.SmoothScrollMaxSpeed, 1, 200),
+                v => { _draft.SmoothScrollMaxSpeed = (double)v; });
+            AddNumeric(t, r++, "  加速到最高速的時間 (SmoothScrollAccelMs, 毫秒)", 0, 10000, 100m, 0,
+                (decimal)Math.Clamp(_draft.SmoothScrollAccelMs, 0, 10000),
+                v => { _draft.SmoothScrollAccelMs = (double)v; });
+            AddNumeric(t, r++, "  每步大小 (SmoothScrollStep, 1-120，120 為一格)", 1, 120, 5m, 0,
+                Math.Clamp(_draft.SmoothScrollStep, 1, 120),
+                v => { _draft.SmoothScrollStep = (int)v; });
+
             // ── LT Frequency Scaling ──
             var chkLtFreq = new CheckBox { Text = "LT 深度影響重複頻率 (LtFrequencyScaling)", AutoSize = true };
             chkLtFreq.Checked = _draft.EnableLtFrequencyScaling;

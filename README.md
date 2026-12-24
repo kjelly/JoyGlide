@@ -225,6 +225,19 @@ Stick Snap Helper
 | `TriggerLightThreshold` | `30` | 觸發 `LT` / `RT` 動作的最小按壓深度(0–255)。 |
 | `TriggerHardThreshold` | `180` | 觸發 `LT_Hard` / `RT_Hard` 動作的最小按壓深度;`LT` / `LT_Hard` 並非互斥,過門檻會同時觸發。 |
 
+### 平滑捲動
+
+`MouseScrollUp/Down/Left/Right` 預設不再每次送出一整格滾輪，而是送出許多小步距：輕點一下仍然剛好捲一格，按住則從慢速開始、逐漸加速。按住 LT 會像加快按鍵重複一樣加快捲動（`EnableLtFrequencyScaling`）。
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `EnableSmoothScroll` | `true` | 關閉後恢復舊行為：每次一整格，按住以 `RepeatIntervalMs` 重複。 |
+| `SmoothScrollStartSpeed` | `6` | 按住時的起始速度（格/秒）。 |
+| `SmoothScrollMaxSpeed` | `36` | 持續按住後的最高速度（格/秒）。 |
+| `SmoothScrollAccelMs` | `1800` | 從起始加速到最高速所需的毫秒數（按住約 0.25 秒後才開始加速）。 |
+| `SmoothScrollStep` | `30` | 每次送出的最小滾輪量（1–120，120 為一格）；越小越平順。 |
+| `SmoothScrollExcludedProcesses` | `[]` | 維持舊式捲動的處理序或程式群組名稱，給無法正確處理小於一格滾輪量的程式使用。 |
+
 ### 按鍵映射 `ButtonMappings`
 
 ```json
@@ -269,7 +282,7 @@ Stick Snap Helper
 | `LT` | `None` | (無動作;LT 深度仍會驅動「頻率/平滑度/速度過渡」三組獨立開關) |
 | `RB` | `MouseLeftClick` | Mouse L-Click |
 | `RT` | `MouseRightClick` | Mouse R-Click |
-| `DPad*` | 滑鼠滾輪 4 向 | Scroll Up/Down/Left/Right |
+| `DPad*` | 滑鼠滾輪 4 向（平滑捲動，見下） | Scroll Up/Down/Left/Right |
 | `LStickClick` | `ShowOSK` | Virtual Keyboard |
 | `RStickClick` | `MouseMiddleClick` | Mouse M-Click |
 | `LT_Hard` | `None`(保留為佔位按鍵,可改派其他動作) | — |

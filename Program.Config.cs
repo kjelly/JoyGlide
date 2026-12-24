@@ -308,6 +308,13 @@ namespace JoyGlide
             config.EnableLtFrequencyScaling = source.EnableLtFrequencyScaling;
             config.LtMaxRepeatRateHz = source.LtMaxRepeatRateHz;
             config.LtDigitalRampMs = source.LtDigitalRampMs;
+            config.EnableSmoothScroll = source.EnableSmoothScroll;
+            config.SmoothScrollStep = Math.Clamp(source.SmoothScrollStep, 1, SmoothScroller.Notch);
+            config.SmoothScrollStartSpeed = source.SmoothScrollStartSpeed;
+            config.SmoothScrollMaxSpeed = source.SmoothScrollMaxSpeed;
+            config.SmoothScrollAccelMs = source.SmoothScrollAccelMs;
+            if (source.SmoothScrollExcludedProcesses != null)
+                config.SmoothScrollExcludedProcesses = new List<string>(source.SmoothScrollExcludedProcesses);
             config.EnableLtMouseSpeedTransition = source.EnableLtMouseSpeedTransition;
             config.LtMouseDecelFactor = source.LtMouseDecelFactor;
             config.LtMouseAccelFactor = source.LtMouseAccelFactor;
