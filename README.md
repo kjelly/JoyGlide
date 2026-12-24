@@ -453,7 +453,21 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 
 | 檔案 | 用途 |
 |---|---|
-| `Program.cs` | 主迴圈、XInput 輪詢、HID 監聽、wmi 訂閱、所有按鍵/搖桿/選單邏輯的入口。 |
+| `Program.cs` | 共用狀態欄位、`Main`、看門狗、主輪詢迴圈 `PollControllerLoop`。以下 `Program.*.cs` 都是同一個 `partial class Program`。 |
+| `Program.Config.cs` | 預設設定、合併與遷移、`config.json` / `config.learned.json` 讀寫、搖桿校準器。 |
+| `Program.Buttons.cs` | 按鍵處理、Layer 2、Game Mode 組合鍵、`ExecuteButtonAction`、釋放所有按鍵。 |
+| `Program.KeyParsing.cs` | 把設定檔中的按鍵名稱解析成虛擬鍵碼。 |
+| `Program.LeftStick.cs` | 左搖桿方向鍵與磁吸。 |
+| `Program.RightStick.cs` | 右搖桿滑鼠、陀螺儀滑鼠、LT/RT 速度係數。 |
+| `Program.Gestures.cs` | Layer 2 搖桿手勢辨識。 |
+| `Program.Overlays.cs` | Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
+| `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定。 |
+| `Program.Osk.cs` | 螢幕鍵盤偵測、游標減速、輸入法切換。 |
+| `Program.Asus.cs` | GHelper 狀態、ASUS WMI 事件與 HID 監聽。 |
+| `Program.SwitchPro.cs` | Switch Pro 控制器的原生 HID 監聽。 |
+| `Program.ControllerStatus.cs` | 震動回饋與電量狀態。 |
+| `Program.KeyboardHook.cs` | 低階鍵盤掛鉤（Library / Command Center 鍵）。 |
+| `Program.Logging.cs` | 記錄檔寫入、輪替、控制器診斷快照。 |
 | `Config/AppConfig.cs` | `config.json` 對應的強型別設定類別。 |
 | `Config/ButtonAction.cs` | 按鍵動作模型。 |
 | `Config/KeyMapping.cs` / `Config/Direction.cs` / `Config/AxisPreference.cs` | 左搖桿方向鍵模型。 |
