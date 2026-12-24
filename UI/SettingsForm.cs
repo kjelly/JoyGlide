@@ -637,7 +637,7 @@ namespace JoyGlide
             var actionOptions = new[]
             {
                 "None", "KeyPress", "ComboPress",
-                "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
+                "MouseLeftClick", "MouseRightClick", "MouseMiddleClick", DragLock.ActionName,
                 "MouseScrollUp", "MouseScrollDown",
                 "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
             }.Concat(CursorJump.Actions).ToArray();
@@ -1129,7 +1129,7 @@ namespace JoyGlide
         private static readonly string[] _actionOptionsFull = new[]
         {
             "None", "KeyPress", "ComboPress",
-            "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
+            "MouseLeftClick", "MouseRightClick", "MouseMiddleClick", DragLock.ActionName,
             "MouseScrollUp", "MouseScrollDown",
             "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
         }.Concat(CursorJump.Actions).ToArray();

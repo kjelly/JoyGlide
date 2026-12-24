@@ -28,7 +28,11 @@ namespace JoyGlide
             if (!_statusToastTracker.Update(key, nowMs)) return;
             if (!_config.ShowStatusToast) return;
 
-            var message = StatusToast.Describe(key, activeProcess, _config.EnableStartBackToggle);
+            ShowToast(StatusToast.Describe(key, activeProcess, _config.EnableStartBackToggle));
+        }
+
+        private static void ShowToast(StatusToastMessage message)
+        {
             _uiSyncContext?.Post(_ =>
             {
                 try

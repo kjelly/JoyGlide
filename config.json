@@ -392,6 +392,17 @@
     ]
   },
   "Layer2Mappings": {
+    "RB": {
+      "Action": "MouseDragLock",
+      "VirtualKey": "",
+      "VirtualKeys": [],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "拖曳鎖定",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
     "A": {
       "Action": "ComboPress",
       "VirtualKey": "",

@@ -499,8 +499,19 @@ namespace JoyGlide
             }
             else if (mapping.Action.Equals("MouseLeftClick", StringComparison.OrdinalIgnoreCase))
             {
-                if (isPressed) InputSimulator.SendMouseButton(InputSimulator.MOUSEEVENTF_LEFTDOWN);
-                else InputSimulator.SendMouseButton(InputSimulator.MOUSEEVENTF_LEFTUP);
+                bool wasLocked = _dragLock.Locked;
+                uint flags = _dragLock.LeftButton(isPressed);
+                if (flags != 0) InputSimulator.SendMouseButton(flags);
+                if (wasLocked && !_dragLock.Locked) AnnounceDragLock(false);
+            }
+            else if (mapping.Action.Equals(DragLock.ActionName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed)
+                {
+                    uint flags = _dragLock.Toggle();
+                    if (flags != 0) InputSimulator.SendMouseButton(flags);
+                    AnnounceDragLock(_dragLock.Locked);
+                }
             }
             else if (mapping.Action.Equals("MouseRightClick", StringComparison.OrdinalIgnoreCase))
             {
@@ -638,7 +649,25 @@ namespace JoyGlide
             _repeatingButtonName = null;
             _repeatingButtonLayer2 = false;
             _smoothScroller.Stop();
+            if (_dragLock.Release() is var dragUp && dragUp != 0)
+            {
+                InputSimulator.SendMouseButton(dragUp);
+                AnnounceDragLock(false);
+            }
         }
+
+        // ── Drag lock ───────────────────────────────────────────────────────
+        private static readonly DragLock _dragLock = new();
+
+        private static void AnnounceDragLock(bool locked)
+        {
+            Log($"[DragLock] {(locked ? "Locked: left button held" : "Released")}");
+            if (_config.ShowStatusToast) ShowToast(DragLockToast(locked));
+        }
+
+        internal static StatusToastMessage DragLockToast(bool locked) => locked
+            ? new(ToastKind.Active, "拖曳鎖定", "左鍵已按住 · 按一下 RB 放開")
+            : new(ToastKind.Paused, "拖曳結束", "左鍵已放開");
 
         // ── Smooth scrolling ────────────────────────────────────────────────
         private static readonly SmoothScroller _smoothScroller = new();
