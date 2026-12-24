@@ -21,9 +21,6 @@ namespace JoyGlide
         private ToolStripMenuItem _baseModeGamepadItem;
         internal AllyRawInput GamepadWindow { get; }
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        private static extern bool DestroyIcon(IntPtr handle);
-
         [DllImport("user32.dll")]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
@@ -254,36 +251,18 @@ namespace JoyGlide
 
         private Icon CreateDynamicIcon(bool active, HelperMode baseMode, HelperMode resolvedMode)
         {
-            using (Bitmap bmp = new Bitmap(16, 16))
-            using (Graphics g = Graphics.FromImage(bmp))
+            string modeChar = baseMode switch
             {
-                g.Clear(Color.Transparent);
+                HelperMode.Mouse => "M",
+                HelperMode.Gamepad => "G",
+                HelperMode.Auto => "A",
+                _ => "?"
+            };
 
-                Brush brush = active ? Brushes.DeepSkyBlue : Brushes.Gray;
-                g.FillEllipse(brush, 1, 1, 14, 14);
-                g.DrawEllipse(active ? Pens.White : Pens.DarkGray, 1, 1, 14, 14);
-
-                string modeChar = baseMode switch
-                {
-                    HelperMode.Mouse => "M",
-                    HelperMode.Gamepad => "G",
-                    HelperMode.Auto => "A",
-                    _ => "?"
-                };
-
-                using (Font font = new Font("Segoe UI", 8, FontStyle.Bold))
-                {
-                    g.DrawString(modeChar, font, Brushes.White, 2.5f, 0.5f);
-                }
-
-                IntPtr hIcon = bmp.GetHicon();
-                using (Icon tempIcon = Icon.FromHandle(hIcon))
-                {
-                    Icon result = (Icon)tempIcon.Clone();
-                    DestroyIcon(hIcon);
-                    return result;
-                }
-            }
+            // Same gamepad shape as the application icon: blue while mapping is
+            // active, grey while suspended, with the base-mode letter on it.
+            // Rendered at 32 px so Windows scales it down (sharp) rather than up.
+            return AppIcon.CreateTrayIcon(32, active ? AppIcon.ActiveColor : AppIcon.InactiveColor, modeChar);
         }
 
         private void ToggleMode(object? sender, EventArgs e)

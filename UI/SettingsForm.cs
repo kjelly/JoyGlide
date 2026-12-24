@@ -51,6 +51,7 @@ namespace JoyGlide
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
+            Icon = AppIcon.CreateAppIcon(32);
 
             _snapshot = new ConfigurationSnapshot(Program._config);
             _draft = _snapshot.Restore();
