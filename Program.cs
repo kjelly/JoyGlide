@@ -5452,6 +5452,8 @@ namespace JoyGlide
             return !string.Equals(before, JsonSerializer.Serialize(config), StringComparison.Ordinal);
         }
 
+        private static string? _lastConfigErrorShown;
+
         internal static void LoadConfiguration()
         {
             EnsureConfigLocation();
@@ -5474,6 +5476,7 @@ namespace JoyGlide
                         bool configWasNormalized = MergeConfiguration(config, candidate);
                         ParseConfigurationKeys(candidate);
                         ApplyConfiguration(candidate, save: false);
+                        _lastConfigErrorShown = null;
 
                         // Persist migrations and safety-rule corrections so an existing
                         // installation receives the new defaults exactly once.
@@ -5521,6 +5524,14 @@ namespace JoyGlide
                 // program is repeatedly overwriting my config.json".  Preserve whatever
                 // in-memory state we already have and surface the error instead.
                 Log($"[Config] Failed to load \"{ConfigFilePath}\": {ex.GetType().Name}: {ex.Message}. Keeping previous in-memory config.");
+                // A hand-edit with a typo used to fail silently ("my change does
+                // nothing"). Tell the user, once per distinct error.
+                string detail = ex.Message;
+                if (detail != _lastConfigErrorShown)
+                {
+                    _lastConfigErrorShown = detail;
+                    _uiSyncContext?.Post(_ => _trayContext?.ShowConfigErrorNotification(detail), null);
+                }
                 // Still try to load the learned file so calibrators get their saved values.
                 LoadLearnedConfiguration();
                 ConfigureCalibrators();

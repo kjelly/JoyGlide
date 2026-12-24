@@ -119,8 +119,7 @@ namespace JoyGlide
 
             _contextMenu.Items.Add(new ToolStripMenuItem("設定...", null, (s, e) =>
             {
-                var form = new SettingsForm();
-                form.ShowDialog();
+                SettingsForm.ShowModal();
             }));
 
             // Restart as admin (only shown when not already elevated)
@@ -240,6 +239,14 @@ namespace JoyGlide
                 $"控制器 [{deviceName}] 電量過低 ({levelText} - 約 {percentage}%)，請及時充電！",
                 ToolTipIcon.Warning
             );
+        }
+
+        public void ShowConfigErrorNotification(string detail)
+        {
+            const int maxDetail = 180; // balloon text is limited to 255 characters
+            if (detail.Length > maxDetail) detail = detail.Substring(0, maxDetail) + "…";
+            _trayIcon.ShowBalloonTip(8000, "JoyGlide 設定檔有誤",
+                $"config.json 無法讀取，已保留原本的設定。\n{detail}", ToolTipIcon.Error);
         }
 
         public void ShowPollingStallNotification() => _trayIcon.ShowBalloonTip(5000,

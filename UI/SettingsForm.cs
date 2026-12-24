@@ -40,9 +40,14 @@ namespace JoyGlide
         public SettingsForm()
         {
             Text = "JoyGlide 設定";
-            Size = new Size(520, 500);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
+            // All sizes below are written for 96 DPI; WinForms scales them (and the
+            // controls added later) to the window's real DPI. See ShowModal().
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Size = new Size(640, 600);
+            MinimumSize = new Size(520, 500);
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
@@ -62,6 +67,38 @@ namespace JoyGlide
             Shown += (_, _) => _previewTimer.Start();
             FormClosed += (_, _) => _previewTimer.Dispose();
             FormClosing += OnFormClosing;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+        private static readonly IntPtr DpiPerMonitorAwareV2 = new IntPtr(-4);
+        private static SettingsForm? _open;
+
+        /// <summary>
+        /// Show the settings window as a per-monitor DPI-aware window so it is drawn
+        /// sharp instead of bitmap-stretched. Only this window opts in: the rest of
+        /// the process stays DPI-unaware on purpose, because the overlays and the
+        /// cursor/OSK geometry are written in unscaled pixels.
+        /// </summary>
+        internal static void ShowModal()
+        {
+            // The tray menu stays clickable while the dialog is open.
+            if (_open != null) { _open.Activate(); return; }
+
+            IntPtr previous = IntPtr.Zero;
+            try { previous = SetThreadDpiAwarenessContext(DpiPerMonitorAwareV2); }
+            catch (EntryPointNotFoundException) { /* Windows older than 10 1607 */ }
+            try
+            {
+                using var form = new SettingsForm();
+                _open = form;
+                form.ShowDialog();
+            }
+            finally
+            {
+                _open = null;
+                if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+            }
         }
 
         private void WatchDraft(Control control)
@@ -93,7 +130,10 @@ namespace JoyGlide
             _tabs = new TabControl
             {
                 Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 10F)
+                Font = new Font("Segoe UI", 10F),
+                // Ten tabs do not fit on one row; wrap instead of hiding them
+                // behind the tiny scroll arrows.
+                Multiline = true
             };
 
             _tabs.TabPages.Add(BuildBasicTab());
@@ -542,14 +582,16 @@ namespace JoyGlide
             chkEnable.Checked = _draft.EnableStickGestures;
             chkEnable.CheckedChanged += (_, _) =>
             { _draft.EnableStickGestures = chkEnable.Checked; };
-            t.Controls.Add(chkEnable, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            // No placeholder in column 1: the checkbox spans both columns, and a
+            // second control in the same row pushed every later row out of step.
+            t.Controls.Add(chkEnable, 0, r); r++;
             t.SetColumnSpan(chkEnable, 2);
 
             var chkShow = new CheckBox { Text = "顯示手勢提示面板 (ShowStickGestureOverlay)", AutoSize = true };
             chkShow.Checked = _draft.ShowStickGestureOverlay;
             chkShow.CheckedChanged += (_, _) =>
             { _draft.ShowStickGestureOverlay = chkShow.Checked; };
-            t.Controls.Add(chkShow, 0, r); t.Controls.Add(new Control(), 1, r); r++;
+            t.Controls.Add(chkShow, 0, r); r++;
             t.SetColumnSpan(chkShow, 2);
 
             // ── thresholds ──
@@ -610,13 +652,13 @@ namespace JoyGlide
             // ── hint ──
             var hint = new Label
             {
-                Text = "Hold LB to enter Layer 2.  A gesture pad appears at the bottom of the screen.\n" +
-                       "Push the stick in any direction and release back to centre to commit one gesture;\n" +
-                       "any action bound to that direction fires immediately.  Release LB at any time to\n" +
-                       "exit and restore the original stick behaviour.  The Argument field uses:\n" +
-                       "  KeyPress: a key name (e.g. Enter, A, Tab)\n" +
-                       "  ComboPress: '+'-joined (e.g. Ctrl+C, Alt+F4)\n" +
-                       "  RunProcess: full executable path.",
+                Text = "按住 LB 進入第 2 層，螢幕底部會出現手勢面板。\n" +
+                       "把搖桿推向任一方向再放回中心，即完成一個手勢，\n" +
+                       "該方向對應的動作會立即執行。隨時放開 LB 即可離開，\n" +
+                       "搖桿恢復原本的行為。「參數」欄位的填法：\n" +
+                       "  KeyPress：按鍵名稱（例如 Enter、A、Tab）\n" +
+                       "  ComboPress：以 + 連接（例如 Ctrl+C、Alt+F4）\n" +
+                       "  RunProcess：執行檔的完整路徑。",
                 AutoSize = true,
                 MaximumSize = new Size(440, 0),
                 ForeColor = Color.Gray,
