@@ -48,6 +48,57 @@ namespace JoyGlide
             }, null);
         }
 
+        private static KeyOverviewOverlay? _keyOverviewOverlay;
+
+        /// <summary>
+        /// Show the cheat sheet of every mapping in effect for the focused
+        /// program, or close it if it is already up.
+        /// </summary>
+        private static void ToggleKeyOverview()
+        {
+            string process = GetActiveProcessName().ToLowerInvariant();
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    if (_keyOverviewOverlay != null)
+                    {
+                        _keyOverviewOverlay.Close();
+                        return;
+                    }
+                    IntPtr foreground = GetForegroundWindow();
+                    var screen = (foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen)
+                                 ?? Screen.PrimaryScreen;
+                    if (screen == null) return;
+
+                    var overlay = new KeyOverviewOverlay(KeyOverview.Build(_config, process), process, screen.Bounds);
+                    overlay.FormClosed += (_, _) =>
+                    {
+                        if (ReferenceEquals(_keyOverviewOverlay, overlay)) _keyOverviewOverlay = null;
+                        overlay.Dispose();
+                    };
+                    _keyOverviewOverlay = overlay;
+                    overlay.Show();
+                }
+                catch (Exception ex)
+                {
+                    Log($"[UI] Error showing key overview: {ex.Message}");
+                }
+            }, null);
+        }
+
+        /// <summary>Close the cheat sheet once focus has moved to another program: its content is stale.</summary>
+        private static void HideKeyOverviewIfStale(string activeProcess)
+        {
+            if (_keyOverviewOverlay == null) return;
+            _uiSyncContext?.Post(_ =>
+            {
+                var overlay = _keyOverviewOverlay;
+                if (overlay != null && !overlay.Process.Equals(activeProcess, StringComparison.OrdinalIgnoreCase))
+                    overlay.Close();
+            }, null);
+        }
+
         private static void ShowL2HintOverlay()
         {
             _uiSyncContext?.Post(_ =>

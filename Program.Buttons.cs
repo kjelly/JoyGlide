@@ -553,6 +553,10 @@ namespace JoyGlide
                     ShowTouchKeyboard();
                 }
             }
+            else if (mapping.Action.Equals(KeyOverview.ActionName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed) ToggleKeyOverview();
+            }
             else if (CursorJump.IsCursorJump(mapping.Action))
             {
                 if (isPressed) JumpCursor(mapping.Action);

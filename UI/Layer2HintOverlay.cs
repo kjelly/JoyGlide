@@ -172,15 +172,16 @@ namespace JoyGlide
 
         private static List<StickGestureSequence> GetStickSequences(StickGestureOverlay.Stick stick, string activeProcess)
         {
-            var appLists = stick == StickGestureOverlay.Stick.Left
-                ? Program._config.AppSpecificLeftStickGestureSequences
-                : Program._config.AppSpecificRightStickGestureSequences;
-            foreach (var key in Program.GetScopeKeys(activeProcess))
-                if (appLists.TryGetValue(key, out var app) && app.Count > 0) return app;
-
-            return (stick == StickGestureOverlay.Stick.Left
-                ? Program._config.LeftStickGestureSequences
-                : Program._config.RightStickGestureSequences) ?? new List<StickGestureSequence>();
+            // Same resolution as Program.LookupGestureSequence: a program's binding
+            // wins, and the global sequences it does not rebind still apply. (This
+            // used to return only the program's list, hiding the global ones.)
+            bool left = stick == StickGestureOverlay.Stick.Left;
+            var effective = KeyOverview.EffectiveSequences(Program.GetScopeKeys(activeProcess),
+                left ? Program._config.AppSpecificLeftStickGestureSequences : Program._config.AppSpecificRightStickGestureSequences,
+                left ? Program._config.LeftStickGestureSequences : Program._config.RightStickGestureSequences);
+            var list = new List<StickGestureSequence>(effective.Count);
+            foreach (var (sequence, _) in effective) list.Add(sequence);
+            return list;
         }
 
         private static string SequenceArrows(List<Direction> seq)

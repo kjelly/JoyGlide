@@ -639,7 +639,7 @@ namespace JoyGlide
                 "None", "KeyPress", "ComboPress",
                 "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
                 "MouseScrollUp", "MouseScrollDown",
-                "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
+                "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
             }.Concat(CursorJump.Actions).ToArray();
 
             // ── Left-stick gesture map ──
@@ -1100,7 +1100,7 @@ namespace JoyGlide
             "None", "KeyPress", "ComboPress",
             "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
             "MouseScrollUp", "MouseScrollDown",
-            "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
+            "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
         }.Concat(CursorJump.Actions).ToArray();
 
         private TabPage BuildMappingsTab()

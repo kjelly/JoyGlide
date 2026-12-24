@@ -350,6 +350,7 @@ Stick Snap Helper
 | `ShowOSK` | 透過 `ITipInvocation` COM 或 `TabTip.exe` / `osk.exe` 切換觸控虛擬鍵盤。 |
 | `RunProcess` | 啟動 `Path` 指定的執行檔,並傳入 `Arguments`。 |
 | `CalibrateStick` | 開始 1.5 秒的搖桿漂移校正,自動寫回 `RStickDriftOffsetX/Y` 與 `LStickDriftOffsetX/Y`。 |
+| `ShowKeyOverview` | 顯示「按鍵一覽」：目前前景程式實際生效的全部對應（按鍵、十字鍵、按住 LB 的第 2 層、搖桿手勢），程式或群組專用的對應以橘色標示。再按一次關閉，切換到其他程式或 20 秒後自動關閉；畫面不搶焦點、不擋點擊。 |
 | `CursorToWindowCenter` | 把游標直接移到目前視窗（在螢幕上可見部分）的中央；沒有視窗時移到螢幕中央。 |
 | `CursorToTopLeft` / `CursorToTop` / `CursorToTopRight` / `CursorToLeft` / `CursorToCenter` / `CursorToRight` / `CursorToBottomLeft` / `CursorToBottom` / `CursorToBottomRight` | 把螢幕分成 3×3 九宮格，游標直接跳到該格的中央。多螢幕時以目前視窗所在的螢幕為準。 |
 

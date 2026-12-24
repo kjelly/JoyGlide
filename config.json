@@ -1380,6 +1380,23 @@
         "Arguments": "",
         "DoubleTapAction": null
       }
+    },
+    {
+      "Sequence": [
+        "Down",
+        "Up"
+      ],
+      "Action": {
+        "Action": "ShowKeyOverview",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "按鍵一覽",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
     }
   ],
   "AppSpecificLeftStickGestureSequences": {},
