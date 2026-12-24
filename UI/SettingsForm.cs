@@ -803,7 +803,10 @@ namespace JoyGlide
                     ForeColor = Color.DimGray
                 };
                 t.Controls.Add(lblArg, 0, r);
-                t.Controls.Add(txt, 1, r);
+                var argFlow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                argFlow.Controls.Add(txt);
+                argFlow.Controls.Add(MakeCaptureButton(txt, cmb));
+                t.Controls.Add(argFlow, 1, r);
                 r++;
             }
         }
@@ -879,6 +882,7 @@ namespace JoyGlide
             compose.Controls.Add(txtSeq);
             compose.Controls.Add(cmb);
             compose.Controls.Add(txtArg);
+            compose.Controls.Add(MakeCaptureButton(txtArg, cmb));
             compose.Controls.Add(btnAdd);
             t.Controls.Add(compose, 0, r); t.SetColumnSpan(compose, 2); r++;
 
@@ -975,6 +979,33 @@ namespace JoyGlide
             _ => Direction.None,
         };
 
+        // Small button that opens the key-capture dialog and writes the result
+        // into an argument box, switching the action to KeyPress / ComboPress.
+        private Button MakeCaptureButton(TextBox txt, ComboBox cmb)
+        {
+            var btn = new Button
+            {
+                Text = "\u2328",
+                Width = 30,
+                Height = 24,
+                Margin = new Padding(2, 2, 0, 0),
+                TabStop = false,
+            };
+            _captureTips ??= new ToolTip();
+            _captureTips.SetToolTip(btn, "錄製按鍵：按下要送出的按鍵或組合鍵");
+            btn.Click += (_, _) =>
+            {
+                using var dlg = new KeyCaptureDialog();
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result.Length == 0) return;
+                string action = KeyCapture.SuggestedAction(dlg.Result);
+                // Text first: the action handlers read the box when they fire.
+                txt.Text = dlg.Result;
+                if (cmb.Items.Contains(action)) cmb.SelectedItem = action;
+            };
+            return btn;
+        }
+        private ToolTip? _captureTips;
+
         // Parse a "Ctrl+Shift+A"-style string into a ButtonAction's
         // VirtualKey (for KeyPress) or VirtualKeys (for ComboPress) + Label.
         private static void ParseGestureKeyArgument(ButtonAction act, string raw)
@@ -987,7 +1018,7 @@ namespace JoyGlide
             var vks = new List<ushort>();
             foreach (var p in parts)
             {
-                if (TryResolveVKey(p, out var vk))
+                if (TryResolveVKey(p, out var vk) || (vk = Program.ParseKeyName(p)) != 0)
                 {
                     vks.Add(vk);
                 }
@@ -1361,6 +1392,7 @@ namespace JoyGlide
             var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
             flow.Controls.Add(cmb);
             flow.Controls.Add(txt);
+            flow.Controls.Add(MakeCaptureButton(txt, cmb));
             t.Controls.Add(lbl, 0, row);
             t.Controls.Add(flow, 1, row);
         }
@@ -1415,7 +1447,7 @@ namespace JoyGlide
                 Refresh(); txtSeq.Clear(); txtArg.Clear();
             };
             compose.Controls.Add(txtSeq); compose.Controls.Add(cmb);
-            compose.Controls.Add(txtArg); compose.Controls.Add(btnAdd);
+            compose.Controls.Add(txtArg); compose.Controls.Add(MakeCaptureButton(txtArg, cmb)); compose.Controls.Add(btnAdd);
             t.Controls.Add(compose, 0, r); t.SetColumnSpan(compose, 2); r++;
 
             var btnRemove = new Button { Text = "刪除選取", Width = 84, Height = 24, Anchor = AnchorStyles.Left };

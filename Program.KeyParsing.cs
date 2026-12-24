@@ -15,7 +15,7 @@ namespace JoyGlide
 {
     partial class Program
     {
-        private static ushort ParseKeyName(string keyName)
+        internal static ushort ParseKeyName(string keyName)
         {
             if (string.IsNullOrWhiteSpace(keyName)) return 0;
 
