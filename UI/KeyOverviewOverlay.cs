@@ -10,7 +10,7 @@ namespace JoyGlide
     /// program, in columns. It never takes focus and lets clicks through, so
     /// the program underneath keeps working; it hides itself after a while.
     /// </summary>
-    public class KeyOverviewOverlay : Form
+    public class KeyOverviewOverlay : OverlayForm
     {
         private const int Pad = 16;
         private const int TitleH = 40;
@@ -42,11 +42,7 @@ namespace JoyGlide
             Process = process;
             _title = process.Length > 0 ? $"按鍵一覽 — {process}" : "按鍵一覽";
 
-            FormBorderStyle = FormBorderStyle.None;
             BackColor = PanelColor;
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
             Opacity = 0.95;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer, true);
@@ -125,18 +121,7 @@ namespace JoyGlide
                 Flags | TextFormatFlags.Right);
         }
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                // WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT (click-through)
-                cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000080 | 0x00000020;
-                return cp;
-            }
-        }
+        protected override bool ClickThrough => true;
 
         protected override void Dispose(bool disposing)
         {

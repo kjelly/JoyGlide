@@ -6,30 +6,13 @@ using System.Windows.Forms;
 
 namespace JoyGlide
 {
-    public class CustomKeyboardOverlay : Form
+    public class CustomKeyboardOverlay : OverlayForm
     {
         // ── Win32 Topmost & Focus Prevention ────────────────────────────────
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-            int X, int Y, int cx, int cy, uint uFlags);
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint SWP_NOSIZE = 0x0001;
-        private const uint SWP_NOMOVE = 0x0002;
-
         [DllImport("user32.dll", CharSet = CharSet.Auto, ExactSpelling = true)]
         public static extern short GetKeyState(int keyCode);
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000 | 0x00000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
-                return cp;
-            }
-        }
+        protected override bool RaiseToTopOnShown => true;
 
         // ── Layout Definition ───────────────────────────────────────────────
         private static readonly string[,] LayoutNormal = new string[6, 12]
@@ -80,11 +63,7 @@ namespace JoyGlide
 
         public CustomKeyboardOverlay()
         {
-            FormBorderStyle = FormBorderStyle.None;
             BackColor = Color.FromArgb(15, 15, 23);
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
             Opacity = 0.90;
             Size = new Size(600, 600);
 
@@ -110,12 +89,6 @@ namespace JoyGlide
                 path.AddEllipse(0, 0, Width, Height);
                 Region = new Region(path);
             }
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         }
 
         // ── Input State Update API ──────────────────────────────────────────

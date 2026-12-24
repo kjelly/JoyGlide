@@ -18,7 +18,7 @@ namespace JoyGlide
     /// <see cref="UpdateLeft"/> / <see cref="UpdateRight"/> / <see cref="Commit"/>
     /// methods, which marshal onto the UI thread internally.
     /// </summary>
-    public class StickGestureOverlay : Form
+    public class StickGestureOverlay : OverlayForm
     {
         // ── layout ──────────────────────────────────────────────────────────
         private const int PAD_SIZE     = 150;
@@ -58,21 +58,9 @@ namespace JoyGlide
 
         private readonly Dictionary<Stick, StickState> _sticks;
 
-        // Win32 helpers (mirrors Layer2HintOverlay / QuickActionOverlay).
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-            int X, int Y, int cx, int cy, uint uFlags);
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint SWP_NOMOVE = 0x0001;
-        private const uint SWP_NOSIZE = 0x0002;
-
         public StickGestureOverlay()
         {
-            FormBorderStyle = FormBorderStyle.None;
             BackColor       = Color.FromArgb(15, 15, 22);
-            TopMost         = true;
-            ShowInTaskbar   = false;
-            StartPosition   = FormStartPosition.Manual;
             Opacity         = 0.92;
 
             _sticks = new Dictionary<Stick, StickState>
@@ -100,23 +88,7 @@ namespace JoyGlide
                      ControlStyles.ResizeRedraw, true);
         }
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000 | 0x00000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
-                return cp;
-            }
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        }
+        protected override bool RaiseToTopOnShown => true;
 
         // ── public API (must be called on UI thread) ────────────────────────
 

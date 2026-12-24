@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace JoyGlide
 {
-    public class Layer2HintOverlay : Form
+    public class Layer2HintOverlay : OverlayForm
     {
         private struct HintItem
         {
@@ -33,19 +33,9 @@ namespace JoyGlide
         private const int ColW    = 230;
         private const int GapAboveGesturePanel = 16;
 
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-            int X, int Y, int cx, int cy, uint uFlags);
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
-
         public Layer2HintOverlay()
         {
-            FormBorderStyle = FormBorderStyle.None;
             BackColor       = Color.FromArgb(20, 20, 30);
-            TopMost         = true;
-            ShowInTaskbar   = false;
-            StartPosition   = FormStartPosition.Manual;
 
             string activeProcess = Program.GetActiveProcessName().ToLower();
 
@@ -214,23 +204,7 @@ namespace JoyGlide
             _               => name
         };
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000 | 0x00000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
-                return cp;
-            }
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        }
+        protected override bool RaiseToTopOnShown => true;
 
         protected override void OnPaint(PaintEventArgs e)
         {

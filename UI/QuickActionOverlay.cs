@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace JoyGlide
 {
-    public class QuickActionOverlay : Form
+    public class QuickActionOverlay : OverlayForm
     {
         private readonly QuickActionMenu _menu;
         private List<ButtonAction> _actions => _menu.Items;
@@ -27,12 +27,6 @@ namespace JoyGlide
         private const int FOOTER_H = 34;
         private const int PAD = 14;
 
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
-            int X, int Y, int cx, int cy, uint uFlags);
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
-
         public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm, bool xboxLauncher = false)
         {
             _menu = new QuickActionMenu(actions);
@@ -41,11 +35,7 @@ namespace JoyGlide
             _itemWidth = xboxLauncher ? 164 : 110;
             _itemHeight = xboxLauncher ? 76 : 44;
 
-            FormBorderStyle = FormBorderStyle.None;
             BackColor = Color.FromArgb(20, 20, 28);
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
 
             _screen = Screen.FromPoint(Cursor.Position).Bounds;
             ApplyLayout();
@@ -85,13 +75,11 @@ namespace JoyGlide
             else Close();
         }
 
-        protected override bool ShowWithoutActivation => !_xboxLauncher;
+        protected override bool RaiseToTopOnShown => true;
+        // Created without the no-activate style, as before: the Xbox launcher takes focus.
+        protected override bool NoActivateStyle => false;
 
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        }
+        protected override bool ShowWithoutActivation => !_xboxLauncher;
 
         private void OnKeyDown(object? sender, KeyEventArgs e)
         {

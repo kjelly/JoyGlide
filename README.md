@@ -216,6 +216,7 @@ JoyGlide
 | `EnableLStickDynamicRepeat` | `true` | 動態調整:搖桿推得越深,延遲與間隔越接近最小值(反應越快)。 |
 | `LStickRepeatDelayMaxMs` | `400` | 動態模式下的「淺推」起始延遲上限。 |
 | `LStickRepeatIntervalMaxMs` | `400` | 動態模式下的「淺推」起始間隔上限。 |
+| `TaskSwitcherRepeatDelayMs` / `TaskSwitcherRepeatIntervalMs` | `450` / `280` | 工作檢視 (Win+Tab) 或 Alt+Tab 切換器開啟時,左搖桿重複延遲/間隔的下限 — 切換器每次移動都有動畫,重複太快會衝過頭。設為 `0` 關閉。 |
 | `EnableTerminalStrictMode` | `true` | 終端機中改用更嚴格的閾值。 |
 | `TerminalStartAngleThresholdDegrees` | `15` | 終端機專用 `StartAngleThresholdDegrees`。 |
 | `TerminalKeepAngleThresholdDegrees` | `45` | 終端機專用 `KeepAngleThresholdDegrees`。 |
@@ -643,6 +644,12 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Logic/CursorJump.cs` | 游標跳躍動作的目標位置計算。 |
 | `Logic/StatusToast.cs` | 狀態提示的文字與顯示時機。 |
 | `Logic/KeyOverview.cs` | 組出「按鍵一覽」的內容(套用程式與群組覆寫後的結果)。 |
+| `Logic/CursorJumpRing.cs` | 游標跳躍提示圈的時間與大小。 |
+| `Logic/DragLock.cs` | 拖曳鎖定的狀態:何時按住、何時放開滑鼠左鍵。 |
+| `Logic/QuickActionMenu.cs` | 快速鍵選單的導覽狀態與子選單路徑。 |
+| `Logic/TextTyping.cs` | `TypeText` 動作:文字轉成要送出的字元與按鍵。 |
+| `Logic/KeyCapture.cs` | 把錄製到的按鍵轉成設定用的按鍵名稱。 |
+| `Logic/StartupShortcut.cs` | 「登入時自動啟動」:啟動資料夾捷徑的建立、辨認與刪除。 |
 | `Logic/LtTuning.cs` / `Logic/TriggerState.cs` | LT 深度換算與類比 / 數位扳機的輕按、重按判斷。 |
 | `Logic/MouseCurve.cs` | 推桿深度到游標速度的曲線。 |
 | `Logic/` 其餘檔案 | 陀螺儀、搖桿範圍校準、十字鍵防彈跳、Xbox 模式輸入閘、輪詢效能與看門狗等獨立邏輯,多數有對應的單元測試(`Tests/`)。 |
@@ -655,11 +662,14 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `UI/TrayApplicationContext.cs` | 系統匣圖示、右鍵選單、托盤提示文字。 |
 | `UI/AppIcon.cs` | 程式圖示與系統匣動態圖示的繪製。 |
 | `UI/SettingsForm.cs` | 設定視窗。 |
+| `UI/OverlayForm.cs` | 所有覆蓋視窗的共用基底:無邊框、置頂、不進工作列、不搶焦點,可選擇點擊穿透。 |
 | `UI/QuickActionOverlay.cs` | `LB` 短按叫出的中央快速鍵選單。 |
 | `UI/Layer2HintOverlay.cs` | `LB` 長按時底部中央顯示的 Layer 2 提示列。 |
 | `UI/StickGestureOverlay.cs` | 搖桿手勢的即時提示面板。 |
 | `UI/StatusToastOverlay.cs` | 映射暫停 / 恢復時螢幕上方的狀態提示。 |
 | `UI/KeyOverviewOverlay.cs` | 「按鍵一覽」畫面。 |
+| `UI/CursorJumpRingOverlay.cs` | 游標跳躍後收向游標的提示圈。 |
+| `UI/KeyCaptureDialog.cs` | 設定視窗的「錄製按鍵」對話框。 |
 | `UI/CustomKeyboardOverlay.cs` | 自製的螢幕小鍵盤。 |
 | `%APPDATA%\JoyGlide\config.json` | 使用者設定檔。 |
 | `%APPDATA%\JoyGlide\config.learned.json` | 程式自動學到的數值(漂移補償、搖桿行程)。 |

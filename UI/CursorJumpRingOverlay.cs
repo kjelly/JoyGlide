@@ -10,7 +10,7 @@ namespace JoyGlide
     /// window is cut to the ring's shape, never takes focus and lets clicks
     /// through.
     /// </summary>
-    public class CursorJumpRingOverlay : Form
+    public class CursorJumpRingOverlay : OverlayForm
     {
         private static readonly Color RingColor = Color.FromArgb(0, 170, 255);
 
@@ -19,11 +19,7 @@ namespace JoyGlide
 
         public CursorJumpRingOverlay()
         {
-            FormBorderStyle = FormBorderStyle.None;
             BackColor = RingColor;
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
             Size = new Size(CursorJumpRing.WindowSize, CursorJumpRing.WindowSize);
             _timer.Tick += (_, _) => Step();
         }
@@ -67,18 +63,7 @@ namespace JoyGlide
             return path;
         }
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                // WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT (click-through)
-                cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000080 | 0x00000020;
-                return cp;
-            }
-        }
+        protected override bool ClickThrough => true;
 
         protected override void Dispose(bool disposing)
         {

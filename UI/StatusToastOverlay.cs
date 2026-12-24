@@ -10,7 +10,7 @@ namespace JoyGlide
     /// doing after the state changes ("映射已暫停" …), then hides itself. It never
     /// takes focus and lets clicks through, so it cannot get in the way.
     /// </summary>
-    public class StatusToastOverlay : Form
+    public class StatusToastOverlay : OverlayForm
     {
         private const int ToastHeight = 58;
         private const int PadX = 18;
@@ -31,11 +31,7 @@ namespace JoyGlide
 
         public StatusToastOverlay()
         {
-            FormBorderStyle = FormBorderStyle.None;
             BackColor = PanelColor;
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
             Opacity = 0.93;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer, true);
@@ -112,18 +108,7 @@ namespace JoyGlide
             return path;
         }
 
-        protected override bool ShowWithoutActivation => true;
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                // WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT (click-through)
-                cp.ExStyle |= 0x08000000 | 0x00000008 | 0x00000080 | 0x00000020;
-                return cp;
-            }
-        }
+        protected override bool ClickThrough => true;
 
         protected override void Dispose(bool disposing)
         {
