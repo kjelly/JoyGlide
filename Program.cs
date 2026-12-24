@@ -51,7 +51,8 @@ namespace JoyGlide
         internal static bool _manualSuspend = false;
 
         // Hotkey trigger variables
-        private static int _hotkeyHoldTicks = 0;
+        // TickCount64 when Start+Back were first seen held together; 0 = not held.
+        private static long _hotkeyHoldStartMs = 0;
         private static bool _hotkeyTriggered = false;
 
         // Button tracking
@@ -932,6 +933,14 @@ namespace JoyGlide
             target.Gamepad.sThumbRY = MergeAxis(target.Gamepad.sThumbRY, source.Gamepad.sThumbRY);
         }
 
+        /// <summary>
+        /// Result of the poll loop's most recent background DInput scan (refreshed
+        /// about every 5 s). The UI reads this instead of enumerating itself, because
+        /// driver enumeration can stall during USB reconnect/resume and would freeze
+        /// the tray menu or the settings window.
+        /// </summary>
+        internal static volatile IReadOnlyList<(Guid Guid, string Name)> KnownDInputDevices = Array.Empty<(Guid, string)>();
+
         private static Thread? _pollWatchdogThread;
         private static readonly PollingHeartbeat PollHeartbeat = new();
         internal static readonly PollingPerformance PollPerformance = new();
@@ -1159,6 +1168,7 @@ namespace JoyGlide
                         var completedScan = dinputScan;
                         dinputScan = null;
                         var activeDInputDevices = completedScan.GetAwaiter().GetResult();
+                        KnownDInputDevices = activeDInputDevices;
 
                         lock (_diDevices)
                         {
@@ -1423,13 +1433,16 @@ namespace JoyGlide
 
                         if (nativeXbox)
                         {
-                            _hotkeyHoldTicks = 0;
+                            _hotkeyHoldStartMs = 0;
                             _hotkeyTriggered = startPressed && backPressed;
                         }
                         else if (startPressed && backPressed)
                         {
-                            _hotkeyHoldTicks++;
-                            if (_hotkeyHoldTicks >= 80 && !_hotkeyTriggered) // 800ms (at 10ms poll)
+                            // Measure wall-clock time, not loop iterations: the loop sleeps
+                            // 50 ms while mapping is suspended, so a tick count made resuming
+                            // take ~4 s instead of 800 ms.
+                            if (_hotkeyHoldStartMs == 0) _hotkeyHoldStartMs = pollTickMs;
+                            if (pollTickMs - _hotkeyHoldStartMs >= 800 && !_hotkeyTriggered)
                             {
                                 _manualSuspend = !_manualSuspend;
                                 _hotkeyTriggered = true;
@@ -1455,7 +1468,7 @@ namespace JoyGlide
                         }
                         else
                         {
-                            _hotkeyHoldTicks = 0;
+                            _hotkeyHoldStartMs = 0;
                             _hotkeyTriggered = false;
                         }
                     }
@@ -4053,11 +4066,11 @@ namespace JoyGlide
                     {
                         effectiveMapping = mapping.DoubleTapAction;
                         _buttonLastReleaseTime.Remove(btnName); // reset so next is single
-                        Log($"[Buttons] Double-tap: {btnName} ??{effectiveMapping.Action} ({effectiveMapping.Label})");
+                        Log($"[Buttons] Double-tap: {btnName} → {effectiveMapping.Action} ({effectiveMapping.Label})");
                     }
 
                     _activeButtonMappings[btnName] = effectiveMapping;
-                    Log($"[Buttons] Press: {btnName} ??{effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
+                    Log($"[Buttons] Press: {btnName} → {effectiveMapping.Action} ({effectiveMapping.Label}) [Process: {GetActiveProcessName()}]");
                     ExecuteButtonAction(effectiveMapping, true, btnName);
 
                     // Handle repeating trigger (KeyPress with Turbo, or MouseScroll actions)
@@ -4085,7 +4098,7 @@ namespace JoyGlide
                 // Retrieve the exact mapping that was resolved on press to ensure clean key release
                 if (_activeButtonMappings.TryGetValue(btnName, out var mapping))
                 {
-                    Log($"[Buttons] Release: {btnName} ??{mapping.Action} ({mapping.Label})");
+                    Log($"[Buttons] Release: {btnName} → {mapping.Action} ({mapping.Label})");
                     ExecuteButtonAction(mapping, false, btnName);
                     _activeButtonMappings.Remove(btnName);
                 }
@@ -4987,7 +5000,7 @@ namespace JoyGlide
                 new() { Action = "CalibrateStick", Label = "校正搖桿" },
             };
             config.AppSpecificQuickActions = new();
-            config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵?�單" };
+            config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵選單" };
 
             config.LongPressLibraryAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
             config.LongPressControlCenterAction = new ButtonAction { Action = "KeyPress", VirtualKey = "Win", Label = "Windows Key" };
@@ -5987,10 +6000,10 @@ namespace JoyGlide
             else // Default to ArrowKeys
             {
                 config.KeyMode = "ArrowKeys";
-                config.ActiveKeys[Direction.Up] = new KeyMapping { VirtualKey = (ushort)Keys.Up, IsExtended = true, Label = "UP (??" };
-                config.ActiveKeys[Direction.Down] = new KeyMapping { VirtualKey = (ushort)Keys.Down, IsExtended = true, Label = "DOWN (??" };
-                config.ActiveKeys[Direction.Left] = new KeyMapping { VirtualKey = (ushort)Keys.Left, IsExtended = true, Label = "LEFT (?�)" };
-                config.ActiveKeys[Direction.Right] = new KeyMapping { VirtualKey = (ushort)Keys.Right, IsExtended = true, Label = "RIGHT (??" };
+                config.ActiveKeys[Direction.Up] = new KeyMapping { VirtualKey = (ushort)Keys.Up, IsExtended = true, Label = "UP (↑)" };
+                config.ActiveKeys[Direction.Down] = new KeyMapping { VirtualKey = (ushort)Keys.Down, IsExtended = true, Label = "DOWN (↓)" };
+                config.ActiveKeys[Direction.Left] = new KeyMapping { VirtualKey = (ushort)Keys.Left, IsExtended = true, Label = "LEFT (←)" };
+                config.ActiveKeys[Direction.Right] = new KeyMapping { VirtualKey = (ushort)Keys.Right, IsExtended = true, Label = "RIGHT (→)" };
             }
         }
 

@@ -530,38 +530,38 @@ namespace JoyGlide
 
         // ── Helper: conditional visibility ──────────────────────────────────
 
-        // ?? Stick Gestures tab ????????????????????????????????????????????????
+        // ── Stick Gestures tab ──
         private TabPage BuildStickGesturesTab()
         {
-            var page = MakeTabPage("?▼?");
+            var page = MakeTabPage("手勢");
             var t = MakeTable(20);
             int r = 0;
 
-            // ?? master toggles ?????????????????????????????????????????????
-            var chkEnable = new CheckBox { Text = "??▼? (EnableStickGestures)", AutoSize = true };
+            // ── master toggles ──
+            var chkEnable = new CheckBox { Text = "啟用搖桿手勢 (EnableStickGestures)", AutoSize = true };
             chkEnable.Checked = _draft.EnableStickGestures;
             chkEnable.CheckedChanged += (_, _) =>
             { _draft.EnableStickGestures = chkEnable.Checked; };
             t.Controls.Add(chkEnable, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkEnable, 2);
 
-            var chkShow = new CheckBox { Text = "憿舐內?恍??Ｘ (ShowStickGestureOverlay)", AutoSize = true };
+            var chkShow = new CheckBox { Text = "顯示手勢提示面板 (ShowStickGestureOverlay)", AutoSize = true };
             chkShow.Checked = _draft.ShowStickGestureOverlay;
             chkShow.CheckedChanged += (_, _) =>
             { _draft.ShowStickGestureOverlay = chkShow.Checked; };
             t.Controls.Add(chkShow, 0, r); t.Controls.Add(new Control(), 1, r); r++;
             t.SetColumnSpan(chkShow, 2);
 
-            // ?? thresholds ?????????????????????????????????????????????????
-            AddNumeric(t, r++, "韏瑕??瑼?(GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
+            // ── thresholds ──
+            AddNumeric(t, r++, "起始門檻 (GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
                 _draft.GestureStartThreshold,
                 v => { _draft.GestureStartThreshold = (int)v; });
 
-            AddNumeric(t, r++, "??瑼?(GestureReleaseThreshold, 0-32767)", 0, 32767, 500, 0,
+            AddNumeric(t, r++, "釋放門檻 (GestureReleaseThreshold, 0-32767)", 0, 32767, 500, 0,
                 _draft.GestureReleaseThreshold,
                 v => { _draft.GestureReleaseThreshold = (int)v; });
 
-            // ?? action dropdown options (kept in sync with ButtonAction.Action) ?
+            // ── action dropdown options (kept in sync with ButtonAction.Action) ──
             var actionOptions = new[]
             {
                 "None", "KeyPress", "ComboPress",
@@ -570,10 +570,10 @@ namespace JoyGlide
                 "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
             };
 
-            // ?? Left-stick gesture map ?????????????????????????????????????
+            // ── Left-stick gesture map ──
             var lblL = new Label
             {
-                Text = "撌行?獢踵???(?? LB ????",
+                Text = "左搖桿手勢 (按住 LB 時生效)",
                 AutoSize = true,
                 Font = new Font("Segoe UI", 10F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 140, 220),
@@ -582,10 +582,10 @@ namespace JoyGlide
 
             BuildGestureRows(t, ref r, StickGestureOverlay.Stick.Left, actionOptions);
 
-            // ?? Right-stick gesture map ????????????????????????????????????
+            // ── Right-stick gesture map ──
             var lblR = new Label
             {
-                Text = "?單?獢踵???(?? LB ????",
+                Text = "右搖桿手勢 (按住 LB 時生效)",
                 AutoSize = true,
                 Font = new Font("Segoe UI", 10F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(220, 110, 0),
@@ -607,7 +607,7 @@ namespace JoyGlide
             BuildSequenceEditor(t, ref r, StickGestureOverlay.Stick.Left, actionOptions);
             BuildSequenceEditor(t, ref r, StickGestureOverlay.Stick.Right, actionOptions);
 
-            // ?? hint ??????????????????????????????????????????????????????
+            // ── hint ──
             var hint = new Label
             {
                 Text = "Hold LB to enter Layer 2.  A gesture pad appears at the bottom of the screen.\n" +
@@ -647,10 +647,10 @@ namespace JoyGlide
 
             var dirNames = new (Direction dir, string label)[]
             {
-                (Direction.Up,    "??銝"),
-                (Direction.Down,  "??銝"),
-                (Direction.Left,  "??撌行"),
-                (Direction.Right, "???單"),
+                (Direction.Up,    "↑ 上"),
+                (Direction.Down,  "↓ 下"),
+                (Direction.Left,  "← 左"),
+                (Direction.Right, "→ 右"),
             };
 
             foreach (var (dir, name) in dirNames)
@@ -725,7 +725,7 @@ namespace JoyGlide
                 r++;
                 var lblArg = new Label
                 {
-                    Text = "    ?",
+                    Text = "    參數",
                     AutoSize = true,
                     Anchor = AnchorStyles.Left,
                     ForeColor = Color.DimGray
@@ -1585,7 +1585,7 @@ namespace JoyGlide
             }
 
             // 3. DInput controllers
-            var connectedDInput = DInputDevice.EnumerateDevices();
+            var connectedDInput = Program.KnownDInputDevices;
             var processedGuids = new HashSet<Guid>();
             foreach (var dev in connectedDInput)
             {

@@ -135,7 +135,7 @@ namespace JoyGlide
             _trayIcon = new NotifyIcon
             {
                 ContextMenuStrip = _contextMenu,
-                Text = "ROG Ally X Stick Snap Helper",
+                Text = "JoyGlide",
                 Visible = true
             };
 
@@ -207,7 +207,24 @@ namespace JoyGlide
                 batText = "\n電量: 未連接";
             }
 
-            _trayIcon.Text = $"Stick Snap Helper\n模式: {modeText}\n狀態: {activeStateText}\n前景: {activeProc}{batText}";
+            _trayIcon.Text = BuildTooltip(modeText, activeStateText, activeProc, batText);
+        }
+
+        // NotifyIcon.Text throws ArgumentOutOfRangeException above 127 characters.
+        private const int MaxTooltipLength = 127;
+
+        internal static string BuildTooltip(string modeText, string stateText, string activeProc, string batText)
+        {
+            string Compose(string proc) => $"JoyGlide\n模式: {modeText}\n狀態: {stateText}\n前景: {proc}{batText}";
+
+            string text = Compose(activeProc);
+            if (text.Length > MaxTooltipLength)
+            {
+                // Shorten the only unbounded part (the process name) first.
+                int keep = activeProc.Length - (text.Length - MaxTooltipLength) - 1;
+                text = Compose(keep > 0 ? activeProc.Substring(0, keep) + "…" : "…");
+            }
+            return text.Length > MaxTooltipLength ? text.Substring(0, MaxTooltipLength) : text;
         }
 
         public void ShowLowBatteryNotification(string deviceName, string levelText, int percentage)
@@ -358,7 +375,8 @@ namespace JoyGlide
             }
 
             // 4. DInput controllers
-            var connectedDInput = DInputDevice.EnumerateDevices();
+            // Cached by the poll loop; enumerating here could freeze the menu.
+            var connectedDInput = Program.KnownDInputDevices;
             if (connectedDInput.Count > 0 || (!isAll && c.ActiveControllers.Any(x => x.StartsWith("DInput: "))))
             {
                 parentMenu.DropDownItems.Add(new ToolStripSeparator());
