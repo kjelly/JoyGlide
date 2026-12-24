@@ -245,7 +245,7 @@ namespace JoyGlide
             {
                 // Prevent B from triggering its normal mapping after overlay closes
                 _prevButtonStates["B"] = true;
-                _uiSyncContext?.Post(_ => _quickActionOverlay?.Close(), null);
+                _uiSyncContext?.Post(_ => _quickActionOverlay?.Back(), null);
             }
 
             _ovPrevUp = dUp; _ovPrevDown = dDown; _ovPrevLeft = dLeft; _ovPrevRight = dRight;

@@ -26,6 +26,11 @@ namespace JoyGlide
         // If null, double-tap behaves the same as single press.
         public ButtonAction? DoubleTapAction { get; set; } = null;
 
+        // Quick-action menu only: when Action is "Submenu", the items shown after
+        // choosing this entry. Left out of the JSON for every other action.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ButtonAction>? Items { get; set; } = null;
+
         // Runtime parsed values (ignored during JSON serialization)
         [JsonIgnore]
         public ushort ParsedVirtualKey { get; set; }

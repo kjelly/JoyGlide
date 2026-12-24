@@ -8,15 +8,17 @@ namespace JoyGlide
 {
     public class QuickActionOverlay : Form
     {
-        private readonly List<ButtonAction> _actions;
+        private readonly QuickActionMenu _menu;
+        private List<ButtonAction> _actions => _menu.Items;
+        private int _selectedIndex => _menu.Selected;
+        private Rectangle _screen;
         private readonly Action<ButtonAction> _onConfirm;
         private readonly bool _xboxLauncher;
         private string? _launchError;
-        private int _selectedIndex = 0;
 
         // Grid layout
-        private readonly int _columns;
-        private readonly int _rows;
+        private int _columns;
+        private int _rows;
 
         private readonly int _itemWidth;
         private readonly int _itemHeight;
@@ -33,15 +35,11 @@ namespace JoyGlide
 
         public QuickActionOverlay(List<ButtonAction> actions, Action<ButtonAction> onConfirm, bool xboxLauncher = false)
         {
-            _actions = actions;
+            _menu = new QuickActionMenu(actions);
             _onConfirm = onConfirm;
             _xboxLauncher = xboxLauncher;
             _itemWidth = xboxLauncher ? 164 : 110;
             _itemHeight = xboxLauncher ? 76 : 44;
-
-            // Keep the three launch targets in one row, with no empty grid cell.
-            _columns = xboxLauncher ? actions.Count : Math.Clamp((int)Math.Ceiling(Math.Sqrt(actions.Count)), 2, 5);
-            _rows = (int)Math.Ceiling((double)actions.Count / _columns);
 
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Color.FromArgb(20, 20, 28);
@@ -49,14 +47,8 @@ namespace JoyGlide
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
 
-            int formW = PAD * 2 + _columns * _itemWidth + (_columns - 1) * GAP;
-            int formH = TITLE_H + _rows * _itemHeight + (_rows - 1) * GAP + FOOTER_H + 10;
-            Size = new Size(formW, formH);
-
-            var screen = Screen.FromPoint(Cursor.Position);
-            Location = new Point(
-                screen.Bounds.X + (screen.Bounds.Width - formW) / 2,
-                screen.Bounds.Y + (screen.Bounds.Height - formH) / 2);
+            _screen = Screen.FromPoint(Cursor.Position).Bounds;
+            ApplyLayout();
 
             SetStyle(ControlStyles.UserPaint |
                      ControlStyles.AllPaintingInWmPaint |
@@ -64,6 +56,33 @@ namespace JoyGlide
 
             KeyPreview = true;
             KeyDown += OnKeyDown;
+        }
+
+        // Size the grid for the level on screen and keep the window centred.
+        private void ApplyLayout()
+        {
+            int count = Math.Max(1, _actions.Count);
+            // Keep the three launch targets in one row, with no empty grid cell.
+            _columns = _xboxLauncher ? count : QuickActionMenu.ColumnsFor(count);
+            _rows = (int)Math.Ceiling((double)count / _columns);
+
+            int formW = PAD * 2 + _columns * _itemWidth + (_columns - 1) * GAP;
+            int formH = TITLE_H + _rows * _itemHeight + (_rows - 1) * GAP + FOOTER_H + 10;
+            Bounds = new Rectangle(
+                _screen.X + (_screen.Width - formW) / 2,
+                _screen.Y + (_screen.Height - formH) / 2, formW, formH);
+        }
+
+        /// <summary>B / Esc: leave the current submenu, or close the menu at the top level.</summary>
+        public void Back()
+        {
+            if (IsDisposed) return;
+            if (_menu.Back())
+            {
+                ApplyLayout();
+                Invalidate();
+            }
+            else Close();
         }
 
         protected override bool ShowWithoutActivation => !_xboxLauncher;
@@ -83,7 +102,7 @@ namespace JoyGlide
                 case Keys.Left: MoveLeft(); e.Handled = true; break;
                 case Keys.Right: MoveRight(); e.Handled = true; break;
                 case Keys.Enter: Confirm(); e.Handled = true; break;
-                case Keys.Escape: Close(); e.Handled = true; break;
+                case Keys.Escape: Back(); e.Handled = true; break;
             }
         }
 
@@ -91,7 +110,7 @@ namespace JoyGlide
         {
             if (_actions.Count == 0) return;
             _launchError = null;
-            _selectedIndex = (_selectedIndex + delta + _actions.Count) % _actions.Count;
+            _menu.Move(delta);
             Invalidate();
         }
 
@@ -104,6 +123,13 @@ namespace JoyGlide
         {
             if (IsDisposed || _selectedIndex < 0 || _selectedIndex >= _actions.Count) return;
             var action = _actions[_selectedIndex];
+            if (!_xboxLauncher && QuickActionMenu.IsSubmenu(action))
+            {
+                _menu.Choose();
+                ApplyLayout();
+                Invalidate();
+                return;
+            }
             try { _onConfirm(action); }
             catch (Exception ex) when (_xboxLauncher)
             {
@@ -126,7 +152,7 @@ namespace JoyGlide
             for (int i = 0; i < _actions.Count; ++i)
             {
                 if (!ItemBounds(i).Contains(e.Location)) continue;
-                _selectedIndex = i;
+                _menu.SelectIndex(i);
                 Confirm();
                 return;
             }
@@ -140,11 +166,14 @@ namespace JoyGlide
             // Title
             using var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold);
             using var titleBrush = new SolidBrush(Color.FromArgb(210, 210, 240));
-            g.DrawString(_xboxLauncher ? "Xbox 模式  ·  快速啟動" : "⚡ 快速鍵", titleFont, titleBrush, PAD, 10);
+            string title = _xboxLauncher ? "Xbox 模式  ·  快速啟動" : "⚡ 快速鍵";
+            foreach (string level in _menu.Path) title += " › " + level;
+            g.DrawString(title, titleFont, titleBrush, PAD, 10);
 
             // Draw battery status on the top right
             var battery = Program.GetCurrentBatteryStatus();
-            if (battery.Connected)
+            // Inside a submenu the title holds the path, and the window may be narrow.
+            if (battery.Connected && _menu.Depth == 0)
             {
                 string batteryText = $"🔋 {battery.Percentage}% ({battery.LevelText})";
                 if (battery.IsCharging) batteryText += " [⚡]";
@@ -178,6 +207,7 @@ namespace JoyGlide
 
                 // Label
                 string text = _actions[i].Label;
+                if (!_xboxLauncher && QuickActionMenu.IsSubmenu(_actions[i])) text += " ▸";
                 var textSize = g.MeasureString(text, itemFont);
                 float textX = bgRect.X + (_itemWidth - textSize.Width) / 2;
                 float textY = bgRect.Y + (_itemHeight - textSize.Height) / 2;
@@ -193,6 +223,7 @@ namespace JoyGlide
             using var hintBrush = new SolidBrush(_launchError != null ? Color.LightSalmon :
                 _xboxLauncher ? Color.Gainsboro : Color.FromArgb(130, 130, 160));
             string hint = _xboxLauncher ? "方向鍵或左搖桿 選擇    [A] 啟動    [B] 取消    [RB] 點選" :
+                _menu.Depth > 0 ? "[A] 執行    [B] 返回上一層" :
                 "方向鍵 移動    [A/Enter] 執行    [B/Esc] 取消";
             g.DrawString(_launchError ?? hint, hintFont, hintBrush, PAD, footerY + 9);
 

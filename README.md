@@ -82,7 +82,7 @@
 3. 雙擊 `JoyGlide.exe` 啟動 — 不會跳出主視窗,只會在系統匣出現圖示。
 4. 推動搖桿開始操作。
 
-> 設定檔固定放在 `%APPDATA%\JoyGlide\config.json`,不論從哪個資料夾啟動都讀同一份。第一次啟動若該檔不存在,程式會寫入內建的完整預設設定(與本專案根目錄的 `config.json` 相同,包含 Layer 2、搖桿手勢、程式群組與 35 項快速鍵選單);若執行檔旁或工作目錄已有舊版留下的 `config.json`,則改為搬移那一份。已存在的設定檔不會被覆寫。
+> 設定檔固定放在 `%APPDATA%\JoyGlide\config.json`,不論從哪個資料夾啟動都讀同一份。第一次啟動若該檔不存在,程式會寫入內建的完整預設設定(與本專案根目錄的 `config.json` 相同,包含 Layer 2、搖桿手勢、程式群組與分組好的快速鍵選單);若執行檔旁或工作目錄已有舊版留下的 `config.json`,則改為搬移那一份。已存在的設定檔不會被覆寫。
 
 ---
 
@@ -422,9 +422,29 @@ JoyGlide
 
 ### 快速鍵選單 `QuickActions`
 
-`LB` 短按會開啟中央彈窗,以格狀排列 `QuickActions` 陣列中的所有項目(最多 5 欄,列數隨項目數增加)。用十字鍵或左搖桿上下左右選擇、`A` 確認、`B` 取消。範例設定檔有 35 項,涵蓋虛擬鍵盤、剪貼簿、截圖、視窗操作、功能鍵 `F1`–`F12` 等。項目多時移動距離較長,建議把常用的排在前面。
+`LB` 短按會開啟中央彈窗,以格狀排列 `QuickActions` 陣列中的所有項目(最多 5 欄,列數隨項目數增加)。用十字鍵或左搖桿上下左右選擇、`A` 確認、`B` 取消。範例設定檔外層有 7 個常用項目(工作檢視、切換語言、語音輸入、截圖、剪貼簿、Emoji、滑鼠中鍵),另有「編輯」「視窗」「系統」「功能鍵」四個[子選單](#子選單),合計 35 個動作。
 
 `AppSpecificQuickActions` 會在特定應用的選單後面追加項目(預設為空)。
+
+#### 子選單
+
+項目太多時可以分組:把 `Action` 設為 `Submenu`,並在 `Items` 放入該組的項目。選到它按 `A` 會進入子選單,`B` 回到上一層(在最上層才是關閉選單),回到上一層時游標停在原本那一格。標題列會顯示目前所在的路徑,子選單項目的名稱後面有 `▸`。子選單裡還可以再放子選單。
+
+```json
+"QuickActions": [
+  { "Action": "ComboPress", "VirtualKeys": ["Ctrl", "C"], "Label": "複製" },
+  {
+    "Action": "Submenu",
+    "Label": "功能鍵",
+    "Items": [
+      { "Action": "KeyPress", "VirtualKey": "F1", "Label": "F1" },
+      { "Action": "KeyPress", "VirtualKey": "F2", "Label": "F2" }
+    ]
+  }
+]
+```
+
+`Submenu` 只在快速鍵選單裡有作用,綁在按鍵或手勢上不會有任何效果。
 
 預設包含的特殊動作(由 `ExecuteButtonAction` 處理):
 
@@ -555,6 +575,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `MouseScrollUp` / `MouseScrollDown` | — | 按住時持續滾輪(垂直);預設為[平滑捲動](#平滑捲動)。 |
 | `MouseScrollLeft` / `MouseScrollRight` | — | 按住時持續滾輪(水平,使用 `MOUSEEVENTF_HWHEEL`);同樣適用平滑捲動。 |
 | `ShowQuickActions` | — | 開啟快速鍵選單 overlay。 |
+| `Submenu` | `Items[]` | 只用在快速鍵選單:選取後進入 `Items` 裡的下一層項目。 |
 | `ShowOSK` | — | 切換觸控虛擬鍵盤。 |
 | `ShowCustomKeyboard` | — | 開啟自製的螢幕小鍵盤。 |
 | `MouseDragLock` | — | 拖曳鎖定:按住滑鼠左鍵不放,用右搖桿拖曳;再觸發一次或按一下 `RB` 放開。 |

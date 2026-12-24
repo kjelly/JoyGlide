@@ -218,6 +218,11 @@ namespace JoyGlide
             // Recursively parse nested double-tap action
             if (action.DoubleTapAction != null)
                 ParseButtonAction(action.DoubleTapAction);
+
+            // Quick-action submenus hold further actions.
+            if (action.Items != null)
+                foreach (var item in action.Items)
+                    ParseButtonAction(item);
         }
     }
 }
