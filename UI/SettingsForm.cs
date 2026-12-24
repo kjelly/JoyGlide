@@ -192,7 +192,7 @@ namespace JoyGlide
         private TabPage BuildBasicTab()
         {
             var page = MakeTabPage("基本");
-            var t = MakeTable(5);
+            var t = MakeTable(7);
             int r = 0;
 
             AddNumeric(t, r++, "死區 (Deadzone)", 0, 30000, 500, 0,
@@ -206,6 +206,12 @@ namespace JoyGlide
 
             AddNumeric(t, r++, "重複間隔 (RepeatIntervalMs)", 20, 500, 10, 0,
                 _draft.RepeatIntervalMs, v => { _draft.RepeatIntervalMs = (int)v; });
+
+            AddNumeric(t, r++, "Win+Tab / Alt+Tab 重複延遲下限 (TaskSwitcherRepeatDelayMs, 0=關閉)", 0, 2000, 50, 0,
+                _draft.TaskSwitcherRepeatDelayMs, v => { _draft.TaskSwitcherRepeatDelayMs = (int)v; });
+
+            AddNumeric(t, r++, "Win+Tab / Alt+Tab 重複間隔下限 (TaskSwitcherRepeatIntervalMs, 0=關閉)", 0, 2000, 10, 0,
+                _draft.TaskSwitcherRepeatIntervalMs, v => { _draft.TaskSwitcherRepeatIntervalMs = (int)v; });
 
             page.Controls.Add(t);
             return page;

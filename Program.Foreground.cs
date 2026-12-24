@@ -192,6 +192,19 @@ namespace JoyGlide
             return false;
         }
 
+        /// <summary>True while Task View (Win+Tab) or the Alt+Tab switcher has the foreground.</summary>
+        private static bool IsTaskSwitcherActive()
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            var cls = new StringBuilder(64);
+            return GetClassName(hwnd, cls, cls.Capacity) > 0 && IsTaskSwitcherClass(cls.ToString());
+        }
+
+        // Windows 11 hosts both in XamlExplorerHostIslandWindow; the other two are Windows 10's.
+        internal static bool IsTaskSwitcherClass(string className) =>
+            className is "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "TaskSwitcherWnd";
+
         internal static string GetActiveProcessName() => GetForegroundApp(GetForegroundWindow(), out _);
 
         private static string GetForegroundApp(IntPtr hwnd, out string? imagePath)

@@ -50,6 +50,8 @@ namespace JoyGlide
             config.EnableLStickDynamicRepeat = true;
             config.LStickRepeatIntervalMaxMs = 400;
             config.LStickRepeatDelayMaxMs = 400;
+            config.TaskSwitcherRepeatDelayMs = 450;
+            config.TaskSwitcherRepeatIntervalMs = 280;
             config.EnableTerminalStrictMode = true;
             config.TerminalStartAngleThresholdDegrees = 15.0;
             config.TerminalKeepAngleThresholdDegrees = 45.0;
@@ -227,6 +229,8 @@ namespace JoyGlide
             config.EnableLStickDynamicRepeat = source.EnableLStickDynamicRepeat;
             config.LStickRepeatIntervalMaxMs = source.LStickRepeatIntervalMaxMs;
             config.LStickRepeatDelayMaxMs = source.LStickRepeatDelayMaxMs;
+            config.TaskSwitcherRepeatDelayMs = source.TaskSwitcherRepeatDelayMs;
+            config.TaskSwitcherRepeatIntervalMs = source.TaskSwitcherRepeatIntervalMs;
             config.EnableTerminalStrictMode = source.EnableTerminalStrictMode;
             config.TerminalStartAngleThresholdDegrees = source.TerminalStartAngleThresholdDegrees;
             config.TerminalKeepAngleThresholdDegrees = source.TerminalKeepAngleThresholdDegrees;

@@ -148,6 +148,14 @@ namespace JoyGlide
                     currentInterval = maxInterval - (maxInterval - minInterval) * scaledMagnitude;
                 }
 
+                // The switcher animates each move; faster repeats overshoot the target.
+                if ((_config.TaskSwitcherRepeatDelayMs > 0 || _config.TaskSwitcherRepeatIntervalMs > 0)
+                    && IsTaskSwitcherActive())
+                {
+                    currentDelay = Math.Max(currentDelay, _config.TaskSwitcherRepeatDelayMs);
+                    currentInterval = Math.Max(currentInterval, _config.TaskSwitcherRepeatIntervalMs);
+                }
+
                 double freqScale = GetLtFrequencyScale(currentInterval);
                 currentDelay *= freqScale;
                 currentInterval *= freqScale;
