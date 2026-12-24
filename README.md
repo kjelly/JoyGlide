@@ -118,6 +118,7 @@ Stick Snap Helper
 - **按壓鍵: ArrowKeys / WASD** — 一鍵切換左搖桿方向鍵是 `↑↓←→` 還是 `WASD`。
 - **重載設定檔** — 手動重新讀取 `config.json`(程式本身每圈 poll 也會自動偵測檔案變更)。
 - **編輯設定檔** — 用 Notepad 開啟 `config.json`。
+- **開啟記錄檔** — 用 Notepad 開啟 `%APPDATA%\JoyGlide\helper_log.txt`。
 - **結束程式** — 釋放所有按鍵,卸載鉤子,離開。
 
 ### 搖桿快捷手勢
@@ -356,7 +357,7 @@ JoyGlide 依前景視窗決定是否轉譯手把輸入。**Xbox 應用程式在�
 
 Xbox 模式下，背景程式有時會收到已連線但所有按鍵和搖桿都為零的 XInput 讀數。JoyGlide 會透過隱藏視窗接收 ROG Xbox Ally X 內建手把（`0B05:1B4C`、`MI_05&IG_00`）的 Windows Raw Input。當 XInput 全為零時，使用這份手把資料，仍套用下方的前景規則。回到桌面後會取消這項註冊。
 
-若游標和按鍵都沒反應，先切到 ChatGPT 或 Chrome，推動右搖桿，再查看執行檔旁的 `helper_log.txt`。`[AllyRaw] Gamepad input sink enabled=True` 代表註冊成功，`[Source]` 切換至 `RawInput(Ally)` 及 `[AllyRaw] First active gamepad input` 可確認備援已收到操作。此介面使用 [Windows XUSB 的共用扳機軸](https://learn.microsoft.com/en-us/windows/win32/xinput/directinput-and-xusb-devices)，LT 和 RT 同時按住時會互相抵消，單獨按下仍各自套用原本的映射。
+若游標和按鍵都沒反應，先切到 ChatGPT 或 Chrome，推動右搖桿，再查看 `%APPDATA%\JoyGlide\helper_log.txt`（系統匣選單「開啟記錄檔」）。`[AllyRaw] Gamepad input sink enabled=True` 代表註冊成功，`[Source]` 切換至 `RawInput(Ally)` 及 `[AllyRaw] First active gamepad input` 可確認備援已收到操作。此介面使用 [Windows XUSB 的共用扳機軸](https://learn.microsoft.com/en-us/windows/win32/xinput/directinput-and-xusb-devices)，LT 和 RT 同時按住時會互相抵消，單獨按下仍各自套用原本的映射。
 
 JoyGlide 在啟動時及約每 200 毫秒查詢一次 [Windows Xbox 模式狀態](https://learn.microsoft.com/en-us/windows/win32/api/gamingexperience/nf-gamingexperience-isgamingfullscreenexperienceactive)。Xbox 模式下的自動判斷如下。
 
@@ -370,7 +371,7 @@ JoyGlide 在啟動時及約每 200 毫秒查詢一次 [Windows Xbox 模式狀態
 
 遊戲辨識依視窗與安裝路徑推斷。若視窗化遊戲未被辨識，請在 `AppSpecificModes` 指定 `Gamepad`。全螢幕工具誤被暫停時可指定 `Mouse`。Xbox 應用程式本身優先使用原生操作，無法以 `Mouse` 或白名單覆寫。
 
-驗證時，從 Xbox 首頁開啟 Chrome，再返回首頁。檢查執行檔旁的 `helper_log.txt`，應看到 `[XboxMode] Active=True`，切入 Chrome 時 `MappingActive=False->True`，回到 `xboxpcapp` 時 `MappingActive=True->False`。
+驗證時，從 Xbox 首頁開啟 Chrome，再返回首頁。檢查 `%APPDATA%\JoyGlide\helper_log.txt`，應看到 `[XboxMode] Active=True`，切入 Chrome 時 `MappingActive=False->True`，回到 `xboxpcapp` 時 `MappingActive=True->False`。
 
 ### Xbox 模式快速啟動
 
@@ -412,7 +413,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 識別步驟:
 
 1. 把 `LibraryButtonVK` 與 `CommandCenterButtonVK` 留為 0,啟動 JoyGlide。
-2. 開啟 `helper_log.txt`,按一下兩個按鍵,找到 `VK=0xXX` 的特殊/媒體鍵值。
+2. 開啟 `helper_log.txt`,按一下兩個按鍵,找到 `VK=0xXX` 的特殊/媒體鍵值。預設只記錄掃描碼為 0 的合成按鍵（ASUS 驅動送出的就是這種）；實體鍵盤的 Shift/Ctrl/Alt 與標點只在 `EnableVerboseLogging = true` 時才會記錄。
 3. 填回 `config.json`,`LongPressLibraryAction` / `LongPressControlCenterAction` 就能攔截長按。
 
 > 短按(< 800 ms)會被 JoyGlide 忽略(讓 Windows / ASUS 該開什麼就開什麼);長按才會執行自訂動作。
@@ -466,7 +467,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `UI/TrayApplicationContext.cs` | 系統匣圖示、右鍵選單、托盤提示文字、動態圖示。 |
 | `UI/QuickActionOverlay.cs` | `LB` 短按叫出的中央快速鍵選單。 |
 | `UI/Layer2HintOverlay.cs` | `LB` 長按時底部中央顯示的 Layer 2 提示列。 |
-| `helper_log.txt` | 啟動時自動建立,持續寫入所有重要事件(按鍵、HID 事件、OSK 偵測、狀態切換等)。 |
+| `%APPDATA%\JoyGlide\helper_log.txt` | 與 `config.json` 放在同一個資料夾,可從系統匣選單「開啟記錄檔」開啟。超過 10 MB 會輪替為 `helper_log.old.txt`。啟動時自動建立,持續寫入所有重要事件(按鍵、HID 事件、OSK 偵測、狀態切換等)。 |
 | `wmi_log.txt` | 記錄收到的 `AsusAtkWmiEvent` 診斷資訊。 |
 
 ---

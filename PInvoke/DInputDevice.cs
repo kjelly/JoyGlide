@@ -505,6 +505,23 @@ namespace JoyGlide
             (_productName.Contains("ROG Xbox Ally", StringComparison.OrdinalIgnoreCase) ||
              _productName.Contains("Asus Xbox", StringComparison.OrdinalIgnoreCase));
 
+        // Axis-less phantom interfaces (see Initialize). They stay enumerated for as
+        // long as the pad is attached, so without this the 5 s rescan re-created and
+        // re-rejected each one forever, writing four log lines every time.
+        private static readonly HashSet<Guid> _phantomGuids = new();
+
+        /// <summary>
+        /// Drop remembered phantom interfaces that are no longer attached, so a
+        /// reconnected device is examined (and logged) afresh.
+        /// </summary>
+        internal static void ForgetPhantomsExcept(IEnumerable<Guid> attached)
+        {
+            lock (_phantomGuids)
+            {
+                if (_phantomGuids.Count > 0) _phantomGuids.IntersectWith(attached);
+            }
+        }
+
         /// <summary>
         /// Enumerate all attached DInput game controllers.
         /// </summary>
@@ -550,6 +567,10 @@ namespace JoyGlide
         public bool Initialize(Guid guid, string productName)
         {
             if (_device != null) return true;
+            lock (_phantomGuids)
+            {
+                if (_phantomGuids.Contains(guid)) return false;
+            }
 
             try
             {
@@ -623,6 +644,7 @@ namespace JoyGlide
                     if (caps.dwAxes == 0)
                     {
                         Program.Log($"[DInput] Rejecting \"{productName}\" ({guid}) — no axes (phantom interface).");
+                        lock (_phantomGuids) _phantomGuids.Add(guid);
                         dev.ReleaseComRef();
                         return false;
                     }

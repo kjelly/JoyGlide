@@ -93,6 +93,11 @@ namespace JoyGlide
                 UpdateTrayUI();
             }));
             _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
+            _contextMenu.Items.Add(new ToolStripMenuItem("開啟記錄檔", null, (s, e) =>
+            {
+                try { System.Diagnostics.Process.Start("notepad.exe", Program.LogFilePath); }
+                catch (Exception ex) { Program.Log($"[Tray] Could not open log: {ex.Message}"); }
+            }));
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重新校正陀螺儀", null, (s, e) =>
             {

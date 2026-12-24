@@ -295,7 +295,11 @@ namespace JoyGlide
         internal static bool _switchBatteryCharging = false;
 
         private static readonly object _logLock = new object();
-        private const string LogFilePath = "helper_log.txt";
+        // Lives beside config.json in %APPDATA%\JoyGlide. It used to be relative to
+        // the working directory, which scattered a separate log into every folder
+        // the exe was started from (project root, bin\Release, ...).
+        internal static readonly string LogFilePath = Path.Combine(ConfigDir, "helper_log.txt");
+        private static bool _logDirReady = false;
         // Cap the active log at ~10 MB; when exceeded, roll it to helper_log.old.txt
         // (keeping one previous file) so the log can never grow without bound the
         // way it used to (the old file reached 160+ MB and slowed the hot loop).
@@ -317,6 +321,11 @@ namespace JoyGlide
             {
                 lock (_logLock)
                 {
+                    if (!_logDirReady)
+                    {
+                        Directory.CreateDirectory(ConfigDir);
+                        _logDirReady = true;
+                    }
                     RollLogIfNeeded();
                     File.AppendAllText(LogFilePath, formatted + Environment.NewLine);
                 }
@@ -343,7 +352,7 @@ namespace JoyGlide
                 var fi = new FileInfo(LogFilePath);
                 if (!fi.Exists || fi.Length < MaxLogBytes) return;
 
-                string old = LogFilePath.Replace(".txt", ".old.txt");
+                string old = Path.ChangeExtension(LogFilePath, ".old.txt");
                 if (File.Exists(old)) File.Delete(old);
                 File.Move(LogFilePath, old);
             }
@@ -616,9 +625,14 @@ namespace JoyGlide
 
             // --- Diagnostic: log every unusual VK so we can identify the Library/CC buttons ---
             // Special / media / browser / launch keys are 0xA0??xBF and 0xFF
+            // Only synthetic keys (scan code 0, see below) are logged by default: the
+            // same VK range also covers Shift/Ctrl/Alt and punctuation typed on a
+            // physical keyboard, which must not end up in the log. Those are written
+            // only when EnableVerboseLogging is on.
             if (vk >= 0xA0 && vk <= 0xBF || vk == 0xFF)
             {
-                Log($"[KeyboardHook] VK=0x{vk:X2}({vk}) Scan=0x{kb.scanCode:X2} {(down ? "DOWN" : "UP ")}");
+                string line = $"[KeyboardHook] VK=0x{vk:X2}({vk}) Scan=0x{kb.scanCode:X2} {(down ? "DOWN" : "UP ")}";
+                if (kb.scanCode == 0) Log(line); else LogVerbose(line);
             }
 
             // --- Intercept Library / CC once VK codes are known ---
@@ -1169,6 +1183,7 @@ namespace JoyGlide
                         dinputScan = null;
                         var activeDInputDevices = completedScan.GetAwaiter().GetResult();
                         KnownDInputDevices = activeDInputDevices;
+                        DInputDevice.ForgetPhantomsExcept(activeDInputDevices.Select(x => x.Guid));
 
                         lock (_diDevices)
                         {
@@ -6076,6 +6091,10 @@ namespace JoyGlide
         private static void ListenAsusHidLoop()
         {
             Log("[HID Listener] Thread started.");
+            // The loop retries every 2 s for as long as no ASUS device is present, so
+            // only log the enumeration result when it differs from the previous pass.
+            int lastLoggedDeviceCount = -1;
+            bool notFoundLogged = false;
             while (_running)
             {
                 HidDevice? targetDevice = null;
@@ -6084,7 +6103,12 @@ namespace JoyGlide
                     var devices = DeviceList.Local.GetHidDevices(0x0B05);
                     int deviceCount = 0;
                     foreach (var d in devices) deviceCount++;
-                    Log($"[HID Listener] Enumerating {deviceCount} ASUS HID devices...");
+                    if (deviceCount != lastLoggedDeviceCount)
+                    {
+                        lastLoggedDeviceCount = deviceCount;
+                        notFoundLogged = false;
+                        Log($"[HID Listener] Enumerating {deviceCount} ASUS HID devices...");
+                    }
 
                     HidDevice? bestDevice = null;
                     foreach (var device in devices)
@@ -6133,12 +6157,19 @@ namespace JoyGlide
 
                 if (targetDevice == null)
                 {
-                    Log("[HID Listener] Target device not found. Retrying in 2s...");
+                    if (!notFoundLogged)
+                    {
+                        notFoundLogged = true;
+                        Log("[HID Listener] Target device not found. Retrying every 2s...");
+                    }
                     Thread.Sleep(2000);
                     continue;
                 }
 
                 Log($"[HID Listener] Found target device PID: 0x{targetDevice.ProductID:X4}. Attempting to open read stream...");
+                // Log the next enumeration again once this connection ends.
+                lastLoggedDeviceCount = -1;
+                notFoundLogged = false;
 
                 HidStream? readStream = null;
                 try
