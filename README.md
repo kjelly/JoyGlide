@@ -1,8 +1,8 @@
 # JoyGlide
 
-> 一個常駐於系統匣的 Windows 工具，把 **ROG Ally / ROG Ally X** 的 XInput 控制器變成鍵盤與滑鼠,讓你用搖桿操作桌面與應用程式。
+> 一個常駐於系統匣的 Windows 工具，把手把變成鍵盤與滑鼠，讓你用搖桿操作桌面與應用程式。主要為 **ROG Ally / ROG Xbox Ally X** 設計，也支援其他 XInput 手把、DirectInput 手把與 Switch Pro Controller。
 
-`JoyGlide` 讀取 XInput 控制器,並透過 `SendInput` 把虛擬鍵盤/滑鼠事件送回 Windows。預設設定就能應付「用手把瀏覽網頁、滑鼠瀏覽桌面、進入遊戲時自動暫停並把手把訊號原封不動交還給遊戲」的需求。
+`JoyGlide` 讀取控制器輸入，並透過 `SendInput` 把虛擬鍵盤/滑鼠事件送回 Windows。它能應付「用手把瀏覽網頁、操作桌面，進入遊戲時自動暫停並把手把訊號原封不動交還給遊戲」的需求。
 
 ---
 
@@ -13,18 +13,27 @@
 - [快速開始](#快速開始)
 - [編譯](#編譯)
 - [執行與操作](#執行與操作)
+  - [系統匣右鍵選單](#系統匣右鍵選單)
+  - [設定視窗](#設定視窗)
+  - [搖桿快捷操作](#搖桿快捷操作)
 - [設定檔 `config.json`](#設定檔-configjson)
   - [頂層切換與模式](#頂層切換與模式)
   - [左搖桿 (方向鍵) 行為](#左搖桿-方向鍵-行為)
   - [右搖桿 (滑鼠) 行為](#右搖桿-滑鼠-行為)
   - [Trigger 行為](#trigger-行為)
+  - [平滑捲動](#平滑捲動)
   - [按鍵映射 `ButtonMappings`](#按鍵映射-buttonmappings)
   - [應用程式專用映射](#應用程式專用映射)
+  - [程式群組 `ProcessGroups`](#程式群組-processgroups)
   - [Layer 2 (`LB` 長按)](#layer-2-lb-長按)
+  - [搖桿手勢](#搖桿手勢)
   - [快速鍵選單 `QuickActions`](#快速鍵選單-quickactions)
   - [全螢幕白名單與應用專用模式](#全螢幕白名單與應用專用模式)
+  - [ROG Xbox Ally X 開機進入 Xbox 模式](#rog-xbox-ally-x-開機進入-xbox-模式)
+  - [Xbox 模式快速啟動](#xbox-模式快速啟動)
   - [Game Mode 組合鍵](#game-mode-組合鍵)
   - [硬體按鈕 (Library / Command Center)](#硬體按鈕-library--command-center)
+  - [其他設定](#其他設定)
 - [動作類型 (`ButtonAction.Action`)](#動作類型-buttonactionaction)
 - [按鍵名稱](#按鍵名稱)
 - [輔助模組與檔案](#輔助模組與檔案)
@@ -37,13 +46,17 @@
 - **左搖桿 → 方向鍵 (或 WASD)**:具備角度磁吸、滯後 (hysteresis)、軸鎖、動態重複延遲,終端機中還會自動切換到更嚴格的 Strict Mode。
 - **右搖桿 → 滑鼠游標**:支援橢圓形死區、動態平滑、振幅依賴加速度、雙搖桿方向加成/精準、LT/RT 動態速度切換、邊緣加速、慣性滑行等。
 - **按鍵完整重映射**:每個按鈕都能映射成按鍵、組合鍵、滑鼠點擊/滾輪、開啟虛擬鍵盤、執行程式等;支援 **雙擊** 觸發第二動作。
-- **Layer 2 (`LB` 長按)**:按住 `LB` 時 `A/B/X/Y/D-Pad` 切換到第二組映射,常用於 Ctrl+C / Ctrl+V / 方向跳字等編輯動作。
-- **快速鍵選單 (`LB` 短按)**:在桌面中央彈出可鍵盤導向的選單,內含虛擬鍵盤、剪貼簿、截圖、Emoji 等預設動作。
-- **與 GHelper 自動協調**:`Auto` 模式下會讀取 GHelper 設定,當 GHelper 偵測到遊戲時自動暫停映射,把控制器原封不動交還給遊戲。
-- **全螢幕偵測**:`Mouse`/`Auto` 模式下若前景為全螢幕,自動暫停映射,避免干擾遊戲。
-- **應用程式專用設定**:可為 Chrome / Firefox / Windows Terminal / Tabby / Wave 等不同前景應用設定不同的按鍵組合,並提供「開新分頁」「上一頁」等預設。
+- **Layer 2 (`LB` 長按)**:按住 `LB` 時 `A/B/X/Y/RB/D-Pad` 切換到第二組映射,常用於 Ctrl+C / Ctrl+V / 視窗切換等動作;螢幕底部會顯示目前的對應。
+- **快速鍵選單 (`LB` 短按)**:在螢幕中央彈出可用十字鍵或左搖桿選擇的格狀選單,內容完全可自訂(虛擬鍵盤、剪貼簿、截圖、功能鍵等)。
+- **搖桿手勢**:按住 `LB` 時把搖桿往某個方向推一下(或連推兩個方向)就能觸發快捷鍵,左右搖桿各有一組,可依程式覆寫。
+- **游標快速跳躍**:一個動作就把游標移到視窗中央或螢幕九宮格的某一格,再用右搖桿微調。
+- **平滑捲動**:十字鍵捲動以小步距送出,按住會由慢到快加速。
+- **螢幕提示**:映射暫停或恢復時在螢幕上方短暫顯示狀態;「按鍵一覽」可隨時叫出目前程式實際生效的全部對應。
+- **自動暫停**:`Auto` 模式下若前景是全螢幕遊戲或 Xbox 應用程式,自動暫停映射,把控制器原封不動交還給遊戲。
+- **應用程式專用設定**:可為個別程式或程式群組(瀏覽器、終端機、文字編輯器…)設定不同的按鍵、Layer 2、手勢與滑鼠速度。
 - **熱重載**:執行中編輯 `config.json` 會自動被偵測並重新載入,不必重啟。
-- **系統匣 UI**:右鍵選單可切換方向鍵 / WASD、重新載入設定、用 Notepad 開啟設定、結束程式。
+- **設定視窗**:大部分選項可在圖形介面調整,不必手改 JSON。
+- **系統匣 UI**:右鍵選單可切換模式、方向鍵 / WASD、選擇生效的手把、開啟設定視窗、設定檔與記錄檔。
 - **單一實例**:啟動時會自動終止舊的執行個體,避免重複佔用。
 
 ---
@@ -52,9 +65,9 @@
 
 - **作業系統**:Windows 10 / 11 (x64)。
 - **執行階段**:[.NET 9.0 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) (含 Windows Desktop)。
-- **硬體**:任一 XInput 相容控制器。預設設定與隱藏功能是為了 **ASUS ROG Ally (`PID 0x1ABE`) 與 ROG Ally X (`PID 0x1B4C`)** 設計;但所有按鍵/搖桿邏輯透過 `xinput1_4.dll` 取得,任何 XInput 控制器都能用。
+- **硬體**:任一 XInput 相容控制器。預設設定與部分功能是為了 **ASUS ROG Ally (`PID 0x1ABE`)、ROG Ally X 與 ROG Xbox Ally X (`PID 0x1B4C`)** 設計。另外支援 DirectInput 手把(軸向對應在 `DInput` 設定)與 Switch Pro Controller(原生 HID,含陀螺儀)。
 - **可選**:
-  - [GHelper](https://github.com/seerge/g-helper):若要讓 `Auto` 模式在啟動遊戲時自動暫停映射,並讓 JoyGlide 能切換 Ally 的硬體 Gamepad/Desktop 模式,建議安裝。
+  - [GHelper](https://github.com/seerge/g-helper):JoyGlide 會讀取它的狀態,以便在螢幕鍵盤等情況下正確切換 Ally 的硬體 Gamepad/Desktop 模式。自動暫停映射**不**需要 GHelper。
   - Windows 觸控鍵盤:提供 `ShowOSK` 動作所需的 `TabTip.exe` / `IPTip_Main_Window`。
 
 > JoyGlide 啟動時會測試自己是不是 Ally/Ally X(透過 `HidSharp` 列舉 ASUS HID 裝置);若不是,它仍會用 XInput 提供所有按鍵/搖桿功能,只是不會主動切換 Ally 硬體模式。
@@ -64,11 +77,12 @@
 ## 快速開始
 
 1. 下載或編譯出 `JoyGlide.exe`。
-2. 把整個輸出資料夾(包含 `JoyGlide.exe`、`JoyGlide.dll`、`config.json` 與相依 DLL)放在任意目錄。
-3. 雙擊 `JoyGlide.exe` 啟動 — 不會跳出主視窗,只會在系統匣出現圖示。
-4. 按住搖桿開始操作。
+2. 把整個輸出資料夾(包含 `JoyGlide.exe`、`JoyGlide.dll` 與相依 DLL)放在任意目錄。
+3. (建議)把本專案根目錄的 `config.json` 複製到 `%APPDATA%\JoyGlide\config.json`。這是一份完整的範例設定,包含 Layer 2、搖桿手勢、程式群組與 35 項快速鍵選單。
+4. 雙擊 `JoyGlide.exe` 啟動 — 不會跳出主視窗,只會在系統匣出現圖示。
+5. 推動搖桿開始操作。
 
-> 第一次啟動若 `config.json` 不存在,程式會寫入一組預設設定(包含大量註解式的中文 `Label` 方便閱讀)。
+> 設定檔固定放在 `%APPDATA%\JoyGlide\config.json`,不論從哪個資料夾啟動都讀同一份。第一次啟動若該檔不存在,程式會先找執行檔旁或工作目錄的 `config.json` 複製過去;都找不到時使用一組精簡的內建預設(只有基本按鍵與 7 項快速鍵選單,沒有 Layer 2 對應)。
 
 ---
 
@@ -77,11 +91,10 @@
 ```bash
 # 需求: .NET 9 SDK
 cd <repo-root>          # 也就是包含 JoyGlide.csproj 的那個目錄
-dotnet build -c Release
-dotnet publish -c Release -r win-x64 --self-contained false
+dotnet build JoyGlide.csproj -c Release
 ```
 
-可執行檔會在 `bin/Release/net9.0-windows/win-x64/publish/`(或 `bin/Release/net9.0-windows/`)。
+可執行檔會在 `bin/Release/JoyGlide.exe`。建置前會自動結束正在執行的 JoyGlide(否則檔案被鎖住無法覆寫);不想中斷使用中的程式時,加上 `-p:SkipKillJoyGlide=true` 並指定其他輸出資料夾,見[疑難排解](#效能監測與開發驗證)。專案根目錄的 `config.json` 不會被複製到輸出資料夾。
 
 主要 NuGet 相依套件(已記錄在 `JoyGlide.csproj`):
 
@@ -97,13 +110,13 @@ dotnet publish -c Release -r win-x64 --self-contained false
 啟動後只有一個 **系統匣圖示**。把滑鼠移過去會看到以下提示:
 
 ```
-Stick Snap Helper
+JoyGlide
 模式: 自動 (Auto)        ← 模式: 自動 / 滑鼠 / 手把
 狀態: 映射中 (Active)    ← 狀態: 映射中 / 暫停映射 / 手動暫停
 前景: chrome             ← 當前前景處理序
 ```
 
-圖示中央字母代表目前的 `BaseMode`:
+手把有回報電量時,最後會多一行電量資訊。圖示是一個手把圖案,上面的字母代表目前的 `BaseMode`:
 
 | 字母 | 顏色 | 意義 |
 |---|---|---|
@@ -111,47 +124,76 @@ Stick Snap Helper
 | `M` (滑鼠) | 藍/灰 | 永遠嘗試套用鍵盤/滑鼠映射 |
 | `G` (手把) | 藍/灰 | 完全不套用映射,把控制器原封不動傳給遊戲 |
 
-圖示為藍色代表 `Active`(正在套用映射),灰色代表 `Suspended`(暫停中)。
+圖示為藍色代表 `Active`(正在套用映射),灰色代表 `Suspended`(暫停中)。雙擊圖示可手動暫停或恢復映射。狀態改變時螢幕上方也會短暫顯示提示(`ShowStatusToast`)。
 
 ### 系統匣右鍵選單
 
 - **按壓鍵: ArrowKeys / WASD** — 一鍵切換左搖桿方向鍵是 `↑↓←→` 還是 `WASD`。
-- **重載設定檔** — 手動重新讀取 `config.json`(程式本身每圈 poll 也會自動偵測檔案變更)。
+- **模式** — 切換 `BaseMode`:自動 / 滑鼠 / 手把,會寫回設定檔。
+- **生效手把** — 勾選哪些已連接的控制器要由 JoyGlide 處理(全部、個別 XInput 插槽、Switch Pro、DirectInput 裝置)。
+- **重載設定檔** — 手動重新讀取 `config.json`(程式本身也會自動偵測檔案變更)。
 - **編輯設定檔** — 用 Notepad 開啟 `config.json`。
 - **開啟記錄檔** — 用 Notepad 開啟 `%APPDATA%\JoyGlide\helper_log.txt`。
+- **重新校正陀螺儀** — 把手把靜置,重新取得陀螺儀的靜止偏移。
+- **重置搖桿範圍校準** — 清除已學到的搖桿最大行程。
+- **設定...** — 開啟設定視窗。
+- **以系統管理員身分重新啟動** — 只在尚未提升權限時出現。要操作以系統管理員身分執行的視窗時需要。
 - **結束程式** — 釋放所有按鍵,卸載鉤子,離開。
 
-### 搖桿快捷手勢
+### 設定視窗
+
+系統匣選單的「設定...」會開啟圖形設定介面,視窗可調整大小並支援高 DPI。分頁如下:
+
+| 分頁 | 內容 |
+|---|---|
+| 基本 | 死區、滑鼠速度、按鍵重複的延遲與間隔。 |
+| 滑鼠 | 右搖桿游標的曲線、平滑與加速等參數。 |
+| Trigger | LT / RT 的輕按與重按門檻。 |
+| 進階 | 螢幕鍵盤相關選項、狀態提示、平滑捲動、LT 對重複頻率與游標速度的影響等。 |
+| 搖桿校準 | 漂移校正與搖桿範圍。 |
+| 手勢 | 左右搖桿的單向手勢與多段手勢。 |
+| 按鍵對應 | 全域、Layer 2 與各程式專用的按鍵動作。 |
+| 程式群組 | 編輯 `ProcessGroups`。 |
+| 生效手把 | 選擇要處理的控制器。 |
+| 即時監測 | CPU 佔用與輸入處理耗時,見[疑難排解](#效能監測與開發驗證)。 |
+
+按鍵欄位目前以文字輸入(例如 `Ctrl+C`),名稱寫法見[按鍵名稱](#按鍵名稱)。
+
+### 搖桿快捷操作
 
 | 操作 | 效果 |
 |---|---|
 | `Start + Back` 同時按住 0.8 秒 | 切換 Active ↔ 手動暫停(`EnableStartBackToggle` 啟用時),會發出 800/1200 Hz 嗶聲。 |
-| `LB` 短按 (< 400 ms) | 開啟「快速鍵選單」中央彈窗(↑↓ 選擇、A/Enter 確認、B/Esc 取消)。 |
-| `LB` 長按 (≥ 400 ms) | 進入 Layer 2,`A/B/X/Y/D-Pad` 切換到 `Layer2Mappings`;同時 `Layer2HintOverlay` 在螢幕底部中央顯示目前 Layer 2 對應的快捷鍵。 |
+| `LB` 短按 (< 300 ms) | 開啟「快速鍵選單」中央彈窗(十字鍵或左搖桿選擇、`A` 確認、`B` 取消)。 |
+| `LB` 長按 (≥ 300 ms) | 進入 Layer 2,`A/B/X/Y/RB/D-Pad` 切換到 `Layer2Mappings`,搖桿改為輸入手勢;同時螢幕底部顯示目前 Layer 2 的按鍵與手勢對應。 |
 | `L3` (左搖桿下按) | 預設觸發 `ShowOSK`(虛擬鍵盤)。 |
-| `R3` (右搖桿下按) | 預設觸發 `MouseMiddleClick`。 |
+| `R3` (右搖桿下按) | 預設觸發工作檢視(`Win+Tab`)。 |
+| 按住 `LB` + 右搖桿「上→左 / 上→右 / 下→左 / 下→右」 | 範例設定:游標跳到螢幕左上 / 右上 / 左下 / 右下。 |
+| 按住 `LB` + 右搖桿「上→下」 | 範例設定:游標跳到目前視窗中央。 |
+| 按住 `LB` + 右搖桿「下→上」 | 範例設定:開關「按鍵一覽」。 |
 
 ---
 
 ## 設定檔 `config.json`
 
-設定檔位於執行檔相同目錄。執行期間修改並儲存,程式會在下一次輪詢(≤ 10 ms)自動重新載入;若 JSON 解析失敗,則保留原本已載入的設定。
+設定檔位於 `%APPDATA%\JoyGlide\config.json`(系統匣選單「編輯設定檔」可直接開啟)。執行期間修改並儲存,程式會在約 0.25 秒內自動重新載入;若 JSON 解析失敗,則保留原本已載入的設定,並以系統匣通知顯示錯誤內容。
 
-> 任何缺失的欄位都會落入 `AppConfig.cs` 中的預設值 — 你只需要覆寫想調整的部分。
+同一個資料夾還有 `config.learned.json`,存放程式自動學到的數值(搖桿漂移補償 `LStickDriftOffsetX/Y`、`RStickDriftOffsetX/Y` 與各輸入來源的搖桿行程),一般不需要手動編輯。
+
+> 任何缺失的欄位都會落入 `AppConfig.cs` 中的預設值 — 你只需要覆寫想調整的部分。下面各表的「預設」指的就是這個值;專案根目錄的範例 `config.json` 有些欄位設得不一樣。
 
 ### 頂層切換與模式
 
 | 欄位 | 型別 | 預設 | 說明 |
 |---|---|---|---|
-| `BaseMode` | `"Mouse" \| "Gamepad" \| "Auto"` | `"Auto"` | 主要工作模式。透過系統匣右鍵可以切換 `KeyMode`,但 `BaseMode` 是直接編輯 `config.json` 後由「重載設定檔」套用。 |
+| `BaseMode` | `"Mouse" \| "Gamepad" \| "Auto"` | `"Auto"` | 主要工作模式。可從系統匣選單「模式」或設定視窗切換。 |
 | `KeyMode` | `"ArrowKeys" \| "WASD"` | `"ArrowKeys"` | 左搖桿映射成 `↑↓←→` 或 `WASD`。可從系統匣選單切換。 |
 | `ControlHardwareMode` | bool | `true` | 是否主動把 ROG Ally 切到 Gamepad(1) / Desktop(3) 硬體模式;當虛擬鍵盤或受控應用(如 `tabtip`)前景時強制回 Gamepad,避免硬體搖桿直接被吃掉。 |
-| `EnableStartBackToggle` | bool | `false` | 啟用 `Start+Back` 0.8 秒長按切換 Active/手動暫停。 |
+| `EnableStartBackToggle` | bool | `true` | 啟用 `Start+Back` 0.8 秒長按切換 Active/手動暫停。 |
 | `ShowStatusToast` | bool | `true` | 映射暫停、恢復或切到僅游標模式時，在螢幕上方短暫顯示提示（例如進入遊戲時顯示「映射已暫停」）。提示不會搶走焦點，也不會擋住點擊。 |
 | `EnableLeftStickMapping` | bool | `true` | 關閉後左搖桿不再送出方向鍵。 |
 | `EnableRightStickMouse` | bool | `true` | 關閉後右搖桿不再移動滑鼠。 |
 | `EnableButtonMappings` | bool | `true` | 關閉後所有按鍵映射失效,僅保留 `ShowQuickActions` 永遠可用。 |
-| `AutoSuspendWithGHelper` | bool | `true` | `Auto` 模式下,當 GHelper 顯示為 `controller_mode = 2` 且目前實體模式為 `1` (Gamepad) 時,自動暫停映射。 |
 | `Deadzone` | int (0–32767) | `8000` | 左搖桿/右搖桿的圓形死區半徑(XInput 座標尺度)。 |
 | `MouseYAxisRatio` | double | `0.65` | Y 軸速度乘數,補償螢幕寬高比造成斜線移動的「卡頓感」。設為 `AutoDetectMouseYAxisRatio` 啟用時,會覆蓋為 `height / width`。 |
 
@@ -176,7 +218,6 @@ Stick Snap Helper
 | `TerminalRepeatDelayMinMs` / `TerminalRepeatDelayMaxMs` | `300` / `400` | 終端機專用動態重複延遲。 |
 | `TerminalRepeatIntervalMinMs` / `TerminalRepeatIntervalMaxMs` | `120` / `400` | 終端機專用動態重複間隔。 |
 | `TerminalProcesses` | (見下) | 觸發終端機 Strict Mode 的處理序名稱(小寫、不含副檔名)。 |
-| `LStickDriftOffsetX` / `LStickDriftOffsetY` | `0` | 漂移補償,從原始 XInput 座標扣掉該值再做正規化。建議用「校正搖桿偏移」自動取得。 |
 
 `TerminalProcesses` 預設包含:`windowsterminal`, `powershell`, `cmd`, `conhost`, `openconsole`, `bash`, `wsl`, `git-bash`, `mintty`, `tabby`。
 
@@ -192,7 +233,6 @@ Stick Snap Helper
 | `MouseSmoothingFactor` | `0.2` | EMA 平滑係數(0 = 無平滑, 越大越平滑)。 |
 | `EnableDynamicMouseSmoothing` | `true` | 平滑係數隨推桿深度線性變化(淺推細緻,深推響應)。 |
 | `MinMouseSmoothingFactor` / `MaxMouseSmoothingFactor` | `0.05` / `0.85` | 動態平滑範圍。 |
-| `EnablePiecewiseMouseCurve` | `false` | **已被 `MouseCurveMode = "Piecewise"` 取代，保留是為了不破壊舊 config**。`MouseCurveMode` 優先。 |
 | `PiecewiseMouseThreshold` / `PiecewiseMouseLowSpeedMax` | `0.60` / `0.30` | 兩段曲線的門檻與低速段最大速度比例(僅在 `MouseCurveMode = "Piecewise"` 時使用)。 |
 | `EnableAmplitudeDependentAcceleration` | `true` | 加速度乘以「推桿深度超出門檻」的比例,深推才會吃到完整加速。 |
 | `MouseAccelerationMagnitudeThreshold` | `0.50` | 上述門檻。 |
@@ -202,22 +242,22 @@ Stick Snap Helper
 | `EnableMouseInertia` | `false` | 放開搖桿後是否慣性滑行一段距離。 |
 | `MouseInertiaDeceleration` | `300` | 慣性減速度(像素/秒²)。 |
 | `MouseInertiaThreshold` | `5` | 慣性啟動的最低瞬時速度。 |
-| `EnableDualStickPrecision` | `true` | 左搖桿也推出去時,滑鼠速度按比例下降(用左搖桿瞄準)。 |
+| `EnableDualStickPrecision` | `false` | 左搖桿也推出去時,滑鼠速度按比例下降(用左搖桿瞄準)。全新產生的設定檔會設為 `true`。 |
 | `DualStickPrecisionReductionLimit` | `0.70` | 最大可降低 70%。 |
 | `EnableDualStickDirectionalSpeed` | `true` | 同向推雙搖桿時加速,反向推時減速(用於賽車等)。 |
 | `DualStickSameDirectionBoostLimit` / `DualStickOppositeDirectionReductionLimit` | `0.50` / `0.70` | 同向加成 / 反向減速上限。 |
-| `EnableLtFrequencyScaling` | `true` | 按住 LT 時搖桿/按鍵的重複頻率也跟著 LT 深度變化(深按更慢,適合精準瞄準)。 |
-| `LtFrequencyBoostLimit` | `0.80` | LT 滿壓時重複頻率最多 ×(1 - 0.80) = 0.20。 |
+| `EnableLtFrequencyScaling` | `true` | 按住 LT 時,按鍵重複與平滑捲動會隨 LT 深度加快。 |
+| `LtMaxRepeatRateHz` | `30` | LT 滿壓時的重複頻率上限(次/秒)。重複頻率由基本值線性提高到這個值,不會超過。 |
+| `LtDigitalRampMs` | `600` | 扳機是數位式(只有開/關,如 Switch Pro 的 ZL)時,以按住時間代替按壓深度:按住這麼多毫秒後視為滿壓。 |
 | `EnableLtMouseSpeedTransition` | `false` | 按住 LT 時滑鼠速度由 `LtMouseDecelFactor` 線性變到 `LtMouseAccelFactor`。 |
 | `LtMouseDecelFactor` / `LtMouseAccelFactor` | `1.00` / `2.00` | 上述速度過渡的起點/終點乘數。 |
 | `EnableLtSmoothingControl` | `true` | 按住 LT 時平滑係數逐漸變小到 `LtExtremeSmoothingTarget`(深按 → 極致平滑)。 |
 | `LtExtremeSmoothingTarget` | `0.03` | LT 滿壓時的目標平滑係數。 |
-| `EnableRtMouseSpeedTransition` | `true` | 按住 RT 時滑鼠速度由 `RtMouseDecelFactor` 線性變到 `RtMouseAccelFactor`(預設用於「壓住右鍵拖曳時變精準」)。 |
-| `RtMouseDecelFactor` / `RtMouseAccelFactor` | `0.25` / `1.00` | 上述速度過渡的起點/終點乘數。 |
+| `EnableRtMouseSpeedTransition` | `false` | 按住 RT 時滑鼠速度由 `RtMouseDecelFactor` 線性變到 `RtMouseAccelFactor`(範例設定啟用它,用於「壓住右鍵拖曳時變精準」)。 |
+| `RtMouseDecelFactor` / `RtMouseAccelFactor` | `1.00` / `2.00` | 上述速度過渡的起點/終點乘數(範例設定為 `0.25` / `1.00`)。 |
 | `MouseEdgeBoostThreshold` | `0.95` | 推桿深度超過 95% 時觸發「邊緣加速」。 |
 | `MouseEdgeBoostMultiplier` | `1.5` | 邊緣加速乘數。 |
 | `AppSpecificMouseSpeed` | `{}` | 給特定處理序覆寫 `MouseSpeed`,例如 `{"chrome": 12, "firefox": 12}`。 |
-| `RStickDriftOffsetX` / `RStickDriftOffsetY` | `0` | 右搖桿漂移補償(可透過「校正搖桿偏移」自動填入)。 |
 
 ### Trigger 行為
 
@@ -225,6 +265,7 @@ Stick Snap Helper
 |---|---|---|
 | `TriggerLightThreshold` | `30` | 觸發 `LT` / `RT` 動作的最小按壓深度(0–255)。 |
 | `TriggerHardThreshold` | `180` | 觸發 `LT_Hard` / `RT_Hard` 動作的最小按壓深度;`LT` / `LT_Hard` 並非互斥,過門檻會同時觸發。 |
+| `TriggerDigitalHardDwellMs` | `350` | 數位式扳機沒有深度,改以按住超過這麼多毫秒視為「重按」。 |
 
 ### 平滑捲動
 
@@ -269,28 +310,34 @@ Stick Snap Helper
 | `Path` / `Arguments` | 動作為 `RunProcess` 時要啟動的執行檔路徑與參數。 |
 | `DoubleTapAction` | 在 400 ms 內第二次按下時觸發的另一個 `ButtonAction`(可巢狀)。 |
 
-預設提供的全域映射(`ButtonMappings`)摘錄:
+可用的按鍵名稱:`A`、`B`、`X`、`Y`、`LB`、`RB`、`LT`、`RT`、`LT_Hard`、`RT_Hard`、`Start`、`Back`、`LStickClick`、`RStickClick`、`DPadUp/Down/Left/Right`,以及斜向的 `DPadLeftUp`、`DPadRightUp`、`DPadLeftDown`、`DPadRightDown`。
+
+範例設定檔的全域映射(`ButtonMappings`):
 
 | 按鍵 | 動作 | Label |
 |---|---|---|
-| `Start` | `KeyPress(Enter)` | Enter |
-| `Back` | `ComboPress(Win+Space)` | 切換語言 (Win+Space) |
-| `A` | `KeyPress(Enter)` + 雙擊 `ShowOSK` | Enter / 螢幕鍵盤 |
+| `A` | `KeyPress(Enter)` | Enter |
 | `B` | `KeyPress(Esc)` | Escape |
 | `X` | `KeyPress(Backspace)` | Backspace |
-| `Y` | `KeyPress(Space)` + 雙擊 `Tab` | Space / Tab |
+| `Y` | `KeyPress(Space)` | Space |
+| `Start` | `KeyPress(Tab)` | Tab |
+| `Back` | `ComboPress(Win+Space)` | 切換語言 (Win+Space) |
 | `LB` | `ShowQuickActions` | 快速鍵選單 (按住切換 Layer 2) |
-| `LT` | `None` | (無動作;LT 深度仍會驅動「頻率/平滑度/速度過渡」三組獨立開關) |
+| `LT` | `None` | (無動作;LT 深度仍會驅動重複頻率、平滑度、游標速度等獨立開關) |
 | `RB` | `MouseLeftClick` | Mouse L-Click |
 | `RT` | `MouseRightClick` | Mouse R-Click |
-| `DPad*` | 滑鼠滾輪 4 向（平滑捲動，見下） | Scroll Up/Down/Left/Right |
+| `DPad*` | 滑鼠滾輪 4 向(平滑捲動,見上) | Scroll Up/Down/Left/Right |
 | `LStickClick` | `ShowOSK` | Virtual Keyboard |
-| `RStickClick` | `MouseMiddleClick` | Mouse M-Click |
+| `RStickClick` | `ComboPress(Win+Tab)` | 工作檢視 (Win+Tab) |
 | `LT_Hard` | `None`(保留為佔位按鍵,可改派其他動作) | — |
+
+內建預設與上表相同,只是沒有 `Start`、`Back` 與 `LT_Hard`。
+
+> 本專案的設計原則(見 `AGENTS.md`):右搖桿永遠是滑鼠游標、`RB` 是滑鼠左鍵、`RT` 是滑鼠右鍵;按鍵配置盡量左右、上下對稱;會影響其他視窗的快捷鍵(`Alt+Tab`、音量等)只在全域定義,不在程式專用映射中覆寫。螢幕鍵盤可見時 `RT` 改為切換輸入法(`EnableOskRtSwitchInputMethod`)。
 
 ### 應用程式專用映射
 
-`AppSpecificMappings` 是 `處理序名稱 → 按鍵 → 動作` 的雙層字典。當前景處理序名稱(小寫、不含副檔名)命中時,該處理序指定的按鍵會 **完全覆寫** 全域設定,直到焦點離開。
+`AppSpecificMappings` 是 `處理序名稱或群組名稱 → 按鍵 → 動作` 的雙層字典。當前景處理序名稱(小寫、不含副檔名)或它所屬的[程式群組](#程式群組-processgroups)命中時,該項指定的按鍵會覆寫全域設定,直到焦點離開;沒有指定的按鍵仍走全域 `ButtonMappings`。查找順序是:處理序名稱 → 所屬群組 → 全域。
 
 ```json
 "AppSpecificMappings": {
@@ -300,17 +347,31 @@ Stick Snap Helper
     "DPadRightUp":  { "Action": "ComboPress", "VirtualKeys": ["Ctrl", "T"] },
     "DPadRightDown":{ "Action": "ComboPress", "VirtualKeys": ["Alt",  "Right"] }
   },
-  "firefox": { /* 同上,示範用完全相同的瀏覽器快捷鍵 */ }
+  "browser": { /* 用群組名稱,一次套用到所有瀏覽器 */ }
 }
 ```
 
-預設只包含 `chrome` 與 `firefox` 的方向鍵 4 角快捷鍵(關分頁、開分頁、上/下一頁)。
+範例設定檔以 `browser` 群組提供十字鍵 4 個斜向的快捷鍵(關分頁、開分頁、上/下一頁)。
 
 > 範例:在 Chrome 中,推 DPad 到左上(`DPadLeftUp`)就會送出 `Ctrl+W`,但其他按鍵仍走全域 `ButtonMappings`。
 
+### 程式群組 `ProcessGroups`
+
+`ProcessGroups` 把多個處理序歸成一個名稱,讓程式專用的設定可以一次套用到整組程式:
+
+```json
+"ProcessGroups": {
+  "browser":    ["chrome", "firefox", "msedge", "brave", "vivaldi", "opera"],
+  "terminal":   ["windowsterminal", "tabby", "wave", "powershell", "pwsh", "wezterm"],
+  "texteditor": ["notepad", "zed"]
+}
+```
+
+群組名稱可以用在 `AppSpecificMappings`、`AppSpecificLayer2Mappings`、各個 `AppSpecific*Gestures*` 與 `SmoothScrollExcludedProcesses`。同一個按鍵若處理序本身和群組都有設定,以處理序為準。內建預設沒有任何群組;範例設定檔定義了 `browser`、`terminal`、`texteditor` 三組,設定視窗的「程式群組」分頁可以編輯。
+
 ### Layer 2 (`LB` 長按)
 
-當 `LB` 被按住(且過程中沒有觸發其他按鍵)時,`A/B/X/Y/D-Pad*` 切換到 `Layer2Mappings`,顯示 `Layer2HintOverlay` 提示目前對應的快捷鍵。鬆開 `LB` 立即還原。
+`LB` 按住超過 300 ms 後,`A/B/X/Y/RB/D-Pad*` 切換到 `Layer2Mappings`,螢幕底部顯示目前對應的快捷鍵與手勢。鬆開 `LB` 立即還原。沒有 Layer 2 對應的按鍵維持原本的動作。下面是寫法示意:
 
 ```json
 "Layer2Mappings": {
@@ -329,18 +390,41 @@ Stick Snap Helper
 }
 ```
 
-`AppSpecificLayer2Mappings` 與 `AppSpecificMappings` 用法相同 — 為不同終端/瀏覽器提供 Layer 2 專用快捷鍵。預設包含:
+範例設定檔的全域 Layer 2:`A/B/X/Y` = 貼上 / 關閉視窗 / 剪下 / 複製;十字鍵左右 = 上一個 / 下一個視窗(`Alt+Shift+Tab` / `Alt+Tab`),上下 = 最大化 / 最小化視窗;斜向 = `PageUp` / `PageDown` / 復原 / 重做。內建預設沒有任何 Layer 2 對應。
 
-- `tabby` / `wave` / `windowsterminal`:命令列專用(`A` 送出 Enter、`B` 中斷執行、`X` EOF、`Y` 貼上、D-Pad 跳字 / 歷史)。
-- `chrome` / `firefox`:在 Layer 2 中改用 `Ctrl+V/Esc/Ctrl+X/Ctrl+C` 與分頁切換(`Ctrl+Shift+Tab` / `Ctrl+Tab`)。
+`AppSpecificLayer2Mappings` 與 `AppSpecificMappings` 用法相同(同樣接受群組名稱)。範例設定檔為 `terminal`、`browser`、`texteditor` 群組與 `tabby` 提供專用的 Layer 2 快捷鍵。
 
 > 終端機專用 Layer 2 會與終端機 Strict Mode 一起使用,確保切換方向時不會誤觸。
 
+### 搖桿手勢
+
+按住 `LB`(Layer 2)時,左右搖桿不再送出方向鍵或移動游標,而是輸入手勢:把搖桿往某個方向推出去再放回中心,就會觸發對應的動作。連續推兩個以上的方向再放回中心則是「多段手勢」。螢幕底部的面板會即時顯示目前畫出的方向與可用的手勢。這是右搖桿唯一不控制游標的情況。
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `EnableStickGestures` | `true` | 手勢總開關。 |
+| `ShowStickGestureOverlay` | `true` | 是否顯示手勢提示面板。 |
+| `GestureStartThreshold` | `20000` | 搖桿推出多遠(0–32767)才算開始一段筆畫。 |
+| `GestureReleaseThreshold` | `12000` | 搖桿回到多近才算放回中心、送出手勢。應小於上一項。 |
+| `LeftStickGestures` / `RightStickGestures` | — | 單向手勢:`方向 → 動作`,方向為 `Up`、`Down`、`Left`、`Right`。 |
+| `LeftStickGestureSequences` / `RightStickGestureSequences` | `[]` | 多段手勢的清單,每項有 `Sequence`(方向陣列)與 `Action`。 |
+| `AppSpecificLeftStickGestures` / `AppSpecificRightStickGestures` | `{}` | 依處理序或群組覆寫單向手勢。 |
+| `AppSpecificLeftStickGestureSequences` / `AppSpecificRightStickGestureSequences` | `{}` | 依處理序或群組增加或覆寫多段手勢。 |
+
+```json
+"RightStickGestureSequences": [
+  { "Sequence": ["Up", "Left"], "Action": { "Action": "CursorToTopLeft",  "Label": "游標到左上" } },
+  { "Sequence": ["Down", "Up"], "Action": { "Action": "ShowKeyOverview", "Label": "按鍵一覽" } }
+]
+```
+
+程式專用的手勢只覆寫它有定義的方向或序列,其餘仍沿用全域手勢。範例設定檔的右搖桿全域多段手勢:「右→下」儲存、「上→左 / 上→右 / 下→左 / 下→右」游標跳到四個角落、「上→下」游標到視窗中央、「下→上」按鍵一覽。
+
 ### 快速鍵選單 `QuickActions`
 
-`LB` 短按會開啟中央彈窗,內含 `QuickActions` 陣列(預設 21 項，涵蓋虛擬鍵盤、剪貼簿、截圖、語音輸入、視窗靠左/靠右、顯示桌面、切換視窗、工作管理員、鎖定電腦等)。可用方向鍵選擇、`A/Enter` 確認、`B/Esc` 取消。UI 一次最多顯示 16 項，超過不會隨畫面滾動，請依使用頻率調整陣列順序。
+`LB` 短按會開啟中央彈窗,以格狀排列 `QuickActions` 陣列中的所有項目(最多 5 欄,列數隨項目數增加)。用十字鍵或左搖桿上下左右選擇、`A` 確認、`B` 取消。內建預設有 7 項;範例設定檔有 35 項,涵蓋虛擬鍵盤、剪貼簿、截圖、視窗操作、功能鍵 `F1`–`F12` 等。項目多時移動距離較長,建議把常用的排在前面。
 
-`AppSpecificQuickActions` 可以為特定應用提供另一組選單(預設為空)。
+`AppSpecificQuickActions` 會在特定應用的選單後面追加項目(預設為空)。
 
 預設包含的特殊動作(由 `ExecuteButtonAction` 處理):
 
@@ -348,13 +432,14 @@ Stick Snap Helper
 |---|---|
 | `ShowQuickActions` | 開啟快速鍵選單(永遠啟用,即使在 Gamepad 模式)。 |
 | `ShowOSK` | 透過 `ITipInvocation` COM 或 `TabTip.exe` / `osk.exe` 切換觸控虛擬鍵盤。 |
+| `ShowCustomKeyboard` | 開啟 JoyGlide 自製的螢幕小鍵盤,開啟期間手把輸入用來操作它。 |
 | `RunProcess` | 啟動 `Path` 指定的執行檔,並傳入 `Arguments`。 |
 | `CalibrateStick` | 開始 1.5 秒的搖桿漂移校正,自動寫回 `RStickDriftOffsetX/Y` 與 `LStickDriftOffsetX/Y`。 |
 | `ShowKeyOverview` | 顯示「按鍵一覽」：目前前景程式實際生效的全部對應（按鍵、十字鍵、按住 LB 的第 2 層、搖桿手勢），程式或群組專用的對應以橘色標示。再按一次關閉，切換到其他程式或 20 秒後自動關閉；畫面不搶焦點、不擋點擊。 |
 | `CursorToWindowCenter` | 把游標直接移到目前視窗（在螢幕上可見部分）的中央；沒有視窗時移到螢幕中央。 |
 | `CursorToTopLeft` / `CursorToTop` / `CursorToTopRight` / `CursorToLeft` / `CursorToCenter` / `CursorToRight` / `CursorToBottomLeft` / `CursorToBottom` / `CursorToBottomRight` | 把螢幕分成 3×3 九宮格，游標直接跳到該格的中央。多螢幕時以目前視窗所在的螢幕為準。 |
 
-游標跳躍動作沒有預設綁定。用途是長距離移動時先跳到大致位置，再用右搖桿微調；可以綁在 Layer 2 按鍵、搖桿手勢（例如右搖桿多段手勢「上→左」對應 `CursorToTopLeft`）或快速鍵選單。
+游標跳躍的用途是長距離移動時先跳到大致位置，再用右搖桿微調。這些動作不需要參數，可以綁在 Layer 2 按鍵、搖桿手勢或快速鍵選單；內建預設沒有綁定，範例設定檔把四個角落、視窗中央與按鍵一覽綁在右搖桿多段手勢上（見[搖桿手勢](#搖桿手勢)）。
 
 ### 全螢幕白名單與應用專用模式
 
@@ -426,8 +511,8 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 |---|---|---|
 | `LibraryButtonVK` | uint (0 = 關閉) | Library 按鍵的虛擬鍵碼。預設 0,只記錄診斷 log(`helper_log.txt` 內的 `[KeyboardHook] VK=0x...`)讓你找到正確代碼。 |
 | `CommandCenterButtonVK` | uint (0 = 關閉) | Command Center 按鍵的虛擬鍵碼。 |
-| `LongPressLibraryAction` | `ButtonAction` | Library 按住 ≥ 800 ms 觸發。預設 `KeyPress(Win)` 開啟開始功能表。 |
-| `LongPressControlCenterAction` | `ButtonAction` | Command Center 按住 ≥ 800 ms 觸發。預設 `KeyPress(Win)`。 |
+| `LongPressLibraryAction` | `ButtonAction` | Library 按住 ≥ 800 ms 觸發。全新產生的設定檔為 `KeyPress(Win)`(開啟開始功能表)。 |
+| `LongPressControlCenterAction` | `ButtonAction` | Command Center 按住 ≥ 800 ms 觸發。全新產生的設定檔為 `KeyPress(Win)`。 |
 
 識別步驟:
 
@@ -436,6 +521,24 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 3. 填回 `config.json`,`LongPressLibraryAction` / `LongPressControlCenterAction` 就能攔截長按。
 
 > 短按(< 800 ms)會被 JoyGlide 忽略(讓 Windows / ASUS 該開什麼就開什麼);長按才會執行自訂動作。
+
+### 其他設定
+
+下列功能在設定視窗都有對應的選項,這裡只列出主要開關:
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `ActiveControllers` | `["All"]` | 要處理哪些控制器;可從系統匣「生效手把」或設定視窗勾選。 |
+| `DInput` | — | DirectInput 手把的軸向對應與死區(左右搖桿、扳機各用哪個軸)。 |
+| `DpadDebounceMs` | `30` | 十字鍵斜向需穩定這麼多毫秒才觸發,避免按正方向時誤觸斜向;`0` 關閉。 |
+| `EnableHaptics` / `HapticIntensity` | `true` / `0.5` | 震動回饋總開關與強度;各種事件另有 `Haptic*` 個別開關。 |
+| `EnableGyroMouse` | `false` | Switch Pro Controller 的陀螺儀滑鼠;啟動方式由 `GyroActivationMode` 決定(`AlwaysOn`、`HoldToActivate`、`HoldToPause`、`LTwithRStick`),其餘 `Gyro*` 欄位調整靈敏度、平滑與加速。 |
+| `EnableAllyGyro` | `true` | ROG Ally 內建陀螺儀微調游標:把 LT 壓到底(`AllyGyroRequireLtBottom`)時,傾斜或轉動機身可細微移動游標。 |
+| `EnableOskRtSwitchInputMethod` | `true` | 螢幕鍵盤可見時,`RT` 改為切換輸入法而不是滑鼠右鍵。 |
+| `EnableOskCursorPrecision` / `OskCursorSpeedMultiplier` | `true` / `0.4` | 游標移到螢幕鍵盤上時自動減速,方便對準按鍵。 |
+| `EnableVerboseLogging` | `false` | 在記錄檔寫入更詳細的診斷訊息。 |
+
+螢幕鍵盤本身不接受手把輸入,JoyGlide 的做法是在鍵盤開啟時維持鍵鼠轉譯:右搖桿移動游標、`RB` 點按鍵、`A/B/X/Y` 照常送出 `Enter` / `Esc` / `Backspace` / `Space`。
 
 ---
 
@@ -447,10 +550,14 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `KeyPress` | `VirtualKey` | 按住/放開單一按鍵。`Turbo=true` 時自動重複。 |
 | `ComboPress` | `VirtualKeys[]` | 按住/放開一組按鍵;按下從左到右、放開從右到左。 |
 | `MouseLeftClick` / `MouseRightClick` / `MouseMiddleClick` | — | 滑鼠三鍵 down/up。 |
-| `MouseScrollUp` / `MouseScrollDown` | — | 按住時持續滾輪(垂直)。 |
-| `MouseScrollLeft` / `MouseScrollRight` | — | 按住時持續滾輪(水平,使用 `MOUSEEVENTF_HWHEEL`)。 |
+| `MouseScrollUp` / `MouseScrollDown` | — | 按住時持續滾輪(垂直);預設為[平滑捲動](#平滑捲動)。 |
+| `MouseScrollLeft` / `MouseScrollRight` | — | 按住時持續滾輪(水平,使用 `MOUSEEVENTF_HWHEEL`);同樣適用平滑捲動。 |
 | `ShowQuickActions` | — | 開啟快速鍵選單 overlay。 |
 | `ShowOSK` | — | 切換觸控虛擬鍵盤。 |
+| `ShowCustomKeyboard` | — | 開啟自製的螢幕小鍵盤。 |
+| `ShowKeyOverview` | — | 開關「按鍵一覽」:目前前景程式實際生效的全部對應。 |
+| `CursorToWindowCenter` | — | 游標移到目前視窗中央。 |
+| `CursorToTopLeft` … `CursorToBottomRight` | — | 游標跳到螢幕九宮格的某一格(共 9 個動作,名稱見[快速鍵選單](#快速鍵選單-quickactions)一節的表格)。 |
 | `RunProcess` | `Path`, `Arguments` | 啟動外部程式(使用 `UseShellExecute=true`)。 |
 | `CalibrateStick` | — | 立刻開始 1.5 秒的搖桿漂移校正。 |
 
@@ -479,8 +586,8 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Program.LeftStick.cs` | 左搖桿方向鍵與磁吸。 |
 | `Program.RightStick.cs` | 右搖桿滑鼠、陀螺儀滑鼠、LT/RT 速度係數。 |
 | `Program.Gestures.cs` | Layer 2 搖桿手勢辨識。 |
-| `Program.Overlays.cs` | Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
-| `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定。 |
+| `Program.Overlays.cs` | 狀態提示、按鍵一覽、Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
+| `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定、游標跳躍。 |
 | `Program.Osk.cs` | 螢幕鍵盤偵測、游標減速、輸入法切換。 |
 | `Program.Asus.cs` | GHelper 狀態、ASUS WMI 事件與 HID 監聽。 |
 | `Program.SwitchPro.cs` | Switch Pro 控制器的原生 HID 監聽。 |
@@ -493,15 +600,35 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Config/GameModeComboMapping.cs` | 任意模式皆觸發的組合鍵模型。 |
 | `Config/JsonConverters.cs` | 接受 `string` 或 `int` 的 JSON 轉換器,讓 `VirtualKey` 兩種寫法都合法。 |
 | `Config/HelperMode.cs` | `Mouse` / `Gamepad` / `Auto` 三種模式列舉。 |
+| `Config/LearnedConfig.cs` | `config.learned.json` 的模型(漂移補償、搖桿行程)。 |
+| `Config/ConfigurationSnapshot.cs` | 設定的完整複本,供設定視窗的草稿與還原使用。 |
+| `Logic/ForegroundPolicy.cs` | 依模式與前景程式決定映射範圍(完整 / 僅游標 / 暫停)。 |
+| `Logic/SmoothScroller.cs` | 平滑捲動的步距與加速計算。 |
+| `Logic/CursorJump.cs` | 游標跳躍動作的目標位置計算。 |
+| `Logic/StatusToast.cs` | 狀態提示的文字與顯示時機。 |
+| `Logic/KeyOverview.cs` | 組出「按鍵一覽」的內容(套用程式與群組覆寫後的結果)。 |
+| `Logic/LtTuning.cs` / `Logic/TriggerState.cs` | LT 深度換算與類比 / 數位扳機的輕按、重按判斷。 |
+| `Logic/MouseCurve.cs` | 推桿深度到游標速度的曲線。 |
+| `Logic/` 其餘檔案 | 陀螺儀、搖桿範圍校準、十字鍵防彈跳、Xbox 模式輸入閘、輪詢效能與看門狗等獨立邏輯,多數有對應的單元測試(`Tests/`)。 |
 | `PInvoke/XInputNative.cs` | `XInputGetState` 與 `XINPUT_STATE` / `XINPUT_GAMEPAD` 結構。 |
 | `PInvoke/InputSimulator.cs` | 透過 `SendInput` 送出鍵盤/滑鼠事件。 |
 | `PInvoke/TipInvocation.cs` | 呼叫 Windows 內建的 `ITipInvocation` COM 介面切換觸控鍵盤。 |
+| `PInvoke/DInputDevice.cs` | DirectInput 手把的列舉與讀取。 |
+| `PInvoke/AllyRawInput.cs` / `PInvoke/XboxModeMonitor.cs` | Xbox 模式下以 Raw Input 讀取內建手把,以及 Xbox 模式狀態查詢。 |
 | `Hardware/AsusHardwareController.cs` | 透過 `HidSharp` 把 Ally 切到 Gamepad(1) / Desktop(3) 硬體模式。 |
-| `UI/TrayApplicationContext.cs` | 系統匣圖示、右鍵選單、托盤提示文字、動態圖示。 |
+| `UI/TrayApplicationContext.cs` | 系統匣圖示、右鍵選單、托盤提示文字。 |
+| `UI/AppIcon.cs` | 程式圖示與系統匣動態圖示的繪製。 |
+| `UI/SettingsForm.cs` | 設定視窗。 |
 | `UI/QuickActionOverlay.cs` | `LB` 短按叫出的中央快速鍵選單。 |
 | `UI/Layer2HintOverlay.cs` | `LB` 長按時底部中央顯示的 Layer 2 提示列。 |
+| `UI/StickGestureOverlay.cs` | 搖桿手勢的即時提示面板。 |
+| `UI/StatusToastOverlay.cs` | 映射暫停 / 恢復時螢幕上方的狀態提示。 |
+| `UI/KeyOverviewOverlay.cs` | 「按鍵一覽」畫面。 |
+| `UI/CustomKeyboardOverlay.cs` | 自製的螢幕小鍵盤。 |
+| `%APPDATA%\JoyGlide\config.json` | 使用者設定檔。 |
+| `%APPDATA%\JoyGlide\config.learned.json` | 程式自動學到的數值(漂移補償、搖桿行程)。 |
 | `%APPDATA%\JoyGlide\helper_log.txt` | 與 `config.json` 放在同一個資料夾,可從系統匣選單「開啟記錄檔」開啟。超過 10 MB 會輪替為 `helper_log.old.txt`。啟動時自動建立,持續寫入所有重要事件(按鍵、HID 事件、OSK 偵測、狀態切換等)。 |
-| `wmi_log.txt` | 記錄收到的 `AsusAtkWmiEvent` 診斷資訊。 |
+| `wmi_log.txt` | 記錄收到的 `AsusAtkWmiEvent` 診斷資訊,寫在程式的工作目錄。 |
 
 ---
 
@@ -524,15 +651,17 @@ dotnet build JoyGlide.csproj -c Release -p:SkipKillJoyGlide=true -p:OutputPath=b
 
 | 現象 | 處理方式 |
 |---|---|
-| 系統匣圖示出現,但搖桿完全沒反應 | 確認 XInput 控制器有被 Windows 辨識(Steam / `xinputtest` 都能測)。JoyGlide 只會取第一個連線中的 XInput 裝置 (index 0–3)。 |
-| `Start+Back` 切換 Active 沒效果 | 檢查 `EnableStartBackToggle` 是否為 `true`;若啟用,Start/Back 在切換期間不會送出原本的 `Enter` / `Win+Space`。 |
-| 進入遊戲後搖桿被 JoyGlide 吃掉 | 確認 `BaseMode = Auto` 且 `AutoSuspendWithGHelper = true`,並安裝 GHelper。或在遊戲中將 `BaseMode` 改為 `Gamepad`。 |
+| 系統匣圖示出現,但搖桿完全沒反應 | 確認控制器有被 Windows 辨識(Steam / `xinputtest` 都能測),並檢查系統匣「生效手把」是否勾選了該控制器。把滑鼠移到圖示上,若狀態是「暫停映射」,代表目前前景程式被判定為遊戲,見下面兩列。 |
+| `Start+Back` 切換 Active 沒效果 | 檢查 `EnableStartBackToggle` 是否為 `true`;若啟用,Start/Back 同時按住期間不會送出各自原本的按鍵。Xbox 應用程式在前景時這個組合鍵不作用。 |
+| 進入遊戲後搖桿被 JoyGlide 吃掉 | `Auto` 模式靠「無邊框且蓋滿螢幕的視窗」判斷遊戲,視窗化的遊戲不會被辨識。在 `AppSpecificModes` 把該遊戲的處理序指定為 `Gamepad`,或按住 `Start+Back` 手動暫停。 |
 | 進遊戲後 JoyGlide 沒暫停 | 檢查遊戲的處理序名稱是否在 `FullscreenWhitelist` 中，或在 `AppSpecificModes` 中指定為 `Mouse`。 |
-| `LB` 短按沒開啟快速鍵選單 | 確認 `ButtonMappings.LB.Action == "ShowQuickActions"`;若被改為長按 Layer 2,請檢查按鍵時間是否 < 400 ms。 |
-| `Layer 2` 提示沒出現 | 確認 `EnableButtonMappings = true` 且有對應的 `Layer2Mappings` 設定;Layer 2 只在 `A/B/X/Y/D-Pad` 八個鍵生效。 |
+| `LB` 短按沒開啟快速鍵選單 | 確認 `ButtonMappings.LB.Action == "ShowQuickActions"`;按住超過 300 ms 會變成 Layer 2,放開時不會開選單。 |
+| `Layer 2` 提示沒出現 | 確認 `EnableButtonMappings = true` 且有對應的 `Layer2Mappings` 設定;Layer 2 只在 `A/B/X/Y/RB` 與十字鍵 8 個方向生效。 |
 | 虛擬鍵盤打不開 | Windows 觸控鍵盤需要手動啟用一次(設定 → 個人化 → 工作列 → 觸控鍵盤)。JoyGlide 會優先用 `ITipInvocation`,失敗時自動 fallback 到 `TabTip.exe` / `osk.exe`。 |
 | 校正搖桿後游標還是有飄移 | 校正時(執行「校正搖桿偏移」後 1.5 秒)請把搖桿完全放開,不要接觸;校正後的偏移值會寫回 `LStickDriftOffsetX/Y` 與 `RStickDriftOffsetX/Y`。 |
-| 改 `config.json` 沒生效 | 確認 JSON 沒有語法錯誤(用任何 JSON 線上工具驗證);JoyGlide 解析失敗時會保留舊設定,並在 `helper_log.txt` 留下錯誤訊息。 |
+| 改 `config.json` 沒生效 | 確認改的是 `%APPDATA%\JoyGlide\config.json`(不是專案或執行檔旁的那份),且 JSON 沒有語法錯誤;解析失敗時 JoyGlide 會保留舊設定、跳出系統匣通知,並在 `helper_log.txt` 留下錯誤訊息。 |
+| 不確定某個按鍵現在會做什麼 | 用 `ShowKeyOverview` 動作叫出「按鍵一覽」(範例設定:按住 `LB`、右搖桿「下→上」),會列出目前程式實際生效的全部對應。 |
+| 某個程式裡十字鍵捲動太快 | 該程式可能把每個滾輪訊息都當成一整格。把它的處理序或群組名稱加進 `SmoothScrollExcludedProcesses`。 |
 | 想要完全自訂的全域按鍵配置 | 把 `ButtonMappings` 內對應按鍵的 `Action` 改成 `None`,並在 `AppSpecificMappings` 為常用應用各自提供完整映射。 |
 
 ---
