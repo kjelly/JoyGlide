@@ -152,8 +152,8 @@ namespace JoyGlide
                 if ((_config.TaskSwitcherRepeatDelayMs > 0 || _config.TaskSwitcherRepeatIntervalMs > 0)
                     && IsTaskSwitcherActive())
                 {
-                    currentDelay = Math.Max(currentDelay, _config.TaskSwitcherRepeatDelayMs);
-                    currentInterval = Math.Max(currentInterval, _config.TaskSwitcherRepeatIntervalMs);
+                    currentDelay = StretchForTaskSwitcher(currentDelay, minDelay, _config.TaskSwitcherRepeatDelayMs);
+                    currentInterval = StretchForTaskSwitcher(currentInterval, minInterval, _config.TaskSwitcherRepeatIntervalMs);
                 }
 
                 double freqScale = GetLtFrequencyScale(currentInterval);
@@ -178,6 +178,18 @@ namespace JoyGlide
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Stretch a repeat time for the task switcher: a full push lands on
+        /// <paramref name="switcherFullPushMs"/> and lighter pushes keep their
+        /// proportion to it, so stick depth still sets the pace. Never speeds up.
+        /// </summary>
+        internal static double StretchForTaskSwitcher(double currentMs, double fullPushMs, double switcherFullPushMs)
+        {
+            if (switcherFullPushMs <= fullPushMs) return currentMs;
+            if (fullPushMs <= 0) return Math.Max(currentMs, switcherFullPushMs);
+            return currentMs * (switcherFullPushMs / fullPushMs);
         }
 
         private static Direction EvaluateDirection(double angle)

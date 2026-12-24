@@ -216,7 +216,7 @@ JoyGlide
 | `EnableLStickDynamicRepeat` | `true` | 動態調整:搖桿推得越深,延遲與間隔越接近最小值(反應越快)。 |
 | `LStickRepeatDelayMaxMs` | `400` | 動態模式下的「淺推」起始延遲上限。 |
 | `LStickRepeatIntervalMaxMs` | `400` | 動態模式下的「淺推」起始間隔上限。 |
-| `TaskSwitcherRepeatDelayMs` / `TaskSwitcherRepeatIntervalMs` | `450` / `280` | 工作檢視 (Win+Tab) 或 Alt+Tab 切換器開啟時,左搖桿重複延遲/間隔的下限 — 切換器每次移動都有動畫,重複太快會衝過頭。設為 `0` 關閉。 |
+| `TaskSwitcherRepeatDelayMs` / `TaskSwitcherRepeatIntervalMs` | `400` / `160` | 工作檢視 (Win+Tab) 或 Alt+Tab 切換器開啟時,左搖桿「推到底」的重複延遲/間隔 — 切換器每次移動都有動畫,一般速度會衝過頭。淺推時依相同比例放慢(例如一般為 100–250ms 時,這裡變成 160–400ms),所以推桿深淺仍可控制速度。設為 `0` 關閉。 |
 | `EnableTerminalStrictMode` | `true` | 終端機中改用更嚴格的閾值。 |
 | `TerminalStartAngleThresholdDegrees` | `15` | 終端機專用 `StartAngleThresholdDegrees`。 |
 | `TerminalKeepAngleThresholdDegrees` | `45` | 終端機專用 `KeepAngleThresholdDegrees`。 |

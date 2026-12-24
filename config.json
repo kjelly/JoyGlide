@@ -11,6 +11,8 @@
   "EnableLStickDynamicRepeat": true,
   "LStickRepeatIntervalMaxMs": 250,
   "LStickRepeatDelayMaxMs": 500,
+  "TaskSwitcherRepeatDelayMs": 400,
+  "TaskSwitcherRepeatIntervalMs": 160,
   "EnableTerminalStrictMode": true,
   "TerminalStartAngleThresholdDegrees": 10,
   "TerminalKeepAngleThresholdDegrees": 80,

@@ -28,9 +28,10 @@ namespace JoyGlide
         public int LStickRepeatIntervalMaxMs { get; set; } = 400;
         public int LStickRepeatDelayMaxMs { get; set; } = 400;
         // Task View (Win+Tab) / Alt+Tab animate every selection move, so the
-        // left stick repeats no faster than this while one is open. 0 = off.
-        public int TaskSwitcherRepeatDelayMs { get; set; } = 450;
-        public int TaskSwitcherRepeatIntervalMs { get; set; } = 280;
+        // left stick slows down while one is open: these are the full-push times, and
+        // lighter pushes stretch in proportion. 0 = off.
+        public int TaskSwitcherRepeatDelayMs { get; set; } = 400;
+        public int TaskSwitcherRepeatIntervalMs { get; set; } = 160;
         public bool EnableTerminalStrictMode { get; set; } = true;
         public double TerminalStartAngleThresholdDegrees { get; set; } = 15.0;
         public double TerminalKeepAngleThresholdDegrees { get; set; } = 45.0;
