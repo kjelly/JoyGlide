@@ -632,7 +632,7 @@ namespace JoyGlide
                 "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
                 "MouseScrollUp", "MouseScrollDown",
                 "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
-            };
+            }.Concat(CursorJump.Actions).ToArray();
 
             // ── Left-stick gesture map ──
             var lblL = new Label
@@ -1087,13 +1087,13 @@ namespace JoyGlide
             "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
             "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
         };
-        private static readonly string[] _actionOptionsFull =
+        private static readonly string[] _actionOptionsFull = new[]
         {
             "None", "KeyPress", "ComboPress",
             "MouseLeftClick", "MouseRightClick", "MouseMiddleClick",
             "MouseScrollUp", "MouseScrollDown",
             "ShowOSK", "ShowQuickActions", "CalibrateStick", "RunProcess",
-        };
+        }.Concat(CursorJump.Actions).ToArray();
 
         private TabPage BuildMappingsTab()
         {

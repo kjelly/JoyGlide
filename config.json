@@ -1295,6 +1295,91 @@
         "Arguments": "",
         "DoubleTapAction": null
       }
+    },
+    {
+      "Sequence": [
+        "Up",
+        "Left"
+      ],
+      "Action": {
+        "Action": "CursorToTopLeft",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "游標到左上",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Up",
+        "Right"
+      ],
+      "Action": {
+        "Action": "CursorToTopRight",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "游標到右上",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Down",
+        "Left"
+      ],
+      "Action": {
+        "Action": "CursorToBottomLeft",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "游標到左下",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Down",
+        "Right"
+      ],
+      "Action": {
+        "Action": "CursorToBottomRight",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "游標到右下",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Up",
+        "Down"
+      ],
+      "Action": {
+        "Action": "CursorToWindowCenter",
+        "VirtualKey": "",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "游標到視窗中央",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
     }
   ],
   "AppSpecificLeftStickGestureSequences": {},

@@ -64,6 +64,39 @@ namespace JoyGlide
             public int Bottom;
         }
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetCursorPos(int x, int y);
+
+        /// <summary>
+        /// Run a CursorTo* action: move the pointer to the centre of the focused
+        /// window, or to a 3×3 grid zone of the monitor that window is on.
+        /// </summary>
+        private static void JumpCursor(string action)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            Rectangle? window = null;
+            if (foreground != IntPtr.Zero && GetWindowRect(foreground, out RECT r))
+                window = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+
+            var screen = (foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen)
+                         ?? Screen.PrimaryScreen;
+            if (screen == null || !CursorJump.TryResolve(action, screen.Bounds, window, out Point target))
+                return;
+
+            if (!SetCursorPos(target.X, target.Y))
+            {
+                Log($"[CursorJump] {action}: SetCursorPos failed (error {Marshal.GetLastWin32Error()})");
+                return;
+            }
+            // The stick must continue from the new spot, not coast on old motion,
+            // and the OSK slowdown needs the new position.
+            _smoothedMoveX = 0.0;
+            _smoothedMoveY = 0.0;
+            _isInertiaActive = false;
+            RefreshCursorPos();
+            LogVerbose($"[CursorJump] {action} -> ({target.X}, {target.Y})");
+        }
+
         private static bool IsBorderlessFullscreen(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero) return false;
