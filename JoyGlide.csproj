@@ -23,8 +23,12 @@
     config.json is intentionally NOT copied to the output directory.  The live
     config is the single per-user file at %APPDATA%\JoyGlide\config.json (see
     Program.ConfigFilePath / EnsureConfigLocation).  The repo-root config.json
-    is only a default template / migration seed.
+    is the default template: it is embedded in the exe and written to that
+    location on first run, when no config exists yet.
   -->
+  <ItemGroup>
+    <EmbeddedResource Include="config.json" LogicalName="JoyGlide.DefaultConfig.json" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="JoyGlide.Tests" />

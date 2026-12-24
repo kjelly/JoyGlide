@@ -78,11 +78,10 @@
 
 1. 下載或編譯出 `JoyGlide.exe`。
 2. 把整個輸出資料夾(包含 `JoyGlide.exe`、`JoyGlide.dll` 與相依 DLL)放在任意目錄。
-3. (建議)把本專案根目錄的 `config.json` 複製到 `%APPDATA%\JoyGlide\config.json`。這是一份完整的範例設定,包含 Layer 2、搖桿手勢、程式群組與 35 項快速鍵選單。
-4. 雙擊 `JoyGlide.exe` 啟動 — 不會跳出主視窗,只會在系統匣出現圖示。
-5. 推動搖桿開始操作。
+3. 雙擊 `JoyGlide.exe` 啟動 — 不會跳出主視窗,只會在系統匣出現圖示。
+4. 推動搖桿開始操作。
 
-> 設定檔固定放在 `%APPDATA%\JoyGlide\config.json`,不論從哪個資料夾啟動都讀同一份。第一次啟動若該檔不存在,程式會先找執行檔旁或工作目錄的 `config.json` 複製過去;都找不到時使用一組精簡的內建預設(只有基本按鍵與 7 項快速鍵選單,沒有 Layer 2 對應)。
+> 設定檔固定放在 `%APPDATA%\JoyGlide\config.json`,不論從哪個資料夾啟動都讀同一份。第一次啟動若該檔不存在,程式會寫入內建的完整預設設定(與本專案根目錄的 `config.json` 相同,包含 Layer 2、搖桿手勢、程式群組與 35 項快速鍵選單);若執行檔旁或工作目錄已有舊版留下的 `config.json`,則改為搬移那一份。已存在的設定檔不會被覆寫。
 
 ---
 
@@ -94,8 +93,7 @@ cd <repo-root>          # 也就是包含 JoyGlide.csproj 的那個目錄
 dotnet build JoyGlide.csproj -c Release
 ```
 
-可執行檔會在 `bin/Release/JoyGlide.exe`。建置前會自動結束正在執行的 JoyGlide(否則檔案被鎖住無法覆寫);不想中斷使用中的程式時,加上 `-p:SkipKillJoyGlide=true` 並指定其他輸出資料夾,見[疑難排解](#效能監測與開發驗證)。專案根目錄的 `config.json` 不會被複製到輸出資料夾。
-
+可執行檔會在 `bin/Release/JoyGlide.exe`。專案根目錄的 `config.json` 會內嵌進執行檔,作為全新安裝的預設設定。建置前會自動結束正在執行的 JoyGlide(否則檔案被鎖住無法覆寫);不想中斷使用中的程式時,加上 `-p:SkipKillJoyGlide=true` 並指定其他輸出資料夾,見[疑難排解](#效能監測與開發驗證)。
 主要 NuGet 相依套件(已記錄在 `JoyGlide.csproj`):
 
 | 套件 | 用途 |
@@ -180,7 +178,7 @@ JoyGlide
 
 同一個資料夾還有 `config.learned.json`,存放程式自動學到的數值(搖桿漂移補償 `LStickDriftOffsetX/Y`、`RStickDriftOffsetX/Y` 與各輸入來源的搖桿行程),一般不需要手動編輯。
 
-> 任何缺失的欄位都會落入 `AppConfig.cs` 中的預設值 — 你只需要覆寫想調整的部分。下面各表的「預設」指的就是這個值;專案根目錄的範例 `config.json` 有些欄位設得不一樣。
+> 任何缺失的欄位都會落入 `AppConfig.cs` 中的預設值 — 你只需要覆寫想調整的部分。下面各表的「預設」指的就是這個值;全新安裝寫入的預設設定檔(即專案根目錄的 `config.json`,下文稱「範例設定檔」)有些欄位設得不一樣。
 
 ### 頂層切換與模式
 
@@ -331,8 +329,6 @@ JoyGlide
 | `RStickClick` | `ComboPress(Win+Tab)` | 工作檢視 (Win+Tab) |
 | `LT_Hard` | `None`(保留為佔位按鍵,可改派其他動作) | — |
 
-內建預設與上表相同,只是沒有 `Start`、`Back` 與 `LT_Hard`。
-
 > 本專案的設計原則(見 `AGENTS.md`):右搖桿永遠是滑鼠游標、`RB` 是滑鼠左鍵、`RT` 是滑鼠右鍵;按鍵配置盡量左右、上下對稱;會影響其他視窗的快捷鍵(`Alt+Tab`、音量等)只在全域定義,不在程式專用映射中覆寫。螢幕鍵盤可見時 `RT` 改為切換輸入法(`EnableOskRtSwitchInputMethod`)。
 
 ### 應用程式專用映射
@@ -367,7 +363,7 @@ JoyGlide
 }
 ```
 
-群組名稱可以用在 `AppSpecificMappings`、`AppSpecificLayer2Mappings`、各個 `AppSpecific*Gestures*` 與 `SmoothScrollExcludedProcesses`。同一個按鍵若處理序本身和群組都有設定,以處理序為準。內建預設沒有任何群組;範例設定檔定義了 `browser`、`terminal`、`texteditor` 三組,設定視窗的「程式群組」分頁可以編輯。
+群組名稱可以用在 `AppSpecificMappings`、`AppSpecificLayer2Mappings`、各個 `AppSpecific*Gestures*` 與 `SmoothScrollExcludedProcesses`。同一個按鍵若處理序本身和群組都有設定,以處理序為準。範例設定檔定義了 `browser`、`terminal`、`texteditor` 三組,設定視窗的「程式群組」分頁可以編輯。
 
 ### Layer 2 (`LB` 長按)
 
@@ -390,7 +386,7 @@ JoyGlide
 }
 ```
 
-範例設定檔的全域 Layer 2:`A/B/X/Y` = 貼上 / 關閉視窗 / 剪下 / 複製;十字鍵左右 = 上一個 / 下一個視窗(`Alt+Shift+Tab` / `Alt+Tab`),上下 = 最大化 / 最小化視窗;斜向 = `PageUp` / `PageDown` / 復原 / 重做。內建預設沒有任何 Layer 2 對應。
+範例設定檔的全域 Layer 2:`A/B/X/Y` = 貼上 / 關閉視窗 / 剪下 / 複製;十字鍵左右 = 上一個 / 下一個視窗(`Alt+Shift+Tab` / `Alt+Tab`),上下 = 最大化 / 最小化視窗;斜向 = `PageUp` / `PageDown` / 復原 / 重做。
 
 `AppSpecificLayer2Mappings` 與 `AppSpecificMappings` 用法相同(同樣接受群組名稱)。範例設定檔為 `terminal`、`browser`、`texteditor` 群組與 `tabby` 提供專用的 Layer 2 快捷鍵。
 
@@ -422,7 +418,7 @@ JoyGlide
 
 ### 快速鍵選單 `QuickActions`
 
-`LB` 短按會開啟中央彈窗,以格狀排列 `QuickActions` 陣列中的所有項目(最多 5 欄,列數隨項目數增加)。用十字鍵或左搖桿上下左右選擇、`A` 確認、`B` 取消。內建預設有 7 項;範例設定檔有 35 項,涵蓋虛擬鍵盤、剪貼簿、截圖、視窗操作、功能鍵 `F1`–`F12` 等。項目多時移動距離較長,建議把常用的排在前面。
+`LB` 短按會開啟中央彈窗,以格狀排列 `QuickActions` 陣列中的所有項目(最多 5 欄,列數隨項目數增加)。用十字鍵或左搖桿上下左右選擇、`A` 確認、`B` 取消。範例設定檔有 35 項,涵蓋虛擬鍵盤、剪貼簿、截圖、視窗操作、功能鍵 `F1`–`F12` 等。項目多時移動距離較長,建議把常用的排在前面。
 
 `AppSpecificQuickActions` 會在特定應用的選單後面追加項目(預設為空)。
 
@@ -439,7 +435,7 @@ JoyGlide
 | `CursorToWindowCenter` | 把游標直接移到目前視窗（在螢幕上可見部分）的中央；沒有視窗時移到螢幕中央。 |
 | `CursorToTopLeft` / `CursorToTop` / `CursorToTopRight` / `CursorToLeft` / `CursorToCenter` / `CursorToRight` / `CursorToBottomLeft` / `CursorToBottom` / `CursorToBottomRight` | 把螢幕分成 3×3 九宮格，游標直接跳到該格的中央。多螢幕時以目前視窗所在的螢幕為準。 |
 
-游標跳躍的用途是長距離移動時先跳到大致位置，再用右搖桿微調。這些動作不需要參數，可以綁在 Layer 2 按鍵、搖桿手勢或快速鍵選單；內建預設沒有綁定，範例設定檔把四個角落、視窗中央與按鍵一覽綁在右搖桿多段手勢上（見[搖桿手勢](#搖桿手勢)）。
+游標跳躍的用途是長距離移動時先跳到大致位置，再用右搖桿微調。這些動作不需要參數，可以綁在 Layer 2 按鍵、搖桿手勢或快速鍵選單；範例設定檔把四個角落、視窗中央與按鍵一覽綁在右搖桿多段手勢上（見[搖桿手勢](#搖桿手勢)）。
 
 ### 全螢幕白名單與應用專用模式
 
