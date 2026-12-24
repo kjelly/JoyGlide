@@ -397,6 +397,14 @@ namespace JoyGlide
                 (decimal)_draft.OskCursorEdgePaddingPx,
                 v => { _draft.OskCursorEdgePaddingPx = (int)v; });
 
+            // ── Status toast ──
+            var chkStatusToast = new CheckBox { Text = "映射暫停／恢復時在螢幕上方顯示提示 (ShowStatusToast)", AutoSize = true };
+            chkStatusToast.Checked = _draft.ShowStatusToast;
+            chkStatusToast.CheckedChanged += (_, _) =>
+            { _draft.ShowStatusToast = chkStatusToast.Checked; };
+            t.Controls.Add(chkStatusToast, 0, r); r++;
+            t.SetColumnSpan(chkStatusToast, 2);
+
             // ── Smooth scrolling ──
             var chkSmoothScroll = new CheckBox { Text = "平滑捲動：小步距、按住漸進加速 (SmoothScroll)", AutoSize = true };
             chkSmoothScroll.Checked = _draft.EnableSmoothScroll;

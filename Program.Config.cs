@@ -446,6 +446,7 @@ namespace JoyGlide
             // gesture maps in config.json never reached _config and never fired).
             config.EnableStickGestures = source.EnableStickGestures;
             config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
+            config.ShowStatusToast = source.ShowStatusToast;
             config.GestureStartThreshold = source.GestureStartThreshold;
             config.GestureReleaseThreshold = source.GestureReleaseThreshold;
 

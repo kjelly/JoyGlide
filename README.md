@@ -147,6 +147,7 @@ Stick Snap Helper
 | `KeyMode` | `"ArrowKeys" \| "WASD"` | `"ArrowKeys"` | 左搖桿映射成 `↑↓←→` 或 `WASD`。可從系統匣選單切換。 |
 | `ControlHardwareMode` | bool | `true` | 是否主動把 ROG Ally 切到 Gamepad(1) / Desktop(3) 硬體模式;當虛擬鍵盤或受控應用(如 `tabtip`)前景時強制回 Gamepad,避免硬體搖桿直接被吃掉。 |
 | `EnableStartBackToggle` | bool | `false` | 啟用 `Start+Back` 0.8 秒長按切換 Active/手動暫停。 |
+| `ShowStatusToast` | bool | `true` | 映射暫停、恢復或切到僅游標模式時，在螢幕上方短暫顯示提示（例如進入遊戲時顯示「映射已暫停」）。提示不會搶走焦點，也不會擋住點擊。 |
 | `EnableLeftStickMapping` | bool | `true` | 關閉後左搖桿不再送出方向鍵。 |
 | `EnableRightStickMouse` | bool | `true` | 關閉後右搖桿不再移動滑鼠。 |
 | `EnableButtonMappings` | bool | `true` | 關閉後所有按鍵映射失效,僅保留 `ShowQuickActions` 永遠可用。 |

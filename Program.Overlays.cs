@@ -15,6 +15,39 @@ namespace JoyGlide
 {
     partial class Program
     {
+        private static readonly StatusToastTracker _statusToastTracker = new();
+        private static StatusToastOverlay? _statusToastOverlay;
+
+        /// <summary>
+        /// Show a short on-screen note when mapping pauses, resumes or drops to
+        /// pointer-only. Called every poll with the state UpdateMappingStatus just stored.
+        /// </summary>
+        private static void UpdateStatusToast(string activeProcess, long nowMs)
+        {
+            var key = new StatusToastKey(StatusToast.KindOf(_mappingActive, _pointerOnly), _manualSuspend);
+            if (!_statusToastTracker.Update(key, nowMs)) return;
+            if (!_config.ShowStatusToast) return;
+
+            var message = StatusToast.Describe(key, activeProcess, _config.EnableStartBackToggle);
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    IntPtr foreground = GetForegroundWindow();
+                    var screen = (foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen)
+                                 ?? Screen.PrimaryScreen;
+                    if (screen == null) return;
+                    if (_statusToastOverlay == null || _statusToastOverlay.IsDisposed)
+                        _statusToastOverlay = new StatusToastOverlay();
+                    _statusToastOverlay.ShowMessage(message, screen.Bounds);
+                }
+                catch (Exception ex)
+                {
+                    Log($"[UI] Error showing status toast: {ex.Message}");
+                }
+            }, null);
+        }
+
         private static void ShowL2HintOverlay()
         {
             _uiSyncContext?.Post(_ =>

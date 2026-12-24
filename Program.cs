@@ -1045,6 +1045,7 @@ namespace JoyGlide
 
                         UpdateMappingStatus(activeProcess, isOskVisible, scope.MapsInput(),
                             resolvedMode, scope == MappingScope.Pointer);
+                        UpdateStatusToast(activeProcess, pollTickMs);
 
                         // Close menus when entering game/suspended mode. Input
                         // and Layer 2 cleanup runs through ReleaseAllButtons below.
