@@ -152,6 +152,20 @@ namespace JoyGlide
             SendInput(2, inputs, Marshal.SizeOf<INPUT>());
         }
 
+        /// <summary>Type a piece of text into the focused window (the TypeText action).</summary>
+        internal static void TypeText(string? text)
+        {
+            foreach (var step in TextTyping.Steps(text))
+            {
+                if (step.Key != 0)
+                {
+                    SendKeyEvent(step.Key, false, false);
+                    SendKeyEvent(step.Key, false, true);
+                }
+                else SendUnicodeChar(step.Character);
+            }
+        }
+
         public static void MoveMouse(int deltaX, int deltaY)
         {
             Program.LogVerbose($"[MoveMouse] dx={deltaX} dy={deltaY}");

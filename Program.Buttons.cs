@@ -572,6 +572,15 @@ namespace JoyGlide
             {
                 if (isPressed) JumpCursor(mapping.Action);
             }
+            else if (mapping.Action.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (isPressed && !string.IsNullOrEmpty(mapping.Text))
+                {
+                    // Text content is never logged: it may be personal.
+                    Log($"[TypeText] Typing {mapping.Text.Length} characters.");
+                    InputSimulator.TypeText(mapping.Text);
+                }
+            }
             else if (mapping.Action.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
             {
                 if (isPressed && !string.IsNullOrWhiteSpace(mapping.Path))

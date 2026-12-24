@@ -22,6 +22,11 @@ namespace JoyGlide
         public string Path { get; set; } = "";
         public string Arguments { get; set; } = "";
 
+        // TypeText: the text to type into the focused window. Left out of the
+        // JSON for every other action.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Text { get; set; } = null;
+
         // Optional action triggered when this button is double-tapped (< 400 ms between presses).
         // If null, double-tap behaves the same as single press.
         public ButtonAction? DoubleTapAction { get; set; } = null;

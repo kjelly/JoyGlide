@@ -646,7 +646,7 @@ namespace JoyGlide
                 "None", "KeyPress", "ComboPress",
                 "MouseLeftClick", "MouseRightClick", "MouseMiddleClick", DragLock.ActionName,
                 "MouseScrollUp", "MouseScrollDown",
-                "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
+                "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", TextTyping.ActionName, "RunProcess",
             }.Concat(CursorJump.Actions).ToArray();
 
             // ── Left-stick gesture map ──
@@ -695,6 +695,7 @@ namespace JoyGlide
                        "搖桿恢復原本的行為。「參數」欄位的填法：\n" +
                        "  KeyPress：按鍵名稱（例如 Enter、A、Tab）\n" +
                        "  ComboPress：以 + 連接（例如 Ctrl+C、Alt+F4）\n" +
+                       "  TypeText：要輸入的文字（\\n 代表換行、\\t 代表 Tab）\n" +
                        "  RunProcess：執行檔的完整路徑。",
                 AutoSize = true,
                 MaximumSize = new Size(440, 0),
@@ -747,7 +748,9 @@ namespace JoyGlide
                 if (dict.TryGetValue(dir, out var existing))
                 {
                     currentAction = string.IsNullOrEmpty(existing.Action) ? "None" : existing.Action;
-                    if (!string.IsNullOrEmpty(existing.Label)) currentArg = existing.Label;
+                    if (TextTyping.ActionName.Equals(existing.Action, StringComparison.OrdinalIgnoreCase))
+                        currentArg = TextTyping.Escape(existing.Text);
+                    else if (!string.IsNullOrEmpty(existing.Label)) currentArg = existing.Label;
                     else if (!string.IsNullOrEmpty(existing.VirtualKey)) currentArg = existing.VirtualKey;
                     else if (existing.ParsedVirtualKeys != null && existing.ParsedVirtualKeys.Count > 0)
                     {
@@ -774,6 +777,11 @@ namespace JoyGlide
                     {
                         ParseGestureKeyArgument(act, txt.Text);
                     }
+                    else if (a.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        act.Text = TextTyping.Unescape(act.Label);
+                        act.Label = TextTyping.DefaultLabel(act.Text);
+                    }
                     else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
                     {
                         act.Path = txt.Text;
@@ -788,6 +796,11 @@ namespace JoyGlide
                         a.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
                     {
                         ParseGestureKeyArgument(act, txt.Text);
+                    }
+                    else if (a.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        act.Text = TextTyping.Unescape(act.Label);
+                        act.Label = TextTyping.DefaultLabel(act.Text);
                     }
                     else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
                     {
@@ -879,6 +892,11 @@ namespace JoyGlide
                 if (a.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
                     ParseGestureKeyArgument(act, txtArg.Text);
+                else if (a.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase))
+                {
+                    act.Text = TextTyping.Unescape(act.Label);
+                    act.Label = TextTyping.DefaultLabel(act.Text);
+                }
                 else if (a.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
                     act.Path = txtArg.Text;
                 list.Add(new StickGestureSequence { Sequence = seq, Action = act });
@@ -1138,7 +1156,7 @@ namespace JoyGlide
             "None", "KeyPress", "ComboPress",
             "MouseLeftClick", "MouseRightClick", "MouseMiddleClick", DragLock.ActionName,
             "MouseScrollUp", "MouseScrollDown",
-            "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", "RunProcess",
+            "ShowOSK", "ShowQuickActions", KeyOverview.ActionName, "CalibrateStick", TextTyping.ActionName, "RunProcess",
         }.Concat(CursorJump.Actions).ToArray();
 
         private TabPage BuildMappingsTab()
@@ -1493,6 +1511,13 @@ namespace JoyGlide
                 ba.VirtualKey = txt;
                 ba.Label = txt;
             }
+            else if (action.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase))
+            {
+                // Untrimmed: leading or trailing spaces may be wanted in the text.
+                if (string.IsNullOrEmpty(text)) return null;
+                ba.Text = TextTyping.Unescape(text);
+                ba.Label = TextTyping.DefaultLabel(ba.Text);
+            }
             else if (action.Equals("RunProcess", StringComparison.OrdinalIgnoreCase))
             {
                 ba.Path = txt;
@@ -1512,6 +1537,7 @@ namespace JoyGlide
             if (a == null) return "";
             string act = a.Action ?? "";
             if (act.Equals("RunProcess", StringComparison.OrdinalIgnoreCase)) return a.Path ?? "";
+            if (act.Equals(TextTyping.ActionName, StringComparison.OrdinalIgnoreCase)) return TextTyping.Escape(a.Text);
             if (act.Equals("KeyPress", StringComparison.OrdinalIgnoreCase) &&
                 !string.IsNullOrEmpty(a.VirtualKey) && !IsNumericToken(a.VirtualKey))
                 return a.VirtualKey;
