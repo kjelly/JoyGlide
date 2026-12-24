@@ -615,6 +615,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | 檔案 | 用途 |
 |---|---|
 | `Program.cs` | 共用狀態欄位、`Main`、看門狗、主輪詢迴圈 `PollControllerLoop`。以下 `Program.*.cs` 都是同一個 `partial class Program`。 |
+| `Program.PollLoop.cs` | 輪詢迴圈每一輪的各個步驟:讀取各類手把、偵測設定檔變更、Start+Back 切換、完整映射、按鍵重複、定期存檔。 |
 | `Program.Config.cs` | 預設設定、合併與遷移、`config.json` / `config.learned.json` 讀寫、搖桿校準器。 |
 | `Program.Buttons.cs` | 按鍵處理、Layer 2、Game Mode 組合鍵、`ExecuteButtonAction`、釋放所有按鍵。 |
 | `Program.KeyParsing.cs` | 把設定檔中的按鍵名稱解析成虛擬鍵碼。 |
