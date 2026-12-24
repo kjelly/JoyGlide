@@ -119,6 +119,32 @@ namespace JoyGlide
                 SettingsForm.ShowModal();
             }));
 
+            // Start at sign-in: a shortcut in the user's Startup folder.
+            var startupItem = new ToolStripMenuItem("登入 Windows 時自動啟動");
+            startupItem.Click += (s, e) =>
+            {
+                string? exe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exe)) return;
+                bool enable = !startupItem.Checked;
+                try
+                {
+                    StartupShortcut.SetForCurrentUser(exe, enable);
+                    Program.Log($"[Tray] Start at sign-in {(enable ? "enabled" : "disabled")} for \"{exe}\".");
+                }
+                catch (Exception ex)
+                {
+                    Program.Log($"[Tray] Could not change start at sign-in: {ex.Message}");
+                    _trayIcon?.ShowBalloonTip(4000, "JoyGlide", "無法變更自動啟動設定：" + ex.Message, ToolTipIcon.Warning);
+                }
+            };
+            _contextMenu.Opening += (s, e) =>
+            {
+                string? exe = Environment.ProcessPath;
+                try { startupItem.Checked = !string.IsNullOrEmpty(exe) && StartupShortcut.IsEnabledForCurrentUser(exe); }
+                catch { startupItem.Checked = false; }
+            };
+            _contextMenu.Items.Add(startupItem);
+
             // Restart as admin (only shown when not already elevated)
             if (!Program.IsRunningAsAdmin())
             {

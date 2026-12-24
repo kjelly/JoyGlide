@@ -136,6 +136,7 @@ JoyGlide
 - **重新校正陀螺儀** — 把手把靜置,重新取得陀螺儀的靜止偏移。
 - **重置搖桿範圍校準** — 清除已學到的搖桿最大行程。
 - **設定...** — 開啟設定視窗。
+- **登入 Windows 時自動啟動** — 勾選後會在「啟動」資料夾(`shell:startup`)建立 JoyGlide 的捷徑,取消勾選則刪除。資料夾裡任何指向目前這個 `JoyGlide.exe` 的捷徑都算數,所以自己手動放的捷徑也會顯示為已勾選,取消時一併移除。在工作管理員把它停用時會顯示為未勾選,重新勾選即可恢復。
 - **以系統管理員身分重新啟動** — 只在尚未提升權限時出現。要操作以系統管理員身分執行的視窗時需要。
 - **結束程式** — 釋放所有按鍵,卸載鉤子,離開。
 
@@ -452,7 +453,7 @@ JoyGlide
 
 ### ROG Xbox Ally X 開機進入 Xbox 模式
 
-1. 確認 Windows「設定 → 應用程式 → 啟動」已有 JoyGlide。若沒有，把正式版 `JoyGlide.exe` 的捷徑放進 `shell:startup`。
+1. 確認 Windows「設定 → 應用程式 → 啟動」已有 JoyGlide。若沒有，在系統匣選單勾選「登入 Windows 時自動啟動」。
 2. 在「設定 → 遊戲 → XBOX 模式」選擇 Xbox 為主畫面應用程式，開啟「啟動時進入 XBOX 模式」。
 3. 點選同頁的「啟動應用程式」，把 JoyGlide 設為「登入時啟動」。選「退出桌面時啟動」會延至第一次進入 Windows 桌面。詳見 [Microsoft 的啟動說明](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience)。
 4. 保留 JoyGlide 的 `Auto` 模式，讓內建控制器提供原生手把訊號。避免同時在其他工具啟用搖桿轉滑鼠。
