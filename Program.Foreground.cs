@@ -95,6 +95,7 @@ namespace JoyGlide
             _isInertiaActive = false;
             RefreshCursorPos();
             LogVerbose($"[CursorJump] {action} -> ({target.X}, {target.Y})");
+            if (_config.ShowCursorJumpRing) ShowCursorJumpRing(target);
         }
 
         private static bool IsBorderlessFullscreen(IntPtr hwnd)

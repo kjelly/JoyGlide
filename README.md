@@ -192,6 +192,7 @@ JoyGlide
 | `ControlHardwareMode` | bool | `true` | 是否主動把 ROG Ally 切到 Gamepad(1) / Desktop(3) 硬體模式;當虛擬鍵盤或受控應用(如 `tabtip`)前景時強制回 Gamepad,避免硬體搖桿直接被吃掉。 |
 | `EnableStartBackToggle` | bool | `true` | 啟用 `Start+Back` 0.8 秒長按切換 Active/手動暫停。 |
 | `ShowStatusToast` | bool | `true` | 映射暫停、恢復或切到僅游標模式時，在螢幕上方短暫顯示提示（例如進入遊戲時顯示「映射已暫停」）。提示不會搶走焦點，也不會擋住點擊。 |
+| `ShowCursorJumpRing` | bool | `true` | 游標跳躍後，在落點顯示一個約半秒、由大縮小收向游標的藍色圓圈，方便一眼找到游標。圓圈不搶焦點、不擋點擊。 |
 | `EnableLeftStickMapping` | bool | `true` | 關閉後左搖桿不再送出方向鍵。 |
 | `EnableRightStickMouse` | bool | `true` | 關閉後右搖桿不再移動滑鼠。 |
 | `EnableButtonMappings` | bool | `true` | 關閉後所有按鍵映射失效,僅保留 `ShowQuickActions` 永遠可用。 |
@@ -440,7 +441,7 @@ JoyGlide
 
 `MouseDragLock`（拖曳鎖定）也可以放在這裡或綁在 Layer 2 按鍵、搖桿手勢上。範例設定檔把它綁在 `LB`+`RB`。觸發後滑鼠左鍵會保持按住，螢幕上方顯示「拖曳鎖定」；用右搖桿把東西拖到目的地後，按一下 `RB` 或再觸發一次就會放開。也可以先按住 `RB` 開始拖曳、觸發鎖定後再放開 `RB`。映射暫停、開啟快速鍵選單或切到遊戲時會自動放開，左鍵不會卡住。
 
-游標跳躍的用途是長距離移動時先跳到大致位置，再用右搖桿微調。這些動作不需要參數，可以綁在 Layer 2 按鍵、搖桿手勢或快速鍵選單；範例設定檔把四個角落、視窗中央與按鍵一覽綁在右搖桿多段手勢上（見[搖桿手勢](#搖桿手勢)）。
+游標跳躍的用途是長距離移動時先跳到大致位置，再用右搖桿微調。跳躍後落點會出現一個收向游標的提示圈（`ShowCursorJumpRing`）。這些動作不需要參數，可以綁在 Layer 2 按鍵、搖桿手勢或快速鍵選單；範例設定檔把四個角落、視窗中央與按鍵一覽綁在右搖桿多段手勢上（見[搖桿手勢](#搖桿手勢)）。
 
 ### 全螢幕白名單與應用專用模式
 

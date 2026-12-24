@@ -447,6 +447,7 @@ namespace JoyGlide
             config.EnableStickGestures = source.EnableStickGestures;
             config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
             config.ShowStatusToast = source.ShowStatusToast;
+            config.ShowCursorJumpRing = source.ShowCursorJumpRing;
             config.GestureStartThreshold = source.GestureStartThreshold;
             config.GestureReleaseThreshold = source.GestureReleaseThreshold;
 

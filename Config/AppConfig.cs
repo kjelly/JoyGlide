@@ -196,6 +196,8 @@ namespace JoyGlide
         // Briefly show "映射已暫停 / 已啟用" at the top of the screen when mapping
         // pauses or resumes (entering a game, the Xbox app, Start+Back…).
         public bool ShowStatusToast { get; set; } = true;
+        // After a cursor jump, a ring closes in on the pointer so it is easy to find.
+        public bool ShowCursorJumpRing { get; set; } = true;
 
         // Per-stick gesture maps.  Key = Direction (Up/Down/Left/Right),
         // Value = ButtonAction executed when that single-segment gesture

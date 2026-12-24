@@ -52,6 +52,26 @@ namespace JoyGlide
             }, null);
         }
 
+        private static CursorJumpRingOverlay? _cursorJumpRingOverlay;
+
+        /// <summary>Play the "here is the pointer" ring around a cursor-jump target.</summary>
+        private static void ShowCursorJumpRing(Point cursor)
+        {
+            _uiSyncContext?.Post(_ =>
+            {
+                try
+                {
+                    if (_cursorJumpRingOverlay == null || _cursorJumpRingOverlay.IsDisposed)
+                        _cursorJumpRingOverlay = new CursorJumpRingOverlay();
+                    _cursorJumpRingOverlay.Play(cursor);
+                }
+                catch (Exception ex)
+                {
+                    Log($"[UI] Error showing cursor jump ring: {ex.Message}");
+                }
+            }, null);
+        }
+
         private static KeyOverviewOverlay? _keyOverviewOverlay;
 
         /// <summary>

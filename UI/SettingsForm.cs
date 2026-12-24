@@ -405,6 +405,13 @@ namespace JoyGlide
             t.Controls.Add(chkStatusToast, 0, r); r++;
             t.SetColumnSpan(chkStatusToast, 2);
 
+            var chkJumpRing = new CheckBox { Text = "游標跳躍後在落點顯示提示圈 (ShowCursorJumpRing)", AutoSize = true };
+            chkJumpRing.Checked = _draft.ShowCursorJumpRing;
+            chkJumpRing.CheckedChanged += (_, _) =>
+            { _draft.ShowCursorJumpRing = chkJumpRing.Checked; };
+            t.Controls.Add(chkJumpRing, 0, r); r++;
+            t.SetColumnSpan(chkJumpRing, 2);
+
             // ── Smooth scrolling ──
             var chkSmoothScroll = new CheckBox { Text = "平滑捲動：小步距、按住漸進加速 (SmoothScroll)", AutoSize = true };
             chkSmoothScroll.Checked = _draft.EnableSmoothScroll;
