@@ -149,6 +149,7 @@ namespace JoyGlide
 
             Log($"[PollLoop] State changed: MappingActive={_mappingActive}->{mappingActive}, ResolvedMode={_lastResolvedMode}->{resolvedMode}, ActiveProcess='{_lastActiveProcess}'->'{activeProcess}' (OskVisible={oskVisible}, PointerOnly={pointerOnly})");
             if (_lastActiveProcess != activeProcess) HideKeyOverviewIfStale(activeProcess);
+            if (!KeyOverview.IsShellProcess(activeProcess)) _lastUserProcess = activeProcess.ToLowerInvariant();
             _pointerOnly = pointerOnly;
             _mappingActive = mappingActive;
             _lastResolvedMode = resolvedMode;

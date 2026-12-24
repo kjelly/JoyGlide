@@ -78,9 +78,18 @@ namespace JoyGlide
         /// Show the cheat sheet of every mapping in effect for the focused
         /// program, or close it if it is already up.
         /// </summary>
-        private static void ToggleKeyOverview()
+        /// <summary>The last program in front that was not the shell or JoyGlide itself.</summary>
+        private static volatile string _lastUserProcess = "";
+
+        /// <summary>
+        /// Tray menu entry: the tray menu itself has focus at this point, so
+        /// describe the program the user was in before opening it.
+        /// </summary>
+        internal static void ToggleKeyOverviewFromTray() => ToggleKeyOverview(_lastUserProcess);
+
+        private static void ToggleKeyOverview(string? forProcess = null)
         {
-            string process = GetActiveProcessName().ToLowerInvariant();
+            string process = forProcess ?? GetActiveProcessName().ToLowerInvariant();
             _uiSyncContext?.Post(_ =>
             {
                 try
@@ -114,7 +123,8 @@ namespace JoyGlide
         /// <summary>Close the cheat sheet once focus has moved to another program: its content is stale.</summary>
         private static void HideKeyOverviewIfStale(string activeProcess)
         {
-            if (_keyOverviewOverlay == null) return;
+            // Passing through the taskbar or the tray menu is not a change of program.
+            if (_keyOverviewOverlay == null || KeyOverview.IsShellProcess(activeProcess)) return;
             _uiSyncContext?.Post(_ =>
             {
                 var overlay = _keyOverviewOverlay;

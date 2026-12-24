@@ -25,6 +25,28 @@ namespace JoyGlide
     {
         internal const string ActionName = "ShowKeyOverview";
 
+        /// <summary>
+        /// Whether focus on <paramref name="process"/> is just the desktop shell
+        /// or JoyGlide's own tray menu rather than a program the user works in.
+        /// Opening the sheet from the tray must describe the program used before
+        /// the click, and passing through the taskbar must not close the sheet.
+        /// </summary>
+        internal static bool IsShellProcess(string? process)
+        {
+            if (string.IsNullOrWhiteSpace(process)) return true;
+            switch (process.Trim().ToLowerInvariant())
+            {
+                case "explorer":
+                case "joyglide":
+                case "shellexperiencehost":
+                case "startmenuexperiencehost":
+                case "searchhost":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private static readonly string[] Buttons =
             { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LStickClick", "RStickClick" };
 

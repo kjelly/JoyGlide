@@ -114,6 +114,8 @@ namespace JoyGlide
 
             _contextMenu.Items.Add(new ToolStripSeparator());
 
+            _contextMenu.Items.Add(new ToolStripMenuItem("按鍵一覽", null, (s, e) => Program.ToggleKeyOverviewFromTray()));
+
             _contextMenu.Items.Add(new ToolStripMenuItem("設定...", null, (s, e) =>
             {
                 SettingsForm.ShowModal();

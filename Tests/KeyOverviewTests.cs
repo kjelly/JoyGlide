@@ -122,4 +122,17 @@ public class KeyOverviewTests
         Assert.Contains(buttons.Items, i => i.Key == "RB");
         Assert.Contains(buttons.Items, i => i.Key == "RT");
     }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(null, true)]
+    [InlineData("explorer", true)]
+    [InlineData("JoyGlide", true)]
+    [InlineData("ShellExperienceHost", true)]
+    [InlineData("chrome", false)]
+    [InlineData("windowsterminal", false)]
+    public void ShellProcesses_AreNotProgramsTheUserWorksIn(string? process, bool shell)
+    {
+        Assert.Equal(shell, KeyOverview.IsShellProcess(process));
+    }
 }
