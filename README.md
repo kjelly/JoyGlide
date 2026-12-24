@@ -409,6 +409,7 @@ JoyGlide
 | `ShowStickGestureOverlay` | `true` | 是否顯示手勢提示面板。 |
 | `GestureStartThreshold` | `20000` | 搖桿推出多遠(0–32767)才算開始一段筆畫。 |
 | `GestureReleaseThreshold` | `12000` | 搖桿回到多近才算放回中心、送出手勢。應小於上一項。 |
+| `GestureReversalDwellMs` | `300` | 反向手勢(如 `Down, Up`)穿過中心時最多可停留的毫秒數。只在目前筆畫有綁定反向的後續時生效;此時單獨推該方向會晚這麼久才送出。 |
 | `LeftStickGestures` / `RightStickGestures` | — | 單向手勢:`方向 → 動作`,方向為 `Up`、`Down`、`Left`、`Right`。 |
 | `LeftStickGestureSequences` / `RightStickGestureSequences` | `[]` | 多段手勢的清單,每項有 `Sequence`(方向陣列)與 `Action`。 |
 | `AppSpecificLeftStickGestures` / `AppSpecificRightStickGestures` | `{}` | 依處理序或群組覆寫單向手勢。 |

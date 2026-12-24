@@ -196,6 +196,12 @@ namespace JoyGlide
         // to provide hysteresis and avoid flicker commits.
         public int GestureReleaseThreshold { get; set; } = 12000;
 
+        // How long (ms) a stroke may rest near the centre while it reverses
+        // (e.g. Down then Up) before it is committed as it stands.  Only
+        // applies while a reversing sequence is bound for the stroke so far;
+        // a single stroke in such a direction commits this much later.
+        public int GestureReversalDwellMs { get; set; } = 300;
+
         // Visual stick gesture overlay (set false to hide the on-screen pad).
         public bool ShowStickGestureOverlay { get; set; } = true;
         // Briefly show "映射已暫停 / 已啟用" at the top of the screen when mapping

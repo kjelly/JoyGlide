@@ -36,6 +36,78 @@ namespace JoyGlide
             }
         }
 
+        private static bool IsHorizontal(Direction d) => d == Direction.Left || d == Direction.Right;
+
+        private static Direction OppositeDirection(Direction d) => d switch
+        {
+            Direction.Up => Direction.Down,
+            Direction.Down => Direction.Up,
+            Direction.Left => Direction.Right,
+            Direction.Right => Direction.Left,
+            _ => Direction.None,
+        };
+
+        /// <summary>
+        /// Direction of the segment the stick is drawing, given the previous
+        /// segment <paramref name="prev"/>.  A turn onto the other axis only
+        /// counts once that axis clearly dominates, so a straight diagonal
+        /// push does not flicker between two directions at the 45° boundary.
+        /// </summary>
+        private static Direction GetSegmentDirection(Direction prev, double nx, double ny)
+        {
+            const double turnDominance = 1.25;
+
+            Direction raw = GetDominantGestureDirection(nx, ny);
+            if (raw == Direction.None || prev == Direction.None || raw == prev) return raw;
+            if (IsHorizontal(raw) == IsHorizontal(prev)) return raw; // reversal on the same axis
+
+            double prevAxis = IsHorizontal(prev) ? Math.Abs(nx) : Math.Abs(ny);
+            double newAxis = IsHorizontal(prev) ? Math.Abs(ny) : Math.Abs(nx);
+            return newAxis >= prevAxis * turnDominance ? raw : prev;
+        }
+
+        /// <summary>
+        /// True if some bound sequence continues <paramref name="seq"/> with a
+        /// reversal of its last direction (e.g. seq = [Up] and [Up, Down] is
+        /// bound).  Such a stroke has to cross the centre without committing.
+        /// </summary>
+        private static bool HasReversalContinuation(StickGestureOverlay.Stick stick, List<Direction> seq)
+        {
+            if (seq.Count == 0) return false;
+            Direction next = OppositeDirection(seq[seq.Count - 1]);
+
+            bool left = stick == StickGestureOverlay.Stick.Left;
+            var list = left ? _config.LeftStickGestureSequences : _config.RightStickGestureSequences;
+            var appLists = left ? _config.AppSpecificLeftStickGestureSequences
+                                : _config.AppSpecificRightStickGestureSequences;
+
+            if (ContinuesWith(list, seq, next)) return true;
+            if (appLists == null || appLists.Count == 0) return false;
+
+            foreach (var key in GetScopeKeys(GetActiveProcessName().ToLower()))
+                if (appLists.TryGetValue(key, out var appList) && ContinuesWith(appList, seq, next))
+                    return true;
+            return false;
+        }
+
+        private static bool ContinuesWith(List<StickGestureSequence>? list, List<Direction> seq, Direction next)
+        {
+            if (list == null) return false;
+            foreach (var binding in list)
+            {
+                var s = binding?.Sequence;
+                if (s == null || binding!.Action == null || s.Count <= seq.Count) continue;
+                if (s[seq.Count] != next) continue;
+                bool same = true;
+                for (int i = 0; i < seq.Count; i++)
+                {
+                    if (s[i] != seq[i]) { same = false; break; }
+                }
+                if (same) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Look up the ButtonAction bound to <paramref name="dir"/> for
         /// <paramref name="stick"/> in the active app, falling back to the
@@ -152,11 +224,23 @@ namespace JoyGlide
             const int baseDeadzone = 8000;
             if (mag < baseDeadzone)
             {
-                st.ReleaseGate.Reset();
                 if (st.Phase == GesturePhase.Active)
                 {
+                    // A stroke that may reverse (e.g. Up then Down) has to pass
+                    // through the centre, so give it a moment before committing.
+                    long dwell = HasReversalContinuation(which, st.Sequence) ? _config.GestureReversalDwellMs : 0;
+                    if (!st.ReleaseGate.ShouldCommit(mag, baseDeadzone, _config.GestureReleaseThreshold,
+                            Environment.TickCount64, dwell))
+                    {
+                        st.CurrentDir = Direction.None;
+                        st.LastNx = 0f;
+                        st.LastNy = 0f;
+                        PushOverlayStrokeUpdate(which, 0f, 0f, Direction.None);
+                        return;
+                    }
                     CommitGestureStroke(st, which);
                 }
+                st.ReleaseGate.Reset();
                 st.Phase = GesturePhase.Idle;
                 st.CurrentDir = Direction.None;
                 st.PrevDir = Direction.None;
@@ -172,7 +256,9 @@ namespace JoyGlide
             st.LastNx = (float)nx;
             st.LastNy = (float)ny;
 
-            Direction dir = GetDominantGestureDirection(nx, ny);
+            Direction dir = st.Phase == GesturePhase.Active
+                ? GetSegmentDirection(st.PrevDir, nx, ny)
+                : GetDominantGestureDirection(nx, ny);
             st.CurrentDir = dir;
 
             double startTh = _config.GestureStartThreshold;
@@ -204,7 +290,15 @@ namespace JoyGlide
                     break;
 
                 case GesturePhase.Active:
-                    if (st.ReleaseGate.ShouldCommit(mag, baseDeadzone, releaseTh, Environment.TickCount64))
+                    long nearCentreMs = st.ReleaseGate.BelowForMs(Environment.TickCount64);
+                    if (nearCentreMs > 0 && mag >= releaseTh)
+                    {
+                        // Helps tune GestureReversalDwellMs.
+                        Log($"[Gesture] {which} crossed the centre in {nearCentreMs} ms");
+                    }
+                    long reversalDwell = mag < releaseTh && HasReversalContinuation(which, st.Sequence)
+                        ? _config.GestureReversalDwellMs : 0;
+                    if (st.ReleaseGate.ShouldCommit(mag, baseDeadzone, releaseTh, Environment.TickCount64, reversalDwell))
                     {
                         CommitGestureStroke(st, which);
                         st.Phase = GesturePhase.Idle;
@@ -221,7 +315,9 @@ namespace JoyGlide
                         st.PeakNy = (float)ny;
                     }
 
-                    if (dir != Direction.None && dir != st.PrevDir)
+                    // A new segment needs a deliberate deflection: the stick's
+                    // spring-back overshoot past the centre must not add one.
+                    if (dir != Direction.None && dir != st.PrevDir && mag >= startTh)
                     {
                         st.PrevDir = dir;
                         st.Sequence.Add(dir);
@@ -269,10 +365,22 @@ namespace JoyGlide
             seqLabel = "";
             if (seq.Count == 0) return null;
 
-            // 1. Try diagonal match using peak deflection first.
+            // 1. A stroke with a turn in it is matched in the order it was drawn,
+            //    so Right-then-Down and Down-then-Right stay distinct.
             var action = (ButtonAction?)null;
+            if (seq.Count >= 2)
+            {
+                action = LookupGestureSequenceAction(which, seq);
+                if (action != null)
+                {
+                    seqLabel = string.Join(" ", seq.ConvertAll(GestureArrow));
+                    return action;
+                }
+            }
 
-            bool isDiagonal = Math.Abs(st.PeakNx) >= 0.30f && Math.Abs(st.PeakNy) >= 0.30f;
+            // 2. Otherwise try a diagonal match using peak deflection (a
+            //    straight diagonal push has no drawing order of its own).
+            bool isDiagonal =Math.Abs(st.PeakNx) >= 0.30f && Math.Abs(st.PeakNy) >= 0.30f;
             if (isDiagonal)
             {
                 List<Direction>? diagSeq1 = null;
@@ -309,7 +417,7 @@ namespace JoyGlide
                 }
             }
 
-            // 2. Fallback to normal exact sequence or single direction matching.
+            // 3. Fallback to normal exact sequence or single direction matching.
             if (action == null)
             {
                 Direction matched = seq[seq.Count - 1];

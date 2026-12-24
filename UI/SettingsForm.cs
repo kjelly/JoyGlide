@@ -646,6 +646,10 @@ namespace JoyGlide
                 _draft.GestureReleaseThreshold,
                 v => { _draft.GestureReleaseThreshold = (int)v; });
 
+            AddNumeric(t, r++, "反向手勢等待 (GestureReversalDwellMs, 毫秒)", 0, 1000, 10, 0,
+                _draft.GestureReversalDwellMs,
+                v => { _draft.GestureReversalDwellMs = (int)v; });
+
             // ── action dropdown options (kept in sync with ButtonAction.Action) ──
             var actionOptions = new[]
             {

@@ -210,6 +210,107 @@ public class GestureTests : IDisposable
         Assert.Contains("committed seq=[← ↑] -> KeyPress (LeftUpAction)", logOutput);
     }
 
+    private void InvokeRight(object state, short rawX, short rawY)
+    {
+        _updateMethod.Invoke(null, new object[] { state, rawX, rawY, 0, 0, 1 /* Stick.Right */ });
+    }
+
+    private string CommitRight(object state)
+    {
+        using var sw = new StringWriter();
+        Console.SetOut(sw);
+        InvokeRight(state, 0, 0);
+        return sw.ToString();
+    }
+
+    private static void BindRight(string label, params Direction[] sequence)
+    {
+        Program._config.RightStickGestureSequences.Add(new StickGestureSequence
+        {
+            Sequence = new List<Direction>(sequence),
+            Action = new ButtonAction { Action = "KeyPress", VirtualKey = "A", Label = label }
+        });
+    }
+
+    [Fact]
+    public void TestSequenceGesture_RollThroughCorner_KeepsDrawingOrder()
+    {
+        BindRight("DownRightAction", Direction.Down, Direction.Right);
+        BindRight("RightDownAction", Direction.Right, Direction.Down);
+
+        var state = CreateGestureState();
+
+        // Roll Right -> Down along the rim; the corner is the point of peak deflection.
+        InvokeRight(state, 30000, 0);
+        InvokeRight(state, 30000, -30000);
+        InvokeRight(state, 0, -30000);
+
+        Assert.Contains("committed seq=[→ ↓] -> KeyPress (RightDownAction)", CommitRight(state));
+    }
+
+    [Fact]
+    public void TestDiagonalPush_BoundaryJitter_StaysDiagonal()
+    {
+        BindRight("DownRightAction", Direction.Down, Direction.Right);
+        BindRight("RightDownAction", Direction.Right, Direction.Down);
+
+        var state = CreateGestureState();
+
+        // A straight push to the bottom-right that wobbles around 45°.
+        InvokeRight(state, 26000, -25000);
+        InvokeRight(state, 25000, -26000);
+        InvokeRight(state, 26000, -25000);
+
+        Assert.Contains("-> KeyPress (DownRightAction)", CommitRight(state));
+    }
+
+    [Fact]
+    public void TestSequenceGesture_Reversal_CrossesCentreWithoutCommitting()
+    {
+        BindRight("UpDownAction", Direction.Up, Direction.Down);
+        Program._config.RightStickGestures[Direction.Up] =
+            new ButtonAction { Action = "KeyPress", VirtualKey = "B", Label = "UpAction" };
+
+        var state = CreateGestureState();
+
+        InvokeRight(state, 0, 30000);
+        InvokeRight(state, 0, 0);       // passing through the centre
+        InvokeRight(state, 0, -30000);
+
+        Assert.Contains("committed seq=[↑ ↓] -> KeyPress (UpDownAction)", CommitRight(state));
+    }
+
+    [Fact]
+    public void TestSingleStroke_ReversalBound_StillCommitsAfterDwell()
+    {
+        BindRight("UpDownAction", Direction.Up, Direction.Down);
+        Program._config.RightStickGestures[Direction.Up] =
+            new ButtonAction { Action = "KeyPress", VirtualKey = "B", Label = "UpAction" };
+
+        var state = CreateGestureState();
+
+        InvokeRight(state, 0, 30000);
+        InvokeRight(state, 0, 0);
+        Program._config.GestureReversalDwellMs = 60;
+        System.Threading.Thread.Sleep(100);
+
+        Assert.Contains("committed seq=[↑] -> KeyPress (UpAction)", CommitRight(state));
+    }
+
+    [Fact]
+    public void TestSpringBackOvershoot_DoesNotAddSegment()
+    {
+        Program._config.RightStickGestures[Direction.Right] =
+            new ButtonAction { Action = "KeyPress", VirtualKey = "B", Label = "RightAction" };
+
+        var state = CreateGestureState();
+
+        InvokeRight(state, 30000, 0);
+        InvokeRight(state, -13000, 0);  // released: the stick overshoots past the centre
+
+        Assert.Contains("committed seq=[→] -> KeyPress (RightAction)", CommitRight(state));
+    }
+
     [Fact]
     public void TestSequenceGesture_Hysteresis_TransitionWithoutPrematureCommit()
     {

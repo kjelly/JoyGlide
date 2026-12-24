@@ -454,6 +454,7 @@ namespace JoyGlide
             config.ShowCursorJumpRing = source.ShowCursorJumpRing;
             config.GestureStartThreshold = source.GestureStartThreshold;
             config.GestureReleaseThreshold = source.GestureReleaseThreshold;
+            config.GestureReversalDwellMs = source.GestureReversalDwellMs;
 
             if (source.LeftStickGestures != null)
             {

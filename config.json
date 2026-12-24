@@ -747,6 +747,7 @@
   "EnableStickGestures": true,
   "GestureStartThreshold": 20000,
   "GestureReleaseThreshold": 12000,
+  "GestureReversalDwellMs": 300,
   "ShowStickGestureOverlay": true,
   "LeftStickGestures": {
     "Left": {
