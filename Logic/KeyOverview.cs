@@ -57,7 +57,7 @@ namespace JoyGlide
         };
 
         // Buttons that can carry a Layer 2 mapping (Program._layer2Eligible).
-        private static readonly string[] Layer2Buttons = { "A", "B", "X", "Y", "RB" };
+        private static readonly string[] Layer2Buttons = { "A", "B", "X", "Y", "RB", "Start" };
 
         private static readonly Direction[] Directions =
             { Direction.Up, Direction.Down, Direction.Left, Direction.Right };

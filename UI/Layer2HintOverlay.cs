@@ -39,13 +39,17 @@ namespace JoyGlide
 
             string activeProcess = Program.GetActiveProcessName().ToLower();
 
-            // ── Column 1: face buttons (A/B/X/Y) ───────────────────────────
+            // ── Column 1: face buttons (A/B/X/Y) and Start ─────────────────
             var faceCol = new HintColumn { Title = "按鍵", KeyColor = Color.FromArgb(0, 160, 255), KeyGap = 34 };
-            foreach (var btn in new[] { "A", "B", "X", "Y" })
+            foreach (var btn in new[] { "A", "B", "X", "Y", "Start" })
             {
                 var map = GetLayer2Mapping(btn, activeProcess);
                 if (map != null && !string.IsNullOrEmpty(map.Label))
+                {
                     faceCol.Items.Add(new HintItem { Key = btn, Label = map.Label });
+                    // "Start" is wider than a single letter; make room for it.
+                    if (btn.Length > 1) faceCol.KeyGap = 58;
+                }
             }
             if (faceCol.Items.Count > 0) _columns.Add(faceCol);
 

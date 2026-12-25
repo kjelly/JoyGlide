@@ -405,6 +405,20 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
+    "Start": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Shift",
+        "Tab"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "上一個欄位 (Shift+Tab)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
     "A": {
       "Action": "ComboPress",
       "VirtualKey": "",

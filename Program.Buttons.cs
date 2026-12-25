@@ -21,7 +21,7 @@ namespace JoyGlide
         private static readonly HashSet<ushort> _layer2HeldModifiers = new();
         private static readonly HashSet<string> _layer2Eligible = new()
         {
-            "A", "B", "X", "Y", "RB",
+            "A", "B", "X", "Y", "RB", "Start",
             "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
             "DPadLeftUp", "DPadLeftDown", "DPadRightUp", "DPadRightDown"
         };

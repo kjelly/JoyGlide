@@ -46,7 +46,7 @@
 - **左搖桿 → 方向鍵 (或 WASD)**:具備角度磁吸、滯後 (hysteresis)、軸鎖、動態重複延遲,終端機中還會自動切換到更嚴格的 Strict Mode。
 - **右搖桿 → 滑鼠游標**:支援橢圓形死區、動態平滑、振幅依賴加速度、雙搖桿方向加成/精準、LT/RT 動態速度切換、邊緣加速、慣性滑行等。
 - **按鍵完整重映射**:每個按鈕都能映射成按鍵、組合鍵、滑鼠點擊/滾輪、開啟虛擬鍵盤、執行程式等;支援 **雙擊** 觸發第二動作。
-- **Layer 2 (`LB` 長按)**:按住 `LB` 時 `A/B/X/Y/RB/D-Pad` 切換到第二組映射,常用於 Ctrl+C / Ctrl+V / 視窗切換等動作;螢幕底部會顯示目前的對應。
+- **Layer 2 (`LB` 長按)**:按住 `LB` 時 `A/B/X/Y/RB/Start/D-Pad` 切換到第二組映射,常用於 Ctrl+C / Ctrl+V / 視窗切換等動作;螢幕底部會顯示目前的對應。
 - **快速鍵選單 (`LB` 短按)**:在螢幕中央彈出可用十字鍵或左搖桿選擇的格狀選單,內容完全可自訂(虛擬鍵盤、剪貼簿、截圖、功能鍵等)。
 - **搖桿手勢**:按住 `LB` 時把搖桿往某個方向推一下(或連推兩個方向)就能觸發快捷鍵,左右搖桿各有一組,可依程式覆寫。
 - **拖曳鎖定**:`MouseDragLock` 動作會替你按住滑鼠左鍵,拖曳視窗、檔案或選取文字時不必一路按著 `RB`;按一下 `RB` 就放開。
@@ -167,10 +167,11 @@ JoyGlide
 |---|---|
 | `Start + Back` 同時按住 0.8 秒 | 切換 Active ↔ 手動暫停(`EnableStartBackToggle` 啟用時),會發出 800/1200 Hz 嗶聲。 |
 | `LB` 短按 (< 300 ms) | 開啟「快速鍵選單」中央彈窗(十字鍵或左搖桿選擇、`A` 確認、`B` 取消)。 |
-| `LB` 長按 (≥ 300 ms) | 進入 Layer 2,`A/B/X/Y/RB/D-Pad` 切換到 `Layer2Mappings`,搖桿改為輸入手勢;同時螢幕底部顯示目前 Layer 2 的按鍵與手勢對應。 |
+| `LB` 長按 (≥ 300 ms) | 進入 Layer 2,`A/B/X/Y/RB/Start/D-Pad` 切換到 `Layer2Mappings`,搖桿改為輸入手勢;同時螢幕底部顯示目前 Layer 2 的按鍵與手勢對應。 |
 | `L3` (左搖桿下按) | 預設觸發 `ShowOSK`(虛擬鍵盤)。 |
 | `R3` (右搖桿下按) | 預設觸發工作檢視(`Win+Tab`)。 |
 | 按住 `LB` + `RB` | 範例設定:拖曳鎖定,按住滑鼠左鍵不放;放開 `LB` 後用右搖桿拖曳,按一下 `RB` 放開。 |
+| 按住 `LB` + `Start` | 範例設定:`Shift+Tab`,跳回上一個欄位(`Start` 單按是 `Tab`)。 |
 | 按住 `LB` + 右搖桿「上→左 / 上→右 / 下→左 / 下→右」 | 範例設定:游標跳到螢幕左上 / 右上 / 左下 / 右下。 |
 | 按住 `LB` + 右搖桿「上→下」 | 範例設定:游標跳到目前視窗中央。 |
 | 按住 `LB` + 右搖桿「下→上」 | 範例設定:開關「按鍵一覽」。 |
@@ -374,7 +375,7 @@ JoyGlide
 
 ### Layer 2 (`LB` 長按)
 
-`LB` 按住超過 300 ms 後,`A/B/X/Y/RB/D-Pad*` 切換到 `Layer2Mappings`,螢幕底部顯示目前對應的快捷鍵與手勢。鬆開 `LB` 立即還原。沒有 Layer 2 對應的按鍵維持原本的動作。下面是寫法示意:
+`LB` 按住超過 300 ms 後,`A/B/X/Y/RB/Start/D-Pad*` 切換到 `Layer2Mappings`,螢幕底部顯示目前對應的快捷鍵與手勢。鬆開 `LB` 立即還原。沒有 Layer 2 對應的按鍵維持原本的動作。下面是寫法示意:
 
 ```json
 "Layer2Mappings": {
@@ -703,7 +704,7 @@ dotnet build JoyGlide.csproj -c Release -p:SkipKillJoyGlide=true -p:OutputPath=b
 | 進入遊戲後搖桿被 JoyGlide 吃掉 | `Auto` 模式靠「無邊框且蓋滿螢幕的視窗」判斷遊戲,視窗化的遊戲不會被辨識。在 `AppSpecificModes` 把該遊戲的處理序指定為 `Gamepad`,或按住 `Start+Back` 手動暫停。 |
 | 進遊戲後 JoyGlide 沒暫停 | 檢查遊戲的處理序名稱是否在 `FullscreenWhitelist` 中，或在 `AppSpecificModes` 中指定為 `Mouse`。 |
 | `LB` 短按沒開啟快速鍵選單 | 確認 `ButtonMappings.LB.Action == "ShowQuickActions"`;按住超過 300 ms 會變成 Layer 2,放開時不會開選單。 |
-| `Layer 2` 提示沒出現 | 確認 `EnableButtonMappings = true` 且有對應的 `Layer2Mappings` 設定;Layer 2 只在 `A/B/X/Y/RB` 與十字鍵 8 個方向生效。 |
+| `Layer 2` 提示沒出現 | 確認 `EnableButtonMappings = true` 且有對應的 `Layer2Mappings` 設定;Layer 2 只在 `A/B/X/Y/RB/Start` 與十字鍵 8 個方向生效。 |
 | 虛擬鍵盤打不開 | Windows 觸控鍵盤需要手動啟用一次(設定 → 個人化 → 工作列 → 觸控鍵盤)。JoyGlide 會優先用 `ITipInvocation`,失敗時自動 fallback 到 `TabTip.exe` / `osk.exe`。 |
 | 校正搖桿後游標還是有飄移 | 校正時(執行「校正搖桿偏移」後 1.5 秒)請把搖桿完全放開,不要接觸;校正後的偏移值會寫回 `LStickDriftOffsetX/Y` 與 `RStickDriftOffsetX/Y`。 |
 | 改 `config.json` 沒生效 | 確認改的是 `%APPDATA%\JoyGlide\config.json`(不是專案或執行檔旁的那份),且 JSON 沒有語法錯誤;解析失敗時 JoyGlide 會保留舊設定、跳出系統匣通知,並在 `helper_log.txt` 留下錯誤訊息。 |

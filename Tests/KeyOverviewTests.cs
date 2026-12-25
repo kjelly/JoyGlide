@@ -61,6 +61,14 @@ public class KeyOverviewTests
     }
 
     [Fact]
+    public void StartCanCarryALayer2Mapping()
+    {
+        var config = Config();
+        config.Layer2Mappings["Start"] = new ButtonAction { Action = "ComboPress", Label = "Shift+Tab" };
+        Assert.Equal("Shift+Tab", Item(Section(KeyOverview.Build(config, "notepad"), "按住 LB"), "Start").Label);
+    }
+
+    [Fact]
     public void GesturesListSingleDirectionsThenSequences()
     {
         var right = Section(KeyOverview.Build(Config(), "notepad"), "按住 LB＋右搖桿");
