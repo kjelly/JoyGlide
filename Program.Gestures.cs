@@ -218,11 +218,10 @@ namespace JoyGlide
             int driftX, int driftY,
             StickGestureOverlay.Stick which)
         {
-            double dx = Math.Clamp(rawX - driftX, -32767, 32767);
-            double dy = Math.Clamp(rawY - driftY, -32767, 32767);
-            double mag = Math.Sqrt(dx * dx + dy * dy);
-            const int baseDeadzone = 8000;
-            if (mag < baseDeadzone)
+            var stick = StickReading.Circular(rawX, rawY, driftX, driftY, _config.Deadzone);
+            double mag = stick.Magnitude;
+            double baseDeadzone = _config.Deadzone;
+            if (stick.InDeadzone)
             {
                 if (st.Phase == GesturePhase.Active)
                 {
@@ -250,9 +249,8 @@ namespace JoyGlide
                 return;
             }
 
-            double scale = mag > 0 ? Math.Min(1.0, mag / 32767.0) : 0.0;
-            double nx = dx / mag * scale;
-            double ny = dy / mag * scale;
+            double nx = stick.DirX * stick.Deflection;
+            double ny = stick.DirY * stick.Deflection;
             st.LastNx = (float)nx;
             st.LastNy = (float)ny;
 

@@ -35,13 +35,8 @@ namespace JoyGlide
             // navigator. Skipping here prevents the normal key-snap pipeline from also
             // sending arrow keys to the foreground window.
             if (_quickActionOverlayVisible) return;
-            double x = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-            double y = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
-            double magnitude = Math.Sqrt(x * x + y * y);
-            if (magnitude > 1.0) magnitude = 1.0;
-            double magnitudeVal = magnitude * 32767.0;
-
-            if (magnitudeVal < _config.Deadzone)
+            var stick = ReadLeftStick(sThumbLX, sThumbLY);
+            if (stick.InDeadzone)
             {
                 TransitionTo(Direction.None);
                 _lockedAxis = AxisPreference.None;
@@ -51,15 +46,8 @@ namespace JoyGlide
             // (Removed stick-based _lbComboTriggered to prevent stick drift from
             //  blocking LB quick-tap → ShowQuickActions)
 
-            // 5. Deadzone
-            // Scaled Deadzone mapping (0.0 to 1.0)
-            double scaledMagnitude = (magnitudeVal - _config.Deadzone) / (32767.0 - _config.Deadzone);
-            if (scaledMagnitude < 0.0) scaledMagnitude = 0.0;
-            if (scaledMagnitude > 1.0) scaledMagnitude = 1.0;
-
-            // Calculate angle in degrees [0, 360)
-            double angle = Math.Atan2(y, x) * 180.0 / Math.PI;
-            if (angle < 0) angle += 360.0;
+            double scaledMagnitude = stick.Depth;
+            double angle = stick.AngleDegrees;
 
             // Apply Axis Snapping
             angle = ApplyAxisSnapping(angle);

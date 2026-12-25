@@ -53,15 +53,14 @@ namespace JoyGlide
             return _config.MouseYAxisRatio;
         }
 
+        private static StickReading ReadLeftStick(short sThumbLX, short sThumbLY)
+            => StickReading.Circular(sThumbLX, sThumbLY, _learned.LStickDriftOffsetX, _learned.LStickDriftOffsetY, _config.Deadzone);
+
         private static void ProcessRightStickInput(short sThumbRX, short sThumbRY, short sThumbLX, short sThumbLY)
         {
             // When the quick-action overlay is open, suppress mouse output so the right
             // stick can be repurposed for overlay navigation without also dragging the cursor.
             if (_quickActionOverlayVisible) return;
-            double rawX = Math.Clamp(sThumbRX - _learned.RStickDriftOffsetX, -32767, 32767);
-            double rawY = Math.Clamp(sThumbRY - _learned.RStickDriftOffsetY, -32767, 32767);
-            double rawMag = Math.Sqrt(rawX * rawX + rawY * rawY);
-
             // Track dt for polling rate independence
             double dt = 0.01;
             if (_lastStickProcessTime != DateTime.MinValue)
@@ -74,68 +73,18 @@ namespace JoyGlide
 
             // The incoming value is already normalized to the canonical full-scale
             // by the per-source StickRangeCalibrator (applied before MergeState), so
-            // every controller reaches RStickFullScale at full physical deflection.
-            // Normalize against that fixed reference — identical treatment to the
-            // left stick — instead of the old per-session, only-grows, cross-device
-            // global learner.
-            const double RStickFullScale = 32767.0;
-
-            // Direction vector normalization
-            double dirX = 0.0;
-            double dirY = 0.0;
-            if (rawMag > 0.0)
-            {
-                dirX = rawX / rawMag;
-                dirY = rawY / rawMag;
-            }
-
+            // every controller reaches StickReading.FullScale at full physical
+            // deflection — identical treatment to the left stick.
             double dx = _config.RStickDeadzoneX > 0 ? _config.RStickDeadzoneX : _config.Deadzone;
             double dy = _config.RStickDeadzoneY > 0 ? _config.RStickDeadzoneY : _config.Deadzone;
+            var stick = _config.EnableEllipticalDeadzone
+                ? StickReading.Elliptical(sThumbRX, sThumbRY, _learned.RStickDriftOffsetX, _learned.RStickDriftOffsetY, dx, dy)
+                : StickReading.Circular(sThumbRX, sThumbRY, _learned.RStickDriftOffsetX, _learned.RStickDriftOffsetY, _config.Deadzone);
 
-            bool isInsideDeadzone = false;
-            double adjustedMag = 0.0;
-            double magnitude = rawMag / RStickFullScale;
-
-            if (_config.EnableEllipticalDeadzone)
-            {
-                if (rawMag > 0.0)
-                {
-                    double cosT = rawX / rawMag;
-                    double sinT = rawY / rawMag;
-                    double termX = cosT / dx;
-                    double termY = sinT / dy;
-                    double rTheta = 1.0 / Math.Sqrt(termX * termX + termY * termY);
-
-                    if (rawMag < rTheta)
-                    {
-                        isInsideDeadzone = true;
-                    }
-                    else
-                    {
-                        adjustedMag = (rawMag - rTheta) / (RStickFullScale - rTheta);
-                        if (adjustedMag > 1.0) adjustedMag = 1.0;
-                        if (adjustedMag < 0.0) adjustedMag = 0.0;
-                    }
-                }
-                else
-                {
-                    isInsideDeadzone = true;
-                }
-            }
-            else
-            {
-                double circularDeadzone = _config.Deadzone;
-                if (rawMag < circularDeadzone)
-                {
-                    isInsideDeadzone = true;
-                }
-                else
-                {
-                    adjustedMag = (rawMag - circularDeadzone) / (RStickFullScale - circularDeadzone);
-                    if (adjustedMag > 1.0) adjustedMag = 1.0;
-                    if (adjustedMag < 0.0) adjustedMag = 0.0;
-                }
-            }
+            double dirX = stick.DirX;
+            double dirY = stick.DirY;
+            bool isInsideDeadzone = stick.InDeadzone;
+            double adjustedMag = stick.Depth;
 
             if (isInsideDeadzone)
             {
@@ -245,8 +194,6 @@ namespace JoyGlide
             // Outside deadzone - cancel inertia immediately
             _isInertiaActive = false;
 
-            if (magnitude > 1.0) magnitude = 1.0;
-
             if (_rStickPushStartTime == DateTime.MinValue)
             {
                 _rStickPushStartTime = DateTime.UtcNow;
@@ -288,30 +235,12 @@ namespace JoyGlide
             // Apply dual-stick directional speed scaling or precision modifier
             if (_config.EnableDualStickDirectionalSpeed)
             {
-                double lx = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-                double ly = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
-                double lMag = Math.Sqrt(lx * lx + ly * ly);
-                if (lMag > 1.0) lMag = 1.0;
-
-                double lAdjustedMag = 0.0;
-                if (lMag * 32767.0 > _config.Deadzone)
+                var left = ReadLeftStick(sThumbLX, sThumbLY);
+                if (left.Depth > 0.0 && stick.Magnitude > 0.0)
                 {
-                    lAdjustedMag = (lMag * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
-                    if (lAdjustedMag < 0.0) lAdjustedMag = 0.0;
-                    if (lAdjustedMag > 1.0) lAdjustedMag = 1.0;
-                }
-
-                if (lAdjustedMag > 0.0 && magnitude > 0.0)
-                {
-                    double rxUnit = dirX;
-                    double ryUnit = dirY;
-
-                    double lxUnit = lx / lMag;
-                    double lyUnit = ly / lMag;
-
                     // Dot product of physical stick direction vectors (Y is positive up)
-                    double dot = rxUnit * lxUnit + ryUnit * lyUnit;
-                    double factor = dot * lAdjustedMag;
+                    double dot = dirX * left.DirX + dirY * left.DirY;
+                    double factor = dot * left.Depth;
                     double multiplier = 1.0;
 
                     if (factor >= 0.0)
@@ -328,20 +257,7 @@ namespace JoyGlide
             }
             else if (_config.EnableDualStickPrecision)
             {
-                double lx = Math.Clamp(sThumbLX - _learned.LStickDriftOffsetX, -32767, 32767) / 32767.0;
-                double ly = Math.Clamp(sThumbLY - _learned.LStickDriftOffsetY, -32767, 32767) / 32767.0;
-                double lMag = Math.Sqrt(lx * lx + ly * ly);
-                if (lMag > 1.0) lMag = 1.0;
-
-                double lAdjustedMag = 0.0;
-                if (lMag * 32767.0 > _config.Deadzone)
-                {
-                    lAdjustedMag = (lMag * 32767.0 - _config.Deadzone) / (32767.0 - _config.Deadzone);
-                    if (lAdjustedMag < 0.0) lAdjustedMag = 0.0;
-                    if (lAdjustedMag > 1.0) lAdjustedMag = 1.0;
-                }
-
-                double scaleFactor = 1.0 - lAdjustedMag * _config.DualStickPrecisionReductionLimit;
+                double scaleFactor = 1.0 - ReadLeftStick(sThumbLX, sThumbLY).Depth * _config.DualStickPrecisionReductionLimit;
                 speed *= scaleFactor;
             }
 

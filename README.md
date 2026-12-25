@@ -198,7 +198,7 @@ JoyGlide
 | `EnableLeftStickMapping` | bool | `true` | 關閉後左搖桿不再送出方向鍵。 |
 | `EnableRightStickMouse` | bool | `true` | 關閉後右搖桿不再移動滑鼠。 |
 | `EnableButtonMappings` | bool | `true` | 關閉後所有按鍵映射失效,僅保留 `ShowQuickActions` 永遠可用。 |
-| `Deadzone` | int (0–32767) | `8000` | 左搖桿/右搖桿的圓形死區半徑(XInput 座標尺度)。 |
+| `Deadzone` | int (0–32767) | `8000` | 左搖桿/右搖桿的圓形死區半徑(XInput 座標尺度)。搖桿手勢也以此為中心區。 |
 | `MouseYAxisRatio` | double | `0.65` | Y 軸速度乘數,補償螢幕寬高比造成斜線移動的「卡頓感」。設為 `AutoDetectMouseYAxisRatio` 啟用時,會覆蓋為 `height / width`。 |
 
 ### 左搖桿 (方向鍵) 行為
