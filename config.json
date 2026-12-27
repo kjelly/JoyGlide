@@ -1427,11 +1427,92 @@
         "Arguments": "",
         "DoubleTapAction": null
       }
+    },
+    {
+      "Sequence": [
+        "Left",
+        "Up"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Shift",
+          "Tab"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "上一分頁 (Ctrl+Shift+Tab)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
+    },
+    {
+      "Sequence": [
+        "Right",
+        "Up"
+      ],
+      "Action": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Tab"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "下一分頁 (Ctrl+Tab)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
     }
   ],
   "AppSpecificLeftStickGestureSequences": {},
   "AppSpecificRightStickGestureSequences": {
     "terminal": [
+      {
+        "Sequence": [
+          "Right",
+          "Left"
+        ],
+        "Action": {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Alt",
+            "Oemcomma"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "Alt+,",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        }
+      },
+      {
+        "Sequence": [
+          "Left",
+          "Right"
+        ],
+        "Action": {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Alt",
+            "OemPeriod"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "Alt+.",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        }
+      },
       {
         "Sequence": [
           "Right",
@@ -1454,6 +1535,40 @@
       }
     ],
     "texteditor": [
+      {
+        "Sequence": [
+          "Right",
+          "Left"
+        ],
+        "Action": {
+          "Action": "KeyPress",
+          "VirtualKey": "Home",
+          "VirtualKeys": [],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "行首 (Home)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        }
+      },
+      {
+        "Sequence": [
+          "Left",
+          "Right"
+        ],
+        "Action": {
+          "Action": "KeyPress",
+          "VirtualKey": "End",
+          "VirtualKeys": [],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "行尾 (End)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        }
+      },
       {
         "Sequence": [
           "Right",
