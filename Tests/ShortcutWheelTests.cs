@@ -134,6 +134,26 @@ public class ShortcutWheelTests
         Assert.Equal("其他", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
     }
 
+    // In the user's tmux, Ctrl+B is the prefix key, Alt+, and Alt+. switch
+    // windows, and Alt+H/J/K/L move between panes.
+    [Fact]
+    public void ShippedWheel_TerminalCellsFollowTheTmuxBindings()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        var terminal = new MappingResolver(config, "wezterm");
+        string Keys(int sector, int pad, bool rb = false) =>
+            string.Join("+", terminal.Wheel(sector, pad, rb).action!.VirtualKeys);
+
+        Assert.Equal("Alt+Oemcomma", Keys(0, 1));
+        Assert.Equal("Alt+OemPeriod", Keys(0, 2));
+        Assert.Equal(new[] { "Alt+K", "Alt+H", "Alt+L", "Alt+J" }, Enumerable.Range(0, 4).Select(pad => Keys(2, pad)));
+        Assert.Equal("tmux 視窗", terminal.WheelTitle(0));
+
+        var cells = Enumerable.Range(0, 2).SelectMany(page => Enumerable.Range(-1, 9).SelectMany(sector =>
+            Enumerable.Range(0, 4).Select(pad => terminal.Wheel(sector, pad, page == 1).action)));
+        Assert.DoesNotContain(cells, cell => cell != null && string.Join("+", cell.VirtualKeys) == "Ctrl+B");
+    }
+
     [Fact]
     public void ShippedWheel_EveryBlockWithACellHasATitle()
     {
