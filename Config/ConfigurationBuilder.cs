@@ -234,10 +234,11 @@ internal static class ConfigurationBuilder
             ["Up:Right"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
             ["Up:Down"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
             ["Right:Up"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
-            ["Right:Left"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+←)" },
-            ["Right:Right"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+→)" },
-            ["Right:Down"] = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
+            ["Right:Left"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "返回 (Alt+←)" },
+            ["Right:Right"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "前進 (Alt+→)" },
+            ["Right:Down"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "重新整理 (Ctrl+R)" },
         };
+        config.ShortcutWheelTitles = new() { ["Up"] = "分頁", ["Right"] = "瀏覽" };
         return config;
     }
 
@@ -496,6 +497,19 @@ internal static class ConfigurationBuilder
             config.ShortcutWheel = source.ShortcutWheel
                 .Where(cell => ShortcutWheel.IsKey(cell.Key) && cell.Value != null)
                 .ToDictionary(cell => cell.Key, cell => cell.Value);
+        if (source.ShortcutWheelTitles is { Count: > 0 })
+            config.ShortcutWheelTitles = source.ShortcutWheelTitles
+                .Where(title => ShortcutWheel.IsBlockKey(title.Key))
+                .ToDictionary(title => title.Key, title => title.Value ?? "");
+        if (source.AppSpecificShortcutWheelTitles != null)
+        {
+            config.AppSpecificShortcutWheelTitles.Clear();
+            foreach (var (app, titles) in source.AppSpecificShortcutWheelTitles)
+                if (titles != null)
+                    config.AppSpecificShortcutWheelTitles[app] = titles
+                        .Where(title => ShortcutWheel.IsBlockKey(title.Key))
+                        .ToDictionary(title => title.Key, title => title.Value ?? "");
+        }
         if (source.AppSpecificShortcutWheel != null)
         {
             config.AppSpecificShortcutWheel.Clear();

@@ -102,7 +102,8 @@ namespace JoyGlide
                         fromApp |= found.appSpecific;
                     }
                     if (cells.Count > 0)
-                        wheel.Items.Add(new((rb ? "RB " : "") + (s < 0 ? "置中" : "推 " + SectorArrows[s]),
+                        wheel.Items.Add(new((rb ? "RB " : "") + (s < 0 ? "置中" : "推 " + SectorArrows[s]) +
+                                            (resolver.WheelTitle(s, rb) is { Length: > 0 } title ? " " + title : ""),
                             string.Join("　", cells), fromApp));
                 }
                 AddIfAny(sections, wheel);

@@ -36,6 +36,20 @@ internal static class ShortcutWheel
     internal static string Key(int sector, int pad, bool rb = false) =>
         $"{(rb ? RbPrefix : "")}{(sector >= 0 && sector < Sectors.Length ? Sectors[sector] : Centre)}:{Pads[pad]}";
 
+    /// <summary>Config key of a block's title, for example "Up" or "RB+Left".</summary>
+    internal static string BlockKey(int sector, bool rb = false) =>
+        $"{(rb ? RbPrefix : "")}{(sector >= 0 && sector < Sectors.Length ? Sectors[sector] : Centre)}";
+
+    /// <summary>True when the key names a block of the wheel.</summary>
+    internal static bool IsBlockKey(string key)
+    {
+        if (key.StartsWith(RbPrefix, StringComparison.Ordinal)) key = key[RbPrefix.Length..];
+        return key == Centre || Array.IndexOf(Sectors, key) >= 0;
+    }
+
+    /// <summary>Entries per block in the overlay's label list: the four cells, then the title.</summary>
+    internal const int Slots = PadCount + 1;
+
     /// <summary>Index into <see cref="Pads"/> for a D-pad state with exactly one direction down, else -1.</summary>
     internal static int Pad(ushort dpad) => Array.IndexOf(PadMasks, (ushort)(dpad & 0x000F));
 

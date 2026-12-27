@@ -222,6 +222,10 @@ namespace JoyGlide
         public Dictionary<string, ButtonAction> ShortcutWheel { get; set; } = new();
         // Cells that differ per process or process group. "None" empties a cell.
         public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificShortcutWheel { get; set; } = new();
+        // The name shown on each block, keyed by sector ("Up", "RB+Left"),
+        // and the names that differ per process or process group.
+        public Dictionary<string, string> ShortcutWheelTitles { get; set; } = new();
+        public Dictionary<string, Dictionary<string, string>> AppSpecificShortcutWheelTitles { get; set; } = new();
 
         // Visual stick gesture overlay (set false to hide the on-screen pad).
         public bool ShowStickGestureOverlay { get; set; } = true;

@@ -72,5 +72,5 @@
   - 右搖桿在此屬於規則 1 的第 2 層例外；右搖桿推出去之前，第 2 層的十字鍵仍是 `Layer2Mappings` 的設定（`Alt+Tab` 等）。推出去之後十字鍵歸快捷輪使用，搖桿回到中心也一樣，直到放開 LB。
   - 快捷輪顯示期間按住 `RB` 切到第 2 頁（功能鍵等），屬於規則 2 的第 2 層例外；右搖桿推出去之前，第 2 層的 RB 仍是 `Layer2Mappings` 的設定。快捷輪**不得使用 RT**（規則 3），也不佔用 `Y`/`X`/`B`/`A`。
   - 快捷輪啟用時右搖桿手勢停用。字母輪與快捷輪同一時間只會出現一個：先推的那支搖桿為準，直到放開 LB。
-  - 版面在 `config.json` 的 `ShortcutWheel`（全域）與 `AppSpecificShortcutWheel`（依程式覆寫），鍵名為「方向:十字鍵」，例如 `Right:Up`；第 2 頁加上 `RB+` 前綴，例如 `RB+Up:Left`。同一個程式裡，快捷輪的格子不得與 Layer 2 按鍵或其他格子送出相同的按鍵（`MappingAudit` 與測試會檢查）；例如終端機的 `Alt+Q` 已在 `LB`+`X`，就不再放進快捷輪。同一格內左右、上下須成對（規則 4）；跨應用程式快捷鍵不得放在 `AppSpecificShortcutWheel`（規則 5，`MappingPolicy.Enforce` 會移除）。實作於 `Program.ShortcutWheel.cs`。
+  - 版面在 `config.json` 的 `ShortcutWheel`（全域）與 `AppSpecificShortcutWheel`（依程式覆寫），鍵名為「方向:十字鍵」，例如 `Right:Up`；第 2 頁加上 `RB+` 前綴，例如 `RB+Up:Left`。每一格（一個方向的 4 個快捷鍵）只放同一個主題，標題寫在 `ShortcutWheelTitles` / `AppSpecificShortcutWheelTitles`；程式專用的覆寫應維持該格的主題，只把按鍵換成該程式裡對應的那一個。十字鍵方向要和動作的含義一致（左＝上一個／行首，右＝下一個／行尾，上＝開啟／放大／往上，下＝關閉／縮小／往下）。同一個程式裡，快捷輪的格子不得與 Layer 2 按鍵或其他格子送出相同的按鍵（`MappingAudit` 與測試會檢查）；例如終端機的 `Alt+Q` 已在 `LB`+`X`，就不再放進快捷輪。同一格內左右、上下須成對（規則 4）；跨應用程式快捷鍵不得放在 `AppSpecificShortcutWheel`（規則 5，`MappingPolicy.Enforce` 會移除）。實作於 `Program.ShortcutWheel.cs`。
   - 版面定義在 `Logic/LetterWheel.cs`，成對符號須維持左右對稱（規則 4）。實作於 `Program.LetterWheel.cs`。

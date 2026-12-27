@@ -127,9 +127,37 @@ public class ShortcutWheelTests
     public void ShippedWheel_TerminalCellsAreOnlySeenInTerminals()
     {
         var config = TestHelpers.LoadRepoConfig();
-        Assert.Equal("Ctrl+C", string.Join("+", new MappingResolver(config, "wezterm").Wheel(5, 0, rb: true).action!.VirtualKeys));
-        Assert.Equal("Ctrl+Shift+T", string.Join("+", new MappingResolver(config, "chrome").Wheel(5, 0, rb: true).action!.VirtualKeys));
-        Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(5, 0, rb: true).action!.Action);
+        Assert.Equal("Ctrl+C", string.Join("+", new MappingResolver(config, "wezterm").Wheel(4, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("Ctrl+A", string.Join("+", new MappingResolver(config, "chrome").Wheel(4, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(4, 0, rb: true).action!.Action);
+        Assert.Equal("指令列", new MappingResolver(config, "wezterm").WheelTitle(4, rb: true));
+        Assert.Equal("其他", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
+    }
+
+    [Fact]
+    public void ShippedWheel_EveryBlockWithACellHasATitle()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        var blocks = config.ShortcutWheel.Keys.Select(key => key[..key.IndexOf(':')]).Distinct();
+        Assert.All(blocks, block => Assert.False(string.IsNullOrEmpty(config.ShortcutWheelTitles.GetValueOrDefault(block)), block));
+        Assert.All(config.ShortcutWheelTitles.Keys, key => Assert.True(ShortcutWheel.IsBlockKey(key)));
+    }
+
+    // A cell sits where its meaning points: the D-pad direction is the arrow
+    // key it sends, the side of the line it jumps to, the way the page turns.
+    [Theory]
+    [InlineData("RB+DownLeft:Up", "Up")]
+    [InlineData("RB+DownLeft:Left", "Left")]
+    [InlineData("RB+DownLeft:Right", "Right")]
+    [InlineData("RB+DownLeft:Down", "Down")]
+    [InlineData("RB+Right:Left", "Home")]
+    [InlineData("RB+Right:Right", "End")]
+    [InlineData("Left:Up", "Oemplus")]
+    [InlineData("Left:Down", "OemMinus")]
+    public void ShippedWheel_ACellSitsWhereItsMeaningPoints(string cell, string lastKey)
+    {
+        var action = TestHelpers.LoadRepoConfig().ShortcutWheel[cell];
+        Assert.Equal(lastKey, action.VirtualKeys.Count > 0 ? action.VirtualKeys[^1] : action.VirtualKey);
     }
 
     [Fact]

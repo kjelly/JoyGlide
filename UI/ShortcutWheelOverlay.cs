@@ -14,7 +14,8 @@ namespace JoyGlide
     public class ShortcutWheelOverlay : OverlayForm
     {
         private const int BlockWidth = 268;
-        private const int BlockHeight = 100;
+        private const int BlockHeight = 116;
+        private const int TitleHeight = 20;
         private const int Gap = 8;
         private const int RowHeight = 30;
         private const int FooterHeight = 34;
@@ -35,7 +36,8 @@ namespace JoyGlide
         private int _firedPad = -1;
         private bool _rbPage;
 
-        /// <param name="labels">Four labels per sector in <see cref="ShortcutWheel.Pads"/> order, the centre last.</param>
+        /// <param name="labels">Per page, per sector then the centre: four labels in
+        /// <see cref="ShortcutWheel.Pads"/> order and the block's title.</param>
         public ShortcutWheelOverlay(string[] labels)
         {
             _labels = labels;
@@ -91,11 +93,12 @@ namespace JoyGlide
         private static Rectangle BlockBounds(Point cell) =>
             new(Gap + cell.X * (BlockWidth + Gap), Gap + cell.Y * (BlockHeight + Gap), BlockWidth, BlockHeight);
 
-        private string Label(int sector, int pad)
+        /// <param name="slot">A pad index, or <see cref="ShortcutWheel.PadCount"/> for the title.</param>
+        private string Label(int sector, int slot)
         {
-            int perPage = (ShortcutWheel.Sectors.Length + 1) * ShortcutWheel.PadCount;
+            int perPage = (ShortcutWheel.Sectors.Length + 1) * ShortcutWheel.Slots;
             int index = (_rbPage ? perPage : 0) +
-                        (sector < 0 ? ShortcutWheel.Sectors.Length : sector) * ShortcutWheel.PadCount + pad;
+                        (sector < 0 ? ShortcutWheel.Sectors.Length : sector) * ShortcutWheel.Slots + slot;
             return index < _labels.Length ? _labels[index] ?? "" : "";
         }
 
@@ -144,11 +147,21 @@ namespace JoyGlide
             g.FillRectangle(fill, bounds);
             g.DrawRectangle(edge, bounds);
 
-            int mid = bounds.Top + (bounds.Height - RowHeight) / 2;
+            // The block's name, top left, so a glance tells what the block is for.
+            string title = Label(sector, ShortcutWheel.PadCount);
+            if (title.Length > 0)
+            {
+                using var titleFont = new Font("Microsoft JhengHei UI", 9F, FontStyle.Bold);
+                using var titleBrush = new SolidBrush(active ? Color.FromArgb(120, 210, 255) : Color.FromArgb(0, 150, 215));
+                g.DrawString(title, titleFont, titleBrush, bounds.Left + 7, bounds.Top + 3);
+            }
+
+            int top = bounds.Top + TitleHeight - 6;
+            int mid = top + (bounds.Bottom - 2 - top - RowHeight) / 2;
             int half = bounds.Width / 2;
             var cells = new[]
             {
-                new Rectangle(bounds.Left + 6, bounds.Top + 2, bounds.Width - 12, RowHeight),        // up
+                new Rectangle(bounds.Left + 6, top, bounds.Width - 12, RowHeight),                   // up
                 new Rectangle(bounds.Left + 6, mid, half - 9, RowHeight),                            // left
                 new Rectangle(bounds.Left + half + 3, mid, half - 9, RowHeight),                     // right
                 new Rectangle(bounds.Left + 6, bounds.Bottom - RowHeight - 2, bounds.Width - 12, RowHeight), // down
@@ -172,7 +185,7 @@ namespace JoyGlide
                 // The arrow sits on the outer side, where the D-pad direction points.
                 string text = p == 2 ? $"{label} {PadArrows[p]}" : $"{PadArrows[p]} {label}";
                 using var brush = new SolidBrush(fired ? Color.White
-                    : active ? Color.FromArgb(235, 240, 255) : Color.FromArgb(165, 170, 195));
+                    : active ? Color.White : Color.FromArgb(190, 195, 215));
                 using var fmt = new StringFormat(StringFormatFlags.NoWrap)
                 {
                     Alignment = align[p], LineAlignment = StringAlignment.Center,

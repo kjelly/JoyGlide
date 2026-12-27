@@ -58,20 +58,29 @@ namespace JoyGlide
             PushShortcutWheelState(-1);
         }
 
-        /// <summary>Labels of every cell for the foreground program: eight sectors, then the centre.</summary>
+        /// <summary>
+        /// What the overlay shows for the foreground program: per page, eight
+        /// sectors then the centre, each as four cell labels and the block's title.
+        /// </summary>
         private static string[] ShortcutWheelLabels()
         {
             var resolver = new MappingResolver(_config, GetActiveProcessName());
-            int perPage = (ShortcutWheel.Sectors.Length + 1) * ShortcutWheel.PadCount;
+            return ShortcutWheelLabels(resolver);
+        }
+
+        internal static string[] ShortcutWheelLabels(MappingResolver resolver)
+        {
+            int perPage = (ShortcutWheel.Sectors.Length + 1) * ShortcutWheel.Slots;
             var labels = new string[perPage * ShortcutWheel.PageCount];
             for (int page = 0; page < ShortcutWheel.PageCount; page++)
                 for (int s = 0; s <= ShortcutWheel.Sectors.Length; s++)
+                {
+                    int sector = s < ShortcutWheel.Sectors.Length ? s : -1;
+                    int block = page * perPage + s * ShortcutWheel.Slots;
                     for (int p = 0; p < ShortcutWheel.PadCount; p++)
-                    {
-                        int sector = s < ShortcutWheel.Sectors.Length ? s : -1;
-                        labels[page * perPage + s * ShortcutWheel.PadCount + p] =
-                            ShortcutWheel.ShortLabel(resolver.Wheel(sector, p, page == 1).action);
-                    }
+                        labels[block + p] = ShortcutWheel.ShortLabel(resolver.Wheel(sector, p, page == 1).action);
+                    labels[block + ShortcutWheel.PadCount] = resolver.WheelTitle(sector, page == 1);
+                }
             return labels;
         }
 

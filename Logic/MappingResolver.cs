@@ -59,6 +59,18 @@ internal sealed class MappingResolver(AppConfig config, string? process)
     internal (ButtonAction? action, bool appSpecific) Wheel(int sector, int pad, bool rb = false) =>
         Lookup(ShortcutWheel.Key(sector, pad, rb), config.AppSpecificShortcutWheel, config.ShortcutWheel);
 
+    /// <summary>The name shown on a block of the shortcut wheel; empty when it has none.</summary>
+    internal string WheelTitle(int sector, bool rb = false)
+    {
+        string key = ShortcutWheel.BlockKey(sector, rb);
+        if (config.AppSpecificShortcutWheelTitles != null)
+            foreach (string scope in _scope)
+                if (config.AppSpecificShortcutWheelTitles.TryGetValue(scope, out var titles) &&
+                    titles.TryGetValue(key, out string? local))
+                    return local ?? "";
+        return config.ShortcutWheelTitles?.GetValueOrDefault(key) ?? "";
+    }
+
     // Scope precedence is per stroke, never per list.
     private IEnumerable<(StickGestureSequence sequence, bool appSpecific)> Candidates(bool left)
     {
