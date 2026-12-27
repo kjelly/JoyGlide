@@ -121,6 +121,43 @@ namespace JoyGlide
             _ => 0,
         };
 
+        private const uint LLKHF_EXTENDED = 0x01;
+        private const uint LLKHF_INJECTED = 0x10;
+
+        /// <summary>
+        /// True for an injected left Alt or left Ctrl that carries the extended-key flag.
+        /// The flag is what tells the right key from the left one, so this event names
+        /// the left key and is delivered as the right one. A keyboard never produces it,
+        /// and neither does JoyGlide.
+        /// </summary>
+        internal static bool IsMislabelledLeftModifier(uint vk, uint hookFlags) =>
+            vk is 0xA4 or 0xA2 &&
+            (hookFlags & (LLKHF_EXTENDED | LLKHF_INJECTED)) == (LLKHF_EXTENDED | LLKHF_INJECTED);
+
+        /// <summary>Sends the key exactly as it arrived, minus the extended-key flag.</summary>
+        internal static void ResendWithoutExtendedFlag(ushort vk, ushort scan, bool isUp, UIntPtr extraInfo)
+        {
+            INPUT[] inputs =
+            [
+                new()
+                {
+                    type = INPUT_KEYBOARD,
+                    u = new UINPUT
+                    {
+                        ki = new KEYBDINPUT
+                        {
+                            wVk = vk,
+                            wScan = scan,
+                            dwFlags = isUp ? KEYEVENTF_KEYUP : 0,
+                            time = 0,
+                            dwExtraInfo = extraInfo
+                        }
+                    }
+                }
+            ];
+            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
         private static INPUT KeyInput(ushort vk, bool isExtended, bool isUp) => new()
         {
             type = INPUT_KEYBOARD,

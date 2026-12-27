@@ -75,6 +75,19 @@ namespace JoyGlide
             bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             uint vk = kb.vkCode;
 
+            // G-Helper's Alt+Tab button injects the LEFT Alt with the extended-key flag.
+            // A window books that as the right Alt going down and, once the task
+            // switcher has the focus, never sees it released; from then on every left
+            // Alt leaves that window believing Alt is still held. Swallow the event and
+            // send the same key again without the flag. The copy comes back through this
+            // hook without the flag and is passed on.
+            if (InputSimulator.IsMislabelledLeftModifier(vk, kb.flags))
+            {
+                LogVerbose($"[KeyboardHook] VK=0x{vk:X2} {(down ? "DOWN" : "UP ")} injected with the extended flag; resent without it");
+                InputSimulator.ResendWithoutExtendedFlag((ushort)vk, (ushort)kb.scanCode, !down, kb.dwExtraInfo);
+                return (IntPtr)1;
+            }
+
             // --- Diagnostic: log every unusual VK so we can identify the Library/CC buttons ---
             // Special / media / browser / launch keys are 0xA0??xBF and 0xFF
             // Only synthetic keys (scan code 0, see below) are logged by default: the

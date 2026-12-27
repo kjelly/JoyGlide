@@ -128,4 +128,19 @@ public class KeyTapSchedulerTests
     [InlineData(0x51, 0)]
     public void ReleasingAltOrCtrlAlsoReleasesTheRightHandKey(int key, int twin) =>
         Assert.Equal((ushort)twin, InputSimulator.RightTwin((ushort)key));
+
+    // Hook flags: 0x01 extended, 0x10 injected, 0x20 Alt held, 0x80 key up.
+    [Theory]
+    [InlineData(0xA4, 0x31, true)]   // G-Helper's Alt going down
+    [InlineData(0xA4, 0x91, true)]   // ... and up
+    [InlineData(0xA2, 0x11, true)]   // the same mistake with Ctrl
+    [InlineData(0xA4, 0x30, false)]  // JoyGlide's own Alt has no extended flag
+    [InlineData(0xA4, 0x21, false)]  // not injected: leave the keyboard alone
+    [InlineData(0xA5, 0x31, false)]  // a right Alt is meant to be extended
+    [InlineData(0xA3, 0x11, false)]
+    [InlineData(0x12, 0x31, false)]  // the generic Alt with the flag means the right one
+    [InlineData(0x5B, 0x11, false)]  // the Windows keys are always extended
+    [InlineData(0x26, 0x11, false)]  // and so are the arrows
+    public void OnlyAnInjectedLeftAltOrCtrlWithTheExtendedFlagIsRewritten(int key, int flags, bool rewrite) =>
+        Assert.Equal(rewrite, InputSimulator.IsMislabelledLeftModifier((uint)key, (uint)flags));
 }
