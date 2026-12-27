@@ -394,6 +394,20 @@
     ]
   },
   "Layer2Mappings": {
+    "Back": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Win",
+        "H"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "語音輸入 (Win+H)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
     "RB": {
       "Action": "MouseDragLock",
       "VirtualKey": "",
