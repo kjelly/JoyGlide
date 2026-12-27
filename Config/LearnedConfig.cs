@@ -19,6 +19,22 @@ namespace JoyGlide
     /// </summary>
     public sealed class LearnedConfig
     {
+        internal LearnedConfig Copy()
+        {
+            var copy = (LearnedConfig)MemberwiseClone();
+            copy.LStickRangeDInput = new(LStickRangeDInput);
+            copy.RStickRangeDInput = new(RStickRangeDInput);
+            return copy;
+        }
+
+        internal void KeepMissingDevices(LearnedConfig previous)
+        {
+            LStickRangeDInput ??= new();
+            RStickRangeDInput ??= new();
+            foreach (var pair in previous.LStickRangeDInput) LStickRangeDInput.TryAdd(pair.Key, pair.Value);
+            foreach (var pair in previous.RStickRangeDInput) RStickRangeDInput.TryAdd(pair.Key, pair.Value);
+        }
+
         // ---- Stick drift offsets (set by StartStickCalibration) ----
         public int RStickDriftOffsetX { get; set; } = 0;
         public int RStickDriftOffsetY { get; set; } = 0;

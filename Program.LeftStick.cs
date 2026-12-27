@@ -152,7 +152,7 @@ namespace JoyGlide
                 {
                     if (elapsed >= currentDelay)
                     {
-                        InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
+                        Output.RepeatKey(mapping.VirtualKey, mapping.IsExtended);
                         _lastEventTime = DateTime.UtcNow;
                         _isRepeating = true;
                     }
@@ -161,7 +161,7 @@ namespace JoyGlide
                 {
                     if (elapsed >= currentInterval)
                     {
-                        InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
+                        Output.RepeatKey(mapping.VirtualKey, mapping.IsExtended);
                         _lastEventTime = DateTime.UtcNow;
                     }
                 }
@@ -223,7 +223,7 @@ namespace JoyGlide
             {
                 if (_config.ActiveKeys.TryGetValue(_currentDir, out var mapping))
                 {
-                    InputSimulator.SendKeyUp(mapping.VirtualKey, mapping.IsExtended);
+                    Output.Release(mapping.VirtualKey, mapping.IsExtended);
                 }
             }
 
@@ -247,7 +247,7 @@ namespace JoyGlide
 
                 if (_config.ActiveKeys.TryGetValue(_currentDir, out var mapping))
                 {
-                    InputSimulator.SendKeyDown(mapping.VirtualKey, mapping.IsExtended);
+                    Output.Hold(mapping.VirtualKey, mapping.IsExtended);
                 }
             }
         }

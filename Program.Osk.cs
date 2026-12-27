@@ -403,8 +403,14 @@ namespace JoyGlide
                 Log($"[Keyboard] COM ITipInvocation failed: {ex.Message}. Falling back to process launch.");
             }
 
+            _ = Task.Run(LaunchKeyboardFallback);
+        }
+
+        private static void LaunchKeyboardFallback()
+        {
             try
             {
+                if (ForegroundPolicy.IsXboxApp(GetActiveProcessName())) return;
                 string tabTipPath = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
                     @"microsoft shared\ink\TabTip.exe"

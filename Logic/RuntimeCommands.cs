@@ -5,7 +5,6 @@ namespace JoyGlide;
 partial class Program
 {
     private static readonly InputCommandQueue InputCommands = new();
-    private static readonly object ConfigurationPreviewKey = new();
 
     internal static void PostInputCommand(Action command) => InputCommands.Post(command);
     internal static void DrainInputCommands() => InputCommands.Drain();
@@ -25,28 +24,25 @@ partial class Program
         });
     }
 
-    internal static void QueueConfiguration(ConfigurationSnapshot snapshot, bool save = false)
-    {
-        Action apply = () => ApplyConfiguration(snapshot.Restore(), save);
-        if (save) PostInputCommand(apply);
-        else InputCommands.PostLatest(ConfigurationPreviewKey, apply);
-    }
+    internal static ConfigurationService CreateConfigurationService(string directory) =>
+        new(directory, InputCommands, PublishConfiguration, PublishLearned, Log,
+            detail => _uiSyncContext?.Post(_ => _trayContext?.ShowConfigErrorNotification(detail), null));
 
-    private static void ApplyConfiguration(AppConfig candidate, bool save)
+    internal static void QueueConfiguration(ConfigurationSnapshot snapshot, bool save = false) =>
+        Configuration.QueueEdit(snapshot, save);
+
+    private static void PublishConfiguration(PreparedConfiguration prepared)
     {
-        MigrateAndEnforceMappingInvariants(candidate.ConfigurationVersion, candidate);
-        ParseConfigurationKeys(candidate);
-        ApplyModeMappings(candidate);
+        var candidate = prepared.Values;
         // Finish all mutations before publishing the reference to HID/UI readers.
         TransitionTo(Direction.None);
         ReleaseAllButtons();
+        ParseDInputConfig(candidate.DInput);
         _config = candidate;
-        _baseMode = Enum.TryParse<HelperMode>(candidate.BaseMode, true, out var mode) ? mode : HelperMode.Auto;
+        _baseMode = prepared.Mode;
         _libraryVK = candidate.LibraryButtonVK;
         _ccVK = candidate.CommandCenterButtonVK;
-        ParseDInputConfig(candidate.DInput);
         ConfigureCalibrators();
-        if (save) SaveConfiguration();
         _uiSyncContext?.Post(_ => _trayContext?.UpdateTrayUI(), null);
     }
 }

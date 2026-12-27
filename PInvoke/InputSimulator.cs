@@ -89,8 +89,13 @@ namespace JoyGlide
 
         public static void SendKeyDown(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, false);
         public static void SendKeyUp(ushort vk, bool isExtended) => KeyTaps.Key(vk, isExtended, true);
-        internal static void ReleasePendingKeyTaps() => KeyTaps.Flush();
-        internal static void CancelPendingInput() => KeyTaps.Cancel(releaseHeldKeys: false);
+        internal static OutputManager CreateOutputManager(Action<bool> dragChanged) =>
+            new(KeyTaps, MouseButtons, dragChanged, (x, y) =>
+            {
+                if (y != 0) SendMouseScroll(y);
+                if (x != 0) SendMouseScrollH(x);
+            });
+
         internal static void ReleaseInjectedInput()
         {
             KeyTaps.Cancel();

@@ -15,9 +15,6 @@ namespace JoyGlide
 {
     partial class Program
     {
-        public const string ConfigFileName = "config.json";
-        public const string LearnedConfigFileName = "config.learned.json";
-
         // Unified per-user config location.  Previously the config lived next to
         // the executable, which meant every build/publish folder had its own copy
         // (bin/Debug, bin/Release, publish, …) and edits to one never reached the
@@ -25,9 +22,8 @@ namespace JoyGlide
         // same settings apply no matter where the exe is launched from.
         private static readonly string ConfigDir =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JoyGlide");
-        internal static readonly string ConfigFilePath = Path.Combine(ConfigDir, ConfigFileName);
-        internal static readonly string LearnedConfigFilePath = Path.Combine(ConfigDir, LearnedConfigFileName);
-        private static bool _configLocationReady = false;
+        internal static ConfigurationService Configuration;
+        internal static string ConfigFilePath => Configuration.ConfigPath;
         internal static volatile AppConfig _config = new AppConfig();
         // Machine-learned values (stick drift offsets + per-source reach) live in their
         // own file so the user-editable config.json stays clean and reviewable in
@@ -49,54 +45,14 @@ namespace JoyGlide
         private static long _hotkeyHoldStartMs = 0;
         private static bool _hotkeyTriggered = false;
 
-        // Button tracking
-        private static readonly Dictionary<string, bool> _prevButtonStates = new();
-
-        // Track which mapping was resolved on press to release it safely
-        private static readonly Dictionary<string, ButtonAction> _activeButtonMappings = new();
-
-        // Track last release time per button for double-tap detection
-        private static readonly Dictionary<string, DateTime> _buttonLastReleaseTime = new();
-        private static ushort _dpadLockedDirection = 0;
-
-        // Button repeating (Turbo / Scroll repeat)
-        private static string? _repeatingButtonName = null;
-        private static bool _repeatingButtonLayer2;
-        private static DateTime _buttonLastEventTime = DateTime.MinValue;
-        private static bool _buttonIsRepeating = false;
+        internal static InputState Buttons = new();
+        internal static OutputManager Output = InputSimulator.CreateOutputManager(AnnounceDragLock);
 
         // UI Synchronization
         internal static SynchronizationContext? _uiSyncContext;
         internal static TrayApplicationContext? _trayContext;
         private static Thread? _pollingThread;
         private static System.Management.ManagementEventWatcher? _wmiWatcher;
-
-        // Coalesced config writes.  SaveConfiguration() (called from many places,
-        // including the per-frame StickRangeCalibrator.LearnedMaxChanged event) only
-        // marks the in-memory config as dirty; the actual disk write is performed by
-        // FlushPendingConfigSave(), which PollControllerLoop invokes on a fixed cadence
-        // (see ConfigFlushIntervalMs).  This collapses bursts of changes (e.g. a stick
-        // calibration that climbs through several plateaus in a second) into a single
-        // full-config rewrite, and stops the config file from being thrashed on disk
-        // every time the calibrator learns a new reach.
-        private static readonly object _configSaveLock = new();
-        private static volatile bool _configDirty = false;
-        private static long _configDirtySinceTickMs = 0;
-        private const int ConfigFlushIntervalMs = 250;
-        // The last mtime we observed for ConfigFilePath on disk, used by
-        // PollControllerLoop to detect external modifications.  Promoted to a static
-        // field so FlushPendingConfigSave can refresh it after a coalesced write and
-        // avoid the loop re-reading the file we just wrote.
-        internal static DateTime _lastConfigWriteTime = DateTime.MinValue;
-
-        // Parallel coalesced-write state for the learned-config file.  Completely
-        // independent of the user-config dirty flag above: writing the learned file
-        // never marks the user config dirty, and vice-versa.  The two files are
-        // flushed by the same PollControllerLoop tick.
-        private static readonly object _learnedSaveLock = new();
-        private static volatile bool _learnedDirty = false;
-        private const int LearnedFlushIntervalMs = 250;
-        internal static DateTime _lastLearnedConfigWriteTime = DateTime.MinValue;
 
         // Switch Pro Controller Native HID State
         private static Thread? _switchListenerThread;
@@ -160,7 +116,6 @@ namespace JoyGlide
         private static DateTime _lastLbReleaseTime = DateTime.MinValue;
         private static bool _lbComboTriggered = false;
         private static long _lbPressTickMs;
-        private static bool _l2TaskSwitcherOpen = false;
 
         // Right Stick (Scroll/Precision modes removed ??Layer 2 flag is driven directly by LB hold)
         private static DateTime _rStickPushStartTime = DateTime.MinValue;
@@ -222,10 +177,7 @@ namespace JoyGlide
         private static readonly ControllerPollingPolicy ControllerPolling = new();
 
         // Stick calibration
-        private static volatile bool _calibrating = false;
-        private static int _calibrateCount = 0;
-        private static long _calibrateSumRX = 0, _calibrateSumRY = 0;
-        private static long _calibrateSumLX = 0, _calibrateSumLY = 0;
+        private static readonly StickDriftCalibration DriftCalibration = new();
 
         // Quick Action Overlay state
         internal static QuickActionOverlay? _quickActionOverlay;
@@ -293,23 +245,13 @@ namespace JoyGlide
             { "Y", 0x8000 }
         };
 
-        // GHelper status tracking
-        private static int _ghelperConfigMode = 3;   // Configured: 1 = Gamepad, 2 = Auto, 3 = Desktop
-        private static int _ghelperPhysicalMode = 3; // Actual: 1 = Gamepad, 3 = Desktop
+        private static readonly GHelperMonitor GHelper = new(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GHelper"));
+        internal static readonly BeepQueue Beeps = new(Console.Beep);
 
         static Program()
         {
-            // Initialize button states
-            foreach (var key in XInputButtons.Keys) _prevButtonStates[key] = false;
-            _prevButtonStates["LT"] = false;
-            _prevButtonStates["LT_Hard"] = false;
-            _prevButtonStates["RT"] = false;
-            _prevButtonStates["RT_Hard"] = false;
-            // Diagonal DPad combinations
-            _prevButtonStates["DPadLeftUp"] = false;
-            _prevButtonStates["DPadLeftDown"] = false;
-            _prevButtonStates["DPadRightUp"] = false;
-            _prevButtonStates["DPadRightDown"] = false;
+            Configuration = CreateConfigurationService(ConfigDir);
 
             // Wire up static stick range calibrator events to auto-save learned reach values
             _xinputRStickCal.LearnedMaxChanged += val =>
@@ -386,13 +328,8 @@ namespace JoyGlide
             SynchronizationContext.SetSynchronizationContext(winFormsSyncCtx);
             _uiSyncContext = winFormsSyncCtx;
 
-            // Load Configuration.  LoadConfiguration() internally also calls
-            // LoadLearnedConfiguration() right before seeding the calibrators, so we
-            // do NOT call it again here — that would just re-read the same file and
-            // log twice.  Stick drift offsets + per-source reach plateaus therefore
-            // live entirely in config.learned.json and never touch config.json.
-            LoadConfiguration();
-            Log("Configuration loaded successfully.");
+            Configuration.Initialize(AppContext.BaseDirectory, Environment.CurrentDirectory);
+            GHelper.Start();
 
             // Setup WMI event subscription for ASUS ACPI keys
             SetupAsusWmiEvents();
@@ -525,11 +462,6 @@ namespace JoyGlide
         {
             try
             {
-                // Initialise the mtime watermarks from disk; the flush helpers will
-                // keep these up to date as they write.  Declared as fields so the
-                // static flushes can refresh them.
-                _lastConfigWriteTime = File.Exists(ConfigFilePath) ? File.GetLastWriteTime(ConfigFilePath) : DateTime.MinValue;
-                _lastLearnedConfigWriteTime = File.Exists(LearnedConfigFilePath) ? File.GetLastWriteTime(LearnedConfigFilePath) : DateTime.MinValue;
                 var loop = new PollLoopState();
                 var xboxMode = new XboxModeMonitor(Log);
                 using var composition = new XboxCursorComposition(new DesktopColorEffect(), Log);
@@ -544,7 +476,6 @@ namespace JoyGlide
                     PollHeartbeat.Progress(Environment.TickCount64, "UI commands/configuration");
                     DrainInputCommands();
                     if (!_running) break;
-                    // File metadata checks need not run at the controller's 100 Hz.
                     long pollTickMs = Environment.TickCount64;
                     bool xbox = xboxMode.Poll(pollTickMs);
                     if (xbox != rawRequested)
@@ -552,7 +483,6 @@ namespace JoyGlide
                         rawRequested = xbox;
                         _uiSyncContext?.Post(_ => _trayContext?.GamepadWindow.SetEnabled(xbox), null);
                     }
-                    CheckExternalConfigEdits(loop, pollTickMs);
 
                     PollPeriodicStatus(loop);
 
@@ -617,15 +547,10 @@ namespace JoyGlide
 
                     HandleStartBackToggle(in state, connected, nativeXbox, pollTickMs);
 
-                    // Calibration sampling
-                    if (connected && _calibrating)
-                    {
-                        _calibrateSumRX += state.Gamepad.sThumbRX;
-                        _calibrateSumRY += state.Gamepad.sThumbRY;
-                        _calibrateSumLX += state.Gamepad.sThumbLX;
-                        _calibrateSumLY += state.Gamepad.sThumbLY;
-                        _calibrateCount++;
-                    }
+                    if (DriftCalibration.Update(pollTickMs, connected,
+                        state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
+                        state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, _learned))
+                        CompleteStickCalibration();
 
                     // 5. Update Snapping State & Send Keyboard/Mouse Inputs
                     PollHeartbeat.Progress(Environment.TickCount64, "mapping/output");
@@ -687,7 +612,6 @@ namespace JoyGlide
                         {
                             TransitionTo(Direction.None);
                             ReleaseAllButtons();
-                            _buttonLastReleaseTime.Clear();
                             if (nativeXbox)
                             {
                                 _smoothedMoveX = _smoothedMoveY = _remainderX = _remainderY = 0;
@@ -716,7 +640,7 @@ namespace JoyGlide
                                 ProcessButtonState("RB", (state.Gamepad.wButtons & XInputButtons["RB"]) != 0);
                                 ProcessButtonState("RT", state.Gamepad.bRightTrigger >= _config.TriggerLightThreshold);
                             }
-                            else ReleaseAllButtons();
+                            else ReleaseMappedButtons();
                         }
                         else if (_mappingActive)
                         {
@@ -725,19 +649,21 @@ namespace JoyGlide
                         else
                         {
                             TransitionTo(Direction.None);
-                            ReleaseAllButtons();
+                            ReleaseMappedButtons();
                         }
                     }
                     else
                     {
                         CloseXboxLauncher();
+                        _ltTrigger.Reset();
+                        _rtTrigger.Reset();
+                        _hotkeyHoldStartMs = 0;
+                        _hotkeyTriggered = false;
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
                     }
 
                     HandleAlwaysOnQuickActions(in state, connected, nativeXbox, xbox);
-
-                    FlushPendingSaves(loop);
 
                     // Slow down polling if disconnected or inactive to preserve battery
                     bool gyroActive = connected && _mappingActive &&
@@ -777,7 +703,20 @@ namespace JoyGlide
             }
         }
 
-        internal static void RestartAsAdmin()
+        internal static void RequestAdminRestart()
+        {
+            var flush = Configuration.FlushAsync();
+            _uiSyncContext?.Post(async _ =>
+            {
+                if (await Task.WhenAny(flush, Task.Delay(2000)) == flush && await flush)
+                {
+                    if (_running) RestartAsAdmin();
+                }
+                else _trayContext?.ShowRestartSaveError();
+            }, null);
+        }
+
+        private static void RestartAsAdmin()
         {
             try
             {
@@ -792,8 +731,6 @@ namespace JoyGlide
                 };
                 startInfo.ArgumentList.Add("--wait-for-exit");
                 startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                FlushPendingConfigSave();
-                FlushPendingLearnedSave();
                 System.Diagnostics.Process.Start(startInfo);
 
                 // Shutdown this instance so the admin one takes over

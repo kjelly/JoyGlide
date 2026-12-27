@@ -118,31 +118,8 @@ namespace JoyGlide
         {
             if (dir == Direction.None) return null;
 
-            string activeProcess = GetActiveProcessName().ToLower();
-            Dictionary<Direction, ButtonAction> map;
-            Dictionary<string, Dictionary<Direction, ButtonAction>>? appMaps;
-
-            if (stick == StickGestureOverlay.Stick.Left)
-            {
-                map = _config.LeftStickGestures;
-                appMaps = _config.AppSpecificLeftStickGestures;
-            }
-            else
-            {
-                map = _config.RightStickGestures;
-                appMaps = _config.AppSpecificRightStickGestures;
-            }
-
-            if (appMaps != null)
-                foreach (var key in GetScopeKeys(activeProcess))
-                    if (appMaps.TryGetValue(key, out var appMap) &&
-                        appMap.TryGetValue(dir, out var appAction))
-                        return appAction;
-
-            if (map != null && map.TryGetValue(dir, out var action))
-                return action;
-
-            return null;
+            return new MappingResolver(_config, GetActiveProcessName())
+                .Gesture(dir, stick == StickGestureOverlay.Stick.Left).action;
         }
 
         /// <summary>
@@ -155,48 +132,8 @@ namespace JoyGlide
         {
             if (seq == null || seq.Count == 0) return null;
 
-            string activeProcess = GetActiveProcessName().ToLower();
-            List<StickGestureSequence> list;
-            Dictionary<string, List<StickGestureSequence>>? appLists;
-
-            if (stick == StickGestureOverlay.Stick.Left)
-            {
-                list = _config.LeftStickGestureSequences;
-                appLists = _config.AppSpecificLeftStickGestureSequences;
-            }
-            else
-            {
-                list = _config.RightStickGestureSequences;
-                appLists = _config.AppSpecificRightStickGestureSequences;
-            }
-
-            if (appLists != null)
-                foreach (var key in GetScopeKeys(activeProcess))
-                    if (appLists.TryGetValue(key, out var appList))
-                    {
-                        var appAction = MatchSequence(appList, seq);
-                        if (appAction != null) return appAction;
-                    }
-
-            return MatchSequence(list, seq);
-        }
-
-        /// <summary>Return the action whose Sequence equals <paramref name="seq"/> exactly, or null.</summary>
-        private static ButtonAction? MatchSequence(List<StickGestureSequence>? list, List<Direction> seq)
-        {
-            if (list == null) return null;
-            foreach (var binding in list)
-            {
-                if (binding?.Sequence == null || binding.Action == null) continue;
-                if (binding.Sequence.Count != seq.Count) continue;
-                bool same = true;
-                for (int i = 0; i < seq.Count; i++)
-                {
-                    if (binding.Sequence[i] != seq[i]) { same = false; break; }
-                }
-                if (same) return binding.Action;
-            }
-            return null;
+            return new MappingResolver(_config, GetActiveProcessName())
+                .Sequence(seq, stick == StickGestureOverlay.Stick.Left);
         }
 
         /// <summary>Single-glyph arrow for a cardinal direction (used in logs / labels).</summary>

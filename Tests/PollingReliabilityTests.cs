@@ -10,21 +10,25 @@ public sealed class PollingReliabilityTests : IDisposable
     private readonly Dictionary<FieldInfo, object?> _saved = new();
     private readonly AppConfig _config = Program._config;
     private readonly SynchronizationContext? _context = Program._uiSyncContext;
-    private readonly Dictionary<string, bool> _buttons;
+    private readonly InputState _buttons = Program.Buttons;
+    private readonly OutputManager _output = Program.Output;
+    private readonly List<string> _events = new();
+    private readonly KeyTapScheduler _scheduler;
 
     public PollingReliabilityTests()
     {
         foreach (string name in new[] { "_lastActiveProcess", "_lastOskVisible", "_mappingActive",
             "_lastResolvedMode", "_baseMode", "_layer2Active", "_lbPressStart", "_lbPressTickMs",
-            "_dpadLockedDirection", "_l2TaskSwitcherOpen", "_quickActionOverlayVisible",
-            "_customKeyboardOverlayVisible", "_repeatingButtonName", "_repeatingButtonLayer2",
-            "_buttonIsRepeating", "_lastLbReleaseTime", "_lbComboTriggered" })
+            "_quickActionOverlayVisible",
+            "_customKeyboardOverlayVisible", "_lastLbReleaseTime", "_lbComboTriggered" })
         {
             var field = Field(name);
             _saved[field] = field.GetValue(null);
         }
-        _buttons = new Dictionary<string, bool>(Buttons);
-        Buttons.Clear();
+        Program.Buttons = new();
+        _scheduler = new((key, _, up) => _events.Add($"{key:X2}{(up ? "-" : "+")}"), () => 0, false);
+        Program.Output = new(_scheduler, new(flags => { _events.Add($"mouse:{flags}"); return true; }),
+            _ => { }, (x, y) => _events.Add($"wheel:{x},{y}"));
         Program._config = new AppConfig { EnableButtonMappings = true, EnableStickGestures = true };
         Program._uiSyncContext = null;
         Program._mappingActive = true;
@@ -38,15 +42,147 @@ public sealed class PollingReliabilityTests : IDisposable
         BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
     private static void Set(string name, object value) => Field(name).SetValue(null, value);
     private static T Get<T>(string name) => (T)Field(name).GetValue(null)!;
-    private static Dictionary<string, bool> Buttons => Get<Dictionary<string, bool>>("_prevButtonStates");
 
     public void Dispose()
     {
-        Buttons.Clear();
-        foreach (var pair in _buttons) Buttons[pair.Key] = pair.Value;
+        Program.Buttons = _buttons;
+        Program.Output = _output;
+        _scheduler.Dispose();
         foreach (var pair in _saved) pair.Key.SetValue(null, pair.Value);
         Program._config = _config;
         Program._uiSyncContext = _context;
+    }
+
+    private static void LoadBindings()
+    {
+        Program._config = TestHelpers.LoadRepoConfig();
+        Program._config.EnableOskRtSwitchInputMethod = false;
+        Program.ParseConfigurationKeys(Program._config);
+    }
+
+    [Fact]
+    public void BackReleasedWhileLbIsHeldReleasesBothOriginalKeys()
+    {
+        LoadBindings();
+        Program.ProcessButtons(0x20, 0, 0);
+        Program.ProcessButtons(0x120, 0, 0);
+        Program.UpdateLayer2Hold(0x120, Environment.TickCount64 + 400);
+        Assert.True(Get<bool>("_layer2Active"));
+        Program.ProcessButtons(0x100, 0, 0);
+        Assert.Equal(new[] { "5B+", "20+", "20-", "5B-" }, _events);
+        Program.ProcessButtons(0, 0, 0);
+        Assert.Equal(4, _events.Count);
+    }
+
+    [Fact]
+    public void ReleasingLbBeforeStartDoesNotReleaseShiftTabTwice()
+    {
+        LoadBindings();
+        PressLb();
+        Program.UpdateLayer2Hold(0x100, 1300);
+        Program.ProcessButtons(0x110, 0, 0);
+        Program.ProcessButtons(0x10, 0, 0);
+        Program.ProcessButtons(0, 0, 0);
+        Assert.Equal(new[] { "10+", "09+", "09-", "10-" }, _events);
+    }
+
+    [Fact]
+    public void SuspendKeepsGameChordUntilDisconnectAndReconnectStartsFresh()
+    {
+        LoadBindings();
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Equal(0x4020, Program.ProcessGameModeCombos(0x4020));
+            Program.ReleaseMappedButtons();
+        }
+        Assert.Equal(new[] { "12+", "52+" }, _events);
+        Program.ReleaseAllButtons();
+        Program.ReleaseAllButtons();
+        Assert.Equal(new[] { "12+", "52+", "52-", "12-" }, _events);
+        Assert.Equal(0, Program.ProcessGameModeCombos(0x20));
+        Program.ProcessGameModeCombos(0x4020);
+        Assert.Equal(0x20, Program.ProcessGameModeCombos(0x20));
+        Assert.Equal(8, _events.Count);
+    }
+
+    [Fact]
+    public void OverlappingChordsKeepAltUntilBothAreReleased()
+    {
+        LoadBindings();
+        Program.ProcessGameModeCombos(0x4020);
+        Program.ProcessGameModeCombos(0x6020);
+        Program.ProcessGameModeCombos(0x2020);
+        Assert.Equal(new[] { "12+", "52+", "5A+", "52-" }, _events);
+        Program.ProcessGameModeCombos(0);
+        Assert.Equal(new[] { "5A-", "12-" }, _events.TakeLast(2));
+    }
+
+    [Fact]
+    public void ReloadReleasesOldGameKeysBeforeChangingProfiles()
+    {
+        LoadBindings();
+        Program.ProcessGameModeCombos(0x2020);
+        var next = TestHelpers.LoadRepoConfig();
+        next.GameModeMappings.Clear();
+        Program.QueueConfiguration(new ConfigurationSnapshot(next));
+        Program.DrainInputCommands();
+        Assert.Equal(new[] { "12+", "5A+", "5A-", "12-" }, _events);
+        Assert.Equal(0, Program.ProcessGameModeCombos(0x2020));
+    }
+
+    [Fact]
+    public void DpadScrollUsesTheConfiguredModeAndStopsOnReset()
+    {
+        LoadBindings();
+        Program._config.EnableSmoothScroll = false;
+        int delay = Program._config.DpadDebounceMs;
+        Program.ProcessDpad(4, 0);
+        Program.ProcessDpad(4, delay - 1);
+        Assert.Empty(_events);
+        Program.ProcessDpad(4, delay);
+        Program.ProcessDpad(0, 100);
+        Program.ProcessDpad(0, 100 + delay);
+        Assert.Equal(new[] { "wheel:-120,0" }, _events);
+        Program._config.EnableSmoothScroll = true;
+        Program._config.SmoothScrollExcludedProcesses.Clear();
+        Program.ProcessDpad(1, 200);
+        Program.ProcessDpad(1, 200 + delay);
+        Assert.True(Program.Output.IsScrolling);
+        Program.ReleaseAllButtons();
+        Assert.False(Program.Output.IsScrolling);
+        Assert.Single(_events);
+    }
+
+    [Fact]
+    public void MouseButtonsReleaseOnDisconnectEvenAtFullTriggerDepth()
+    {
+        LoadBindings();
+        Program.ProcessButtons(0x200, 0, 255);
+        Program.ProcessButtons(0x200, 0, 255);
+        Program.ReleaseAllButtons();
+        Program.ReleaseAllButtons();
+        Assert.Equal(new[] { "mouse:2", "mouse:8", "mouse:4", "mouse:16" }, _events);
+    }
+
+    [Fact]
+    public void OskInterceptsOnlyOneRtDownAndNormalClicksResumeAfterClose()
+    {
+        LoadBindings();
+        Program._config.EnableOskRtSwitchInputMethod = true;
+        var switches = new List<string>();
+        void Rt(bool down, bool visible) => Program.ProcessButtonState("RT", down, () => visible, switches.Add);
+        Rt(true, true);
+        Rt(true, true);
+        Rt(false, false);
+        Assert.Equal(new[] { "RT" }, switches);
+        Assert.Empty(_events);
+        Rt(true, false);
+        Rt(false, true);
+        Program._config.EnableOskRtSwitchInputMethod = false;
+        Rt(true, true);
+        Rt(false, true);
+        Assert.Single(switches);
+        Assert.Equal(new[] { "mouse:8", "mouse:16", "mouse:8", "mouse:16" }, _events);
     }
 
     [Fact]
@@ -89,13 +225,11 @@ public sealed class PollingReliabilityTests : IDisposable
     {
         PressLb();
         Set("_layer2Active", true);
-        Set("_repeatingButtonName", "A");
-        Set("_repeatingButtonLayer2", layer2Repeat);
-        Set("_buttonIsRepeating", true);
-        typeof(Program).GetMethod("ProcessButtonState", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object[] { "LB", false });
-        Assert.Equal(layer2Repeat ? null : "A", Get<string?>("_repeatingButtonName"));
-        Assert.Equal(!layer2Repeat, Get<bool>("_buttonIsRepeating"));
+        Program.Buttons.Press("A", TestHelpers.Key("A"), layer2Repeat, 1000);
+        Program.Buttons.StartRepeat("A", 1000);
+        Assert.True(Program.Buttons.TryRepeat(1200, 200, 30, out _));
+        Program.ProcessButtonState("LB", false);
+        Assert.Equal(!layer2Repeat, Program.Buttons.TryRepeat(1230, 200, 30, out _));
         Assert.False(Get<bool>("_layer2Active"));
     }
 
@@ -115,7 +249,7 @@ public sealed class PollingReliabilityTests : IDisposable
     {
         Set("_lbPressStart", DateTime.UtcNow);
         Set("_lbPressTickMs", 1000L);
-        Buttons["LB"] = true;
+        Program.Buttons.SetDown("LB", true);
     }
 
     [Fact]
@@ -137,12 +271,13 @@ public sealed class PollingReliabilityTests : IDisposable
     {
         PressLb();
         Set("_layer2Active", active);
-        Set("_dpadLockedDirection", (ushort)1);
+        Assert.Equal(1, Program.Buttons.UpdateDpad(1, 0, 0));
         Program.ReleaseAllButtons();
 
         Assert.False(Get<bool>("_layer2Active"));
         Assert.Equal(DateTime.MinValue, Get<DateTime>("_lbPressStart"));
-        Assert.Equal((ushort)0, Get<ushort>("_dpadLockedDirection"));
+        // A new diagonal must not inherit the old cardinal lock.
+        Assert.Equal(5, Program.Buttons.UpdateDpad(5, 1, 0));
         // A later poll/reconnect cannot revive the old LB hold.
         Program.UpdateLayer2Hold(0x0100, 2000, short.MinValue);
         Assert.False(Get<bool>("_layer2Active"));

@@ -50,8 +50,12 @@ partial class Program
                 _diDevices.Clear();
             }
         }, "DirectInput cleanup");
-        CleanupStep(FlushPendingConfigSave, "configuration flush");
-        CleanupStep(FlushPendingLearnedSave, "learned configuration flush");
+        CleanupStep(GHelper.Dispose, "G-Helper monitor");
+        CleanupStep(Beeps.Dispose, "beep queue");
+        CleanupStep(() =>
+        {
+            if (!Configuration.Stop(1200)) Log("[Shutdown] Pending settings could not be saved within the shutdown window.");
+        }, "configuration flush");
         LogWriter.Dispose();
     });
 

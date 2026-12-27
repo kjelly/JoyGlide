@@ -86,8 +86,7 @@ namespace JoyGlide
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重載設定檔", null, (s, e) =>
             {
-                Program.PostInputCommand(Program.LoadConfiguration);
-                UpdateTrayUI();
+                Program.PostInputCommand(Program.Configuration.RequestReload);
             }));
             _contextMenu.Items.Add(new ToolStripMenuItem("編輯設定檔", null, OpenConfigFile));
             _contextMenu.Items.Add(new ToolStripMenuItem("開啟記錄檔", null, (s, e) =>
@@ -100,13 +99,13 @@ namespace JoyGlide
             {
                 // Hold the controller still; the next ~20 samples re-capture the rest bias.
                 Program.PostInputCommand(Program.RequestGyroRecalibration);
-                try { Console.Beep(1200, 120); } catch { }
+                Program.Beeps.Enqueue(1200, 120);
             }));
 
             _contextMenu.Items.Add(new ToolStripMenuItem("重置搖桿範圍校準", null, (s, e) =>
             {
                 Program.PostInputCommand(Program.ResetStickRangeCalibration);
-                try { Console.Beep(1000, 150); } catch { }
+                Program.Beeps.Enqueue(1000, 150);
             }));
 
             _contextMenu.Items.Add(new ToolStripSeparator());
@@ -152,7 +151,7 @@ namespace JoyGlide
             {
                 _contextMenu.Items.Add(new ToolStripMenuItem("以系統管理員身分重新啟動", null, (s, e) =>
                 {
-                    Program.PostInputCommand(() => { Program.FlushPendingConfigSave(); Program.RestartAsAdmin(); });
+                    Program.PostInputCommand(Program.RequestAdminRestart);
                 }));
             }
 
@@ -273,6 +272,9 @@ namespace JoyGlide
             _trayIcon.ShowBalloonTip(8000, "JoyGlide 設定檔有誤",
                 $"config.json 無法讀取，已保留原本的設定。\n{detail}", ToolTipIcon.Error);
         }
+
+        internal void ShowRestartSaveError() => _trayIcon.ShowBalloonTip(8000,
+            "JoyGlide 設定尚未儲存", "無法完成設定儲存，已取消重新啟動。程式會繼續嘗試儲存。", ToolTipIcon.Error);
 
         public void ShowPollingStallNotification() => _trayIcon.ShowBalloonTip(5000,
             "JoyGlide 輸入暫時停滯", "控制器或系統操作超過 5 秒未回應；恢復後會自動清除按鍵狀態。", ToolTipIcon.Warning);

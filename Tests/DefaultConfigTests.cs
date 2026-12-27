@@ -8,7 +8,7 @@ public class DefaultConfigTests
     [Fact]
     public void EmbeddedDefaultIsTheRepoConfig()
     {
-        string? embedded = Program.ReadEmbeddedDefaultConfig();
+        string? embedded = ConfigurationDefaults.ReadEmbeddedDefaultConfig();
         Assert.NotNull(embedded);
         string repo = File.ReadAllText(Path.Combine(System.AppContext.BaseDirectory, "config.json"));
         Assert.Equal(repo.TrimStart('\uFEFF'), embedded!.TrimStart('\uFEFF'));
@@ -21,7 +21,7 @@ public class DefaultConfigTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try
         {
-            Assert.True(Program.SeedDefaultConfig(path));
+            Assert.True(ConfigurationDefaults.SeedDefaultConfig(path));
             var config = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path),
                 new System.Text.Json.JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
             Assert.NotEmpty(config.Layer2Mappings);
@@ -43,7 +43,7 @@ public class DefaultConfigTests
         try
         {
             File.WriteAllText(path, "{ \"MouseSpeed\": 3 }");
-            Assert.False(Program.SeedDefaultConfig(path));
+            Assert.False(ConfigurationDefaults.SeedDefaultConfig(path));
             Assert.Equal("{ \"MouseSpeed\": 3 }", File.ReadAllText(path));
         }
         finally { Directory.Delete(dir, true); }

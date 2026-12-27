@@ -13,30 +13,13 @@ namespace JoyGlide
     /// </summary>
     public static class MappingAudit
     {
-        private static readonly string[] Layer2Buttons =
-        {
-            "A", "B", "X", "Y", "RB",
-            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
-            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
-        };
         private static readonly Direction[] Dirs =
         {
             Direction.Up, Direction.Down, Direction.Left, Direction.Right,
         };
 
         /// <summary>Scope keys for a process in precedence order: process, then its groups.</summary>
-        public static List<string> ScopeKeys(AppConfig c, string proc)
-        {
-            var keys = new List<string>();
-            if (string.IsNullOrEmpty(proc)) return keys;
-            keys.Add(proc);
-            if (c.ProcessGroups != null)
-                foreach (var kv in c.ProcessGroups)
-                    if (kv.Value != null &&
-                        kv.Value.Any(m => string.Equals(m, proc, StringComparison.OrdinalIgnoreCase)))
-                        keys.Add(kv.Key);
-            return keys;
-        }
+        public static List<string> ScopeKeys(AppConfig c, string proc) => MappingResolver.ScopeKeys(c, proc);
 
         /// <summary>Normalised comparison signature for an action (null = no-op / unbound).</summary>
         public static string? Signature(ButtonAction? a)
@@ -59,59 +42,31 @@ namespace JoyGlide
             return actl;
         }
 
-        private static ButtonAction? ResolveButton(AppConfig c, List<string> ks, string btn)
-        {
-            foreach (var k in ks)
-                if (c.AppSpecificLayer2Mappings.TryGetValue(k, out var d) && d.TryGetValue(btn, out var a))
-                    return a;
-            return c.Layer2Mappings.TryGetValue(btn, out var g) ? g : null;
-        }
-
-        private static ButtonAction? ResolveDir(AppConfig c, List<string> ks, Direction dir, bool left)
-        {
-            var appMaps = left ? c.AppSpecificLeftStickGestures : c.AppSpecificRightStickGestures;
-            foreach (var k in ks)
-                if (appMaps.TryGetValue(k, out var d) && d.TryGetValue(dir, out var a))
-                    return a;
-            var global = left ? c.LeftStickGestures : c.RightStickGestures;
-            return global.TryGetValue(dir, out var g) ? g : null;
-        }
-
-        private static List<StickGestureSequence> ResolveSeqList(AppConfig c, List<string> ks, bool left)
-        {
-            var appLists = left ? c.AppSpecificLeftStickGestureSequences
-                                : c.AppSpecificRightStickGestureSequences;
-            if (appLists != null)
-                foreach (var k in ks)
-                    if (appLists.TryGetValue(k, out var l) && l != null && l.Count > 0)
-                        return l;
-            return (left ? c.LeftStickGestureSequences : c.RightStickGestureSequences)
-                   ?? new List<StickGestureSequence>();
-        }
-
         /// <summary>
         /// All bindings active at once when <paramref name="proc"/> is focused and
         /// Layer 2 is held, as label → action signature (skips unbound/None).
         /// </summary>
         public static Dictionary<string, string> EffectiveLayer2Signatures(AppConfig c, string proc)
         {
-            var ks = ScopeKeys(c, proc);
+            var resolver = new MappingResolver(c, proc);
             var ctx = new Dictionary<string, string>();
             void Put(string label, ButtonAction? a)
             {
                 var s = Signature(a);
                 if (s != null) ctx[label] = s;
             }
-            foreach (var b in Layer2Buttons) Put("btn:" + b, ResolveButton(c, ks, b));
+            foreach (var b in MappingResolver.Layer2Buttons)
+                Put("btn:" + b, resolver.Button(b, layer2: true).action);
+            if (!c.EnableStickGestures) return ctx;
             foreach (var d in Dirs)
             {
-                Put("L:" + d, ResolveDir(c, ks, d, true));
-                Put("R:" + d, ResolveDir(c, ks, d, false));
+                Put("L:" + d, resolver.Gesture(d, true).action);
+                Put("R:" + d, resolver.Gesture(d, false).action);
             }
-            var lseq = ResolveSeqList(c, ks, true);
-            for (int i = 0; i < lseq.Count; i++) Put("Lseq:" + i, lseq[i].Action);
-            var rseq = ResolveSeqList(c, ks, false);
-            for (int i = 0; i < rseq.Count; i++) Put("Rseq:" + i, rseq[i].Action);
+            int index = 0;
+            foreach (var (entry, _) in resolver.Sequences(true)) Put("Lseq:" + index++, entry.Action);
+            index = 0;
+            foreach (var (entry, _) in resolver.Sequences(false)) Put("Rseq:" + index++, entry.Action);
             return ctx;
         }
 

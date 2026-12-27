@@ -37,13 +37,13 @@ namespace JoyGlide
         {
             BackColor       = Color.FromArgb(20, 20, 30);
 
-            string activeProcess = Program.GetActiveProcessName().ToLower();
+            var resolver = new MappingResolver(Program._config, Program.GetActiveProcessName());
 
-            // ── Column 1: face buttons (A/B/X/Y) and Start ─────────────────
+            // Layer 2 buttons
             var faceCol = new HintColumn { Title = "按鍵", KeyColor = Color.FromArgb(0, 160, 255), KeyGap = 34 };
-            foreach (var btn in new[] { "A", "B", "X", "Y", "Start" })
+            foreach (var btn in MappingResolver.Layer2Face)
             {
-                var map = GetLayer2Mapping(btn, activeProcess);
+                var map = resolver.Button(btn, layer2: true, fallback: false).action;
                 if (map != null && !string.IsNullOrEmpty(map.Label))
                 {
                     faceCol.Items.Add(new HintItem { Key = btn, Label = map.Label });
@@ -55,10 +55,9 @@ namespace JoyGlide
 
             // ── Column 2: DPad ─────────────────────────────────────────────
             var dpadCol = new HintColumn { Title = "DPad", KeyColor = Color.FromArgb(0, 160, 255), KeyGap = 74 };
-            foreach (var btn in new[] { "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
-                                        "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown" })
+            foreach (var btn in MappingResolver.DPad)
             {
-                var map = GetLayer2Mapping(btn, activeProcess);
+                var map = resolver.Button(btn, layer2: true, fallback: false).action;
                 if (map != null && !string.IsNullOrEmpty(map.Label))
                     dpadCol.Items.Add(new HintItem { Key = GetDPadCleanName(btn), Label = map.Label });
             }
@@ -66,12 +65,12 @@ namespace JoyGlide
 
             // ── Column 3: Left-stick gestures ──────────────────────────────
             var lCol = new HintColumn { Title = "左搖桿手勢", KeyColor = Color.FromArgb(0, 200, 140), KeyGap = 52 };
-            BuildStickColumn(lCol, StickGestureOverlay.Stick.Left, activeProcess);
+            BuildStickColumn(lCol, resolver, left: true);
             if (lCol.Items.Count > 0) _columns.Add(lCol);
 
             // ── Column 4: Right-stick gestures ─────────────────────────────
             var rCol = new HintColumn { Title = "右搖桿手勢", KeyColor = Color.FromArgb(255, 150, 60), KeyGap = 52 };
-            BuildStickColumn(rCol, StickGestureOverlay.Stick.Right, activeProcess);
+            BuildStickColumn(rCol, resolver, left: false);
             if (rCol.Items.Count > 0) _columns.Add(rCol);
 
             // ── Layout math ────────────────────────────────────────────────
@@ -104,7 +103,7 @@ namespace JoyGlide
 
         // ── content builders ────────────────────────────────────────────────
 
-        private static void BuildStickColumn(HintColumn col, StickGestureOverlay.Stick stick, string activeProcess)
+        private static void BuildStickColumn(HintColumn col, MappingResolver resolver, bool left)
         {
             // Single-direction gestures, in a fixed up/down/left/right order.
             var dirs = new (Direction d, string arrow)[]
@@ -116,7 +115,7 @@ namespace JoyGlide
             };
             foreach (var (d, arrow) in dirs)
             {
-                var map = GetStickGesture(stick, d, activeProcess);
+                var map = resolver.Gesture(d, left).action;
                 if (map != null && !map.Action.Equals("None", StringComparison.OrdinalIgnoreCase))
                 {
                     string label = string.IsNullOrEmpty(map.Label) ? map.Action : map.Label;
@@ -125,7 +124,7 @@ namespace JoyGlide
             }
 
             // Multi-segment sequences.
-            foreach (var seq in GetStickSequences(stick, activeProcess))
+            foreach (var (seq, _) in resolver.Sequences(left))
             {
                 if (seq?.Action == null) continue;
                 if (string.IsNullOrEmpty(seq.Action.Action) ||
@@ -133,49 +132,6 @@ namespace JoyGlide
                 string label = string.IsNullOrEmpty(seq.Action.Label) ? seq.Action.Action : seq.Action.Label;
                 col.Items.Add(new HintItem { Key = SequenceArrows(seq.Sequence), Label = label });
             }
-        }
-
-        private static ButtonAction? GetLayer2Mapping(string btnName, string activeProcess)
-        {
-            // 1. App-specific / group Layer 2 (process key wins over group key)
-            foreach (var key in Program.GetScopeKeys(activeProcess))
-                if (Program._config.AppSpecificLayer2Mappings.TryGetValue(key, out var appL2) &&
-                    appL2.TryGetValue(btnName, out var appL2Mapping))
-                    return appL2Mapping;
-
-            // 2. Global Layer 2
-            if (Program._config.Layer2Mappings.TryGetValue(btnName, out var l2Mapping))
-                return l2Mapping;
-
-            return null;
-        }
-
-        // Mirror Program.LookupGestureAction: process/group overrides win over global.
-        private static ButtonAction? GetStickGesture(StickGestureOverlay.Stick stick, Direction dir, string activeProcess)
-        {
-            var appMaps = stick == StickGestureOverlay.Stick.Left
-                ? Program._config.AppSpecificLeftStickGestures
-                : Program._config.AppSpecificRightStickGestures;
-            foreach (var key in Program.GetScopeKeys(activeProcess))
-                if (appMaps.TryGetValue(key, out var app) && app.TryGetValue(dir, out var a)) return a;
-
-            var global = stick == StickGestureOverlay.Stick.Left
-                ? Program._config.LeftStickGestures : Program._config.RightStickGestures;
-            return global.TryGetValue(dir, out var g) ? g : null;
-        }
-
-        private static List<StickGestureSequence> GetStickSequences(StickGestureOverlay.Stick stick, string activeProcess)
-        {
-            // Same resolution as Program.LookupGestureSequence: a program's binding
-            // wins, and the global sequences it does not rebind still apply. (This
-            // used to return only the program's list, hiding the global ones.)
-            bool left = stick == StickGestureOverlay.Stick.Left;
-            var effective = KeyOverview.EffectiveSequences(Program.GetScopeKeys(activeProcess),
-                left ? Program._config.AppSpecificLeftStickGestureSequences : Program._config.AppSpecificRightStickGestureSequences,
-                left ? Program._config.LeftStickGestureSequences : Program._config.RightStickGestureSequences);
-            var list = new List<StickGestureSequence>(effective.Count);
-            foreach (var (sequence, _) in effective) list.Add(sequence);
-            return list;
         }
 
         private static string SequenceArrows(List<Direction> seq)

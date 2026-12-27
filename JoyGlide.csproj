@@ -22,7 +22,7 @@
   <!--
     config.json is intentionally NOT copied to the output directory.  The live
     config is the single per-user file at %APPDATA%\JoyGlide\config.json (see
-    Program.ConfigFilePath / EnsureConfigLocation).  The repo-root config.json
+    Program.ConfigFilePath / ConfigurationDefaults.EnsureLocation).  The repo-root config.json
     is the default template: it is embedded in the exe and written to that
     location on first run, when no config exists yet.
   -->

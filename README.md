@@ -270,7 +270,7 @@ JoyGlide
 | 欄位 | 預設 | 說明 |
 |---|---|---|
 | `TriggerLightThreshold` | `30` | 觸發 `LT` / `RT` 動作的最小按壓深度(0–255)。 |
-| `TriggerHardThreshold` | `180` | 觸發 `LT_Hard` / `RT_Hard` 動作的最小按壓深度;`LT` / `LT_Hard` 並非互斥,過門檻會同時觸發。 |
+| `TriggerHardThreshold` | `180` | 觸發 `LT_Hard` 的最小按壓深度。深按時 `LT` 仍生效。`RT` 不會觸發額外動作。 |
 | `TriggerDigitalHardDwellMs` | `350` | 數位式扳機沒有深度,改以按住超過這麼多毫秒視為「重按」。 |
 
 ### 平滑捲動
@@ -316,7 +316,7 @@ JoyGlide
 | `Path` / `Arguments` | 動作為 `RunProcess` 時要啟動的執行檔路徑與參數。 |
 | `DoubleTapAction` | 在 400 ms 內第二次按下時觸發的另一個 `ButtonAction`(可巢狀)。 |
 
-可用的按鍵名稱:`A`、`B`、`X`、`Y`、`LB`、`RB`、`LT`、`RT`、`LT_Hard`、`RT_Hard`、`Start`、`Back`、`LStickClick`、`RStickClick`、`DPadUp/Down/Left/Right`,以及斜向的 `DPadLeftUp`、`DPadRightUp`、`DPadLeftDown`、`DPadRightDown`。
+可用的按鍵名稱:`A`、`B`、`X`、`Y`、`LB`、`RB`、`LT`、`RT`、`LT_Hard`、`Start`、`Back`、`LStickClick`、`RStickClick`、`DPadUp/Down/Left/Right`,以及斜向的 `DPadLeftUp`、`DPadRightUp`、`DPadLeftDown`、`DPadRightDown`。
 
 範例設定檔的全域映射(`ButtonMappings`):
 
@@ -565,7 +565,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 |---|---|---|
 | `ActiveControllers` | `["All"]` | 要處理哪些控制器;可從系統匣「生效手把」或設定視窗勾選。 |
 | `DInput` | — | DirectInput 手把的軸向對應與死區(左右搖桿、扳機各用哪個軸)。 |
-| `DpadDebounceMs` | `30` | 十字鍵斜向需穩定這麼多毫秒才觸發,避免按正方向時誤觸斜向;`0` 關閉。 |
+| `DpadDebounceMs` | `30` | 十字鍵方向變更及放開都需穩定這麼多毫秒才生效，避免按鍵彈跳造成重複觸發。`0` 關閉。 |
 | `EnableHaptics` / `HapticIntensity` | `true` / `0.5` | 震動回饋總開關與強度;各種事件另有 `Haptic*` 個別開關。 |
 | `EnableGyroMouse` | `false` | Switch Pro Controller 的陀螺儀滑鼠;啟動方式由 `GyroActivationMode` 決定(`AlwaysOn`、`HoldToActivate`、`HoldToPause`、`LTwithRStick`),其餘 `Gyro*` 欄位調整靈敏度、平滑與加速。 |
 | `EnableAllyGyro` | `true` | ROG Ally 內建陀螺儀微調游標:把 LT 壓到底(`AllyGyroRequireLtBottom`)時,傾斜或轉動機身可細微移動游標。 |
@@ -618,8 +618,11 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | 檔案 | 用途 |
 |---|---|
 | `Program.cs` | 共用狀態欄位、`Main`、看門狗、主輪詢迴圈 `PollControllerLoop`。以下 `Program.*.cs` 都是同一個 `partial class Program`。 |
-| `Program.PollLoop.cs` | 輪詢迴圈每一輪的各個步驟:讀取各類手把、偵測設定檔變更、Start+Back 切換、完整映射、按鍵重複、定期存檔。 |
-| `Program.Config.cs` | 預設設定、合併與遷移、`config.json` / `config.learned.json` 讀寫、搖桿校準器。 |
+| `Program.PollLoop.cs` | 讀取各類手把、Start+Back 切換、完整映射、按鍵重複與電量檢查。 |
+| `Program.Config.cs` | 搖桿校準取樣、套用校準資料與 DirectInput 軸設定。 |
+| `Config/ConfigurationDefaults.cs`、`Config/ConfigurationBuilder.cs` | 首次啟動時匯入舊設定或內嵌預設檔，合併設定、遷移版本、檢查按鍵規則並解析按鍵。 |
+| `Config/ConfigurationService.cs` | 管理預覽、儲存快照與外部重載。背景執行緒每 250 ms 檢查設定與校準檔，獨立合併待寫資料，以暫存檔取代原檔。輪詢執行緒在兩輪之間套用設定。 |
+| `Logic/GHelperMonitor.cs`、`Logic/BeepQueue.cs` | 每 200 ms 在背景更新 G-Helper 狀態，另以有限容量佇列依序播放提示音。 |
 | `Program.Buttons.cs` | 按鍵處理、Layer 2、Game Mode 組合鍵、`ExecuteButtonAction`、釋放所有按鍵。 |
 | `Program.KeyParsing.cs` | 把設定檔中的按鍵名稱解析成虛擬鍵碼。 |
 | `Program.LeftStick.cs` | 左搖桿方向鍵與磁吸。 |
@@ -628,7 +631,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Program.Overlays.cs` | 狀態提示、按鍵一覽、Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
 | `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定、游標跳躍。 |
 | `Program.Osk.cs` | 螢幕鍵盤偵測、游標減速、輸入法切換。 |
-| `Program.Asus.cs` | GHelper 狀態、ASUS WMI 事件與 HID 監聽。 |
+| `Program.Asus.cs` | ASUS WMI 事件與 HID 監聽。 |
 | `Program.SwitchPro.cs` | Switch Pro 控制器的原生 HID 監聽。 |
 | `Program.ControllerStatus.cs` | 震動回饋與電量狀態。 |
 | `Program.KeyboardHook.cs` | 低階鍵盤掛鉤（Library / Command Center 鍵）。 |

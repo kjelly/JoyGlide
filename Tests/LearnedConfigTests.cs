@@ -90,33 +90,43 @@ namespace JoyGlide.Tests
         }
 
         [Fact]
-        // INVARIANT: When LoadLearnedConfiguration() runs against a non-existent
-        // file, _learned must keep its current (default) values and not throw.
-        public void LoadLearnedConfiguration_missingFile_isNoop()
+        public void CalibrationSamplesOnlyConnectedFramesBeforeTheDeadlineAndCompletesOnce()
         {
-            // We don't directly invoke the static loader (it depends on a real
-            // Program state); instead, mimic its core: a missing/empty file just
-            // returns and leaves the in-memory LearnedConfig unchanged.  The
-            // production code at Program.LoadLearnedConfiguration guards both
-            // File.Exists and the json string with early returns, so this is
-            // a sanity test of the contract rather than the wiring.
-            var lc = new LearnedConfig();
-            string? nonExistent = null;
-            try
+            var session = new StickDriftCalibration();
+            var learned = new LearnedConfig();
+            Assert.True(session.Start(100));
+            Assert.False(session.Update(100, true, -20, 4, 6, 12, learned));
+            Assert.False(session.Start(120));
+            Assert.False(session.Update(400, false, 0, 0, 0, 0, learned));
+            Assert.False(session.Update(2099, true, 4, 6, 8, -16, learned));
+            Assert.Equal(0, learned.LStickDriftOffsetX);
+            Assert.True(session.Update(2100, true, 1000, 1000, 1000, 1000, learned));
+            Assert.Equal((-8, 5, 7, -2), (learned.LStickDriftOffsetX, learned.LStickDriftOffsetY,
+                learned.RStickDriftOffsetX, learned.RStickDriftOffsetY));
+            Assert.False(session.Update(2101, true, 1, 1, 1, 1, learned));
+            Assert.True(session.Start(3000));
+            Assert.False(session.Update(5000, false, 0, 0, 0, 0, learned));
+            Assert.Equal(-8, learned.LStickDriftOffsetX);
+            Assert.True(session.Start(5001));
+        }
+
+        [Fact]
+        public void ExternalCalibrationPreservesAbsentDevicesAndAcceptsNullMaps()
+        {
+            var previous = new LearnedConfig
             {
-                nonExistent = Path.Combine(Path.GetTempPath(),
-                    $"joyglide-test-{Guid.NewGuid():N}.json");
-                Assert.False(File.Exists(nonExistent));
-                // The production loader returns silently here; assert the file
-                // really is gone so we know we're testing the right branch.
-            }
-            finally
+                LStickRangeDInput = new() { ["A"] = 27000, ["B"] = 29000 },
+                RStickRangeDInput = new() { ["C"] = 31000 }
+            };
+            var lc = new LearnedConfig
             {
-                if (nonExistent != null && File.Exists(nonExistent))
-                    File.Delete(nonExistent);
-            }
-            // The default LearnedConfig must remain at zero, which is what
-            // ConfigureCalibrators() will see in this case.
+                LStickRangeDInput = new() { ["A"] = 30000 },
+                RStickRangeDInput = null!
+            };
+            lc.KeepMissingDevices(previous);
+            Assert.Equal(30000, lc.LStickRangeDInput["A"]);
+            Assert.Equal(29000, lc.LStickRangeDInput["B"]);
+            Assert.Equal(31000, lc.RStickRangeDInput["C"]);
             Assert.Equal(0, lc.RStickDriftOffsetX);
         }
     }

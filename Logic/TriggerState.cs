@@ -14,7 +14,7 @@ namespace JoyGlide
     ///
     /// It also provides a digital-friendly "hard zone": on an analog trigger the
     /// hard zone is a pressure threshold; on a digital trigger it is a dwell time
-    /// (hold past N ms), so two-stage trigger bindings (LT/LT_Hard, RT/RT_Hard)
+    /// (hold past N ms), so two-stage trigger bindings (LT/LT_Hard)
     /// remain usable on controllers without analog travel.
     ///
     /// The time-dependent methods take <c>nowMs</c> as a parameter (no internal

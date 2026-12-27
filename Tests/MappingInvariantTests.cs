@@ -24,8 +24,7 @@ public class MappingInvariantTests
             new() { TriggerButtons = new() { "Back", "RB" }, Action = TestHelpers.Combo("overlay", "Alt", "Z") },
         };
 
-        Program._config = c;
-        Program.MigrateAndEnforceMappingInvariants(2);
+        ConfigurationBuilder.MigrateAndEnforceMappingInvariants(2, c);
 
         Assert.True(c.EnableRightStickMouse);
         Assert.Equal("MouseLeftClick", c.ButtonMappings["RB"].Action);
@@ -48,9 +47,8 @@ public class MappingInvariantTests
                 new() { TriggerButtons = new() { "Back", "RB" }, Action = TestHelpers.Combo("overlay", "Alt", "Z") },
             },
         };
-        Program._config = c;
 
-        Program.MigrateAndEnforceMappingInvariants(0);
+        ConfigurationBuilder.MigrateAndEnforceMappingInvariants(0, c);
 
         Assert.Contains(c.GameModeMappings, m => m.TriggerButtons.Contains("X"));
         Assert.Contains(c.GameModeMappings, m => m.TriggerButtons.Contains("B"));

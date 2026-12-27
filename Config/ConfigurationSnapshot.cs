@@ -15,11 +15,13 @@ internal sealed class ConfigurationSnapshot
 
     internal ConfigurationSnapshot(AppConfig config) => _json = JsonSerializer.Serialize(config, Options);
 
+    internal AppConfig ReadValues() => JsonSerializer.Deserialize<AppConfig>(_json, Options)
+        ?? throw new InvalidOperationException("Configuration snapshot is empty.");
+
     internal AppConfig Restore()
     {
-        var config = JsonSerializer.Deserialize<AppConfig>(_json, Options)
-            ?? throw new InvalidOperationException("Configuration snapshot is empty.");
-        Program.ApplyModeMappings(config);
+        var config = ReadValues();
+        ConfigurationBuilder.ApplyModeMappings(config);
         Program.ParseConfigurationKeys(config);
         return config;
     }

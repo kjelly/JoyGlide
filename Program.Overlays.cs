@@ -194,9 +194,9 @@ namespace JoyGlide
 
             if (actions.Count == 0) return;
 
-            // Release all inputs before showing overlay
+            // Release ordinary mappings before showing the overlay.
             TransitionTo(Direction.None);
-            ReleaseAllButtons();
+            ReleaseMappedButtons();
             _ovPrevUp = _ovPrevDown = _ovPrevLeft = _ovPrevRight = _ovPrevA = _ovPrevB = false;
             _ovStickLastMove = DateTime.MinValue;
             _xboxLauncherOpen = xboxLauncher;
@@ -248,13 +248,13 @@ namespace JoyGlide
             if (a && !_ovPrevA)
             {
                 // Prevent A from triggering its normal mapping after overlay closes
-                _prevButtonStates["A"] = true;
+                Buttons.SetDown("A", true);
                 _uiSyncContext?.Post(_ => _quickActionOverlay?.Confirm(), null);
             }
             if (b && !_ovPrevB)
             {
                 // Prevent B from triggering its normal mapping after overlay closes
-                _prevButtonStates["B"] = true;
+                Buttons.SetDown("B", true);
                 _uiSyncContext?.Post(_ => _quickActionOverlay?.Back(), null);
             }
 
@@ -291,14 +291,13 @@ namespace JoyGlide
 
         private static void ShowCustomKeyboardOverlay()
         {
-            // Release all inputs before showing overlay
+            // Release ordinary mappings before showing the overlay.
             TransitionTo(Direction.None);
-            ReleaseAllButtons();
+            ReleaseMappedButtons();
             // Clean up Layer 2 and Gestures state when overlay is shown
             _layer2Active = false;
             _lbPressStart = DateTime.MinValue;
             _lbComboTriggered = true;
-            ReleaseLayer2Modifiers();
             HideL2HintOverlay();
             CancelStickGestures();
             HideStickGestureOverlay();
@@ -437,7 +436,7 @@ namespace JoyGlide
             // A: Confirm/Type selected symbol
             if (a && !_ckPrevA)
             {
-                _prevButtonStates["A"] = true;
+                Buttons.SetDown("A", true);
                 if (ring != -1 && sector != -1 && _config.HapticKeyType)
                 {
                     TriggerHapticRumble(40000, 40000, 50);
@@ -452,7 +451,7 @@ namespace JoyGlide
             // B: Cancel/Close
             if (b && !_ckPrevB)
             {
-                _prevButtonStates["B"] = true;
+                Buttons.SetDown("B", true);
                 _uiSyncContext?.Post(_ => _customKeyboardOverlay?.Close(), null);
             }
 
@@ -469,7 +468,7 @@ namespace JoyGlide
             }
             else
             {
-                _prevButtonStates["RB"] = false;
+                Buttons.SetDown("RB", false);
             }
 
             byte ltLight = _config.TriggerLightThreshold;

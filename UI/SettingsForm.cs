@@ -109,21 +109,30 @@ namespace JoyGlide
             else if (control is ComboBox combo) combo.SelectedIndexChanged += changed;
             else if (control is CheckBox check) check.CheckedChanged += changed;
             else if (control is TextBox text) text.TextChanged += changed;
-            else if (control is Button button) button.Click += changed;
+            else if (control is Button button && button != _btnSaveApply && button != _btnSaveClose && button != _btnDiscard)
+                button.Click += changed;
             control.ControlAdded += (_, e) => { if (e.Control != null) WatchDraft(e.Control); };
             foreach (Control child in control.Controls) WatchDraft(child);
+        }
+
+        private void SaveDraft()
+        {
+            _previewDirty = false;
+            _snapshot = new ConfigurationSnapshot(_draft);
+            Program.QueueConfiguration(_snapshot, save: true);
         }
 
         private void RestoreSnapshot()
         {
             _discarding = true;
-            Program.QueueConfiguration(_snapshot, save: true);
+            _previewDirty = false;
+            Program.QueueConfiguration(_snapshot);
         }
 
         private void OnFormClosing(object? sender, FormClosingEventArgs e)
         {
             _previewTimer.Stop();
-            if (!_discarding) Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true);
+            if (!_discarding) SaveDraft();
         }
         // ── Build UI skeleton ──────────────────────────────────────────────
         private void BuildUI()
@@ -156,7 +165,7 @@ namespace JoyGlide
             _btnDiscard = new Button { Text = "放棄變更", Width = 100, Height = 30, Dock = DockStyle.Left };
             _btnDiscard.Click += (_, _) => { RestoreSnapshot(); Close(); };
             _btnSaveApply = new Button { Text = "儲存並套用", Width = 110, Height = 30, Dock = DockStyle.Left, Margin = new Padding(8, 0, 0, 0) };
-            _btnSaveApply.Click += (_, _) => { Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true); };
+            _btnSaveApply.Click += (_, _) => SaveDraft();
             _btnSaveClose = new Button { Text = "儲存並關閉", Width = 110, Height = 30, Dock = DockStyle.Right };
             _btnSaveClose.Click += (_, _) => Close();
 
@@ -175,8 +184,8 @@ namespace JoyGlide
                 };
                 btnAdmin.Click += (_, _) =>
                 {
-                    Program.QueueConfiguration(new ConfigurationSnapshot(_draft), save: true);
-                    Program.PostInputCommand(() => { Program.FlushPendingConfigSave(); Program.RestartAsAdmin(); });
+                    SaveDraft();
+                    Program.PostInputCommand(Program.RequestAdminRestart);
                 };
                 bottom.Controls.Add(btnAdmin);
             }
@@ -331,13 +340,13 @@ namespace JoyGlide
                 _draft.TriggerLightThreshold,
                 v => { _draft.TriggerLightThreshold = (byte)v; });
 
-            AddNumeric(t, r++, "重按門檻 (LT_Hard/RT_Hard Threshold)", 0, 255, 5, 0,
+            AddNumeric(t, r++, "重按門檻 (LT_Hard Threshold)", 0, 255, 5, 0,
                 _draft.TriggerHardThreshold,
                 v => { _draft.TriggerHardThreshold = (byte)v; });
 
             var lbl = new Label
             {
-                Text = "輕按門檻以上觸發 LT/RT；重按門檻以上同時觸發 LT_Hard/RT_Hard。\n兩者不互斥，深按時兩個按鈕都會觸發。",
+                Text = "輕按門檻以上觸發 LT 或 RT。深按 LT 會同時觸發 LT_Hard。\n深按 RT 不會觸發額外動作。",
                 AutoSize = true,
                 MaximumSize = new Size(440, 0),
                 ForeColor = Color.Gray,
@@ -1149,18 +1158,11 @@ namespace JoyGlide
         //  (一般 / Layer 2 / 搖桿手勢) and per program (全域 or app-specific).
         // ════════════════════════════════════════════════════════════════════
         private static readonly string[] _allButtons =
-        {
-            "A", "B", "X", "Y", "LB", "RB", "LT", "LT_Hard", "RT", "RT_Hard",
+        [
+            "A", "B", "X", "Y", "LB", "RB", "LT", "LT_Hard", "RT",
             "Start", "Back", "LStickClick", "RStickClick",
-            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
-            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
-        };
-        private static readonly string[] _layer2Buttons =
-        {
-            "A", "B", "X", "Y", "Start",
-            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
-            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
-        };
+            ..MappingResolver.DPad
+        ];
         private static readonly string[] _actionOptionsFull = new[]
         {
             "None", "KeyPress", "ComboPress",
@@ -1230,7 +1232,7 @@ namespace JoyGlide
                 if (cat == "一般按鍵" || cat == "Layer 2 按鍵")
                 {
                     bool l2 = cat == "Layer 2 按鍵";
-                    foreach (var btn in (l2 ? _layer2Buttons : _allButtons))
+                    foreach (var btn in (l2 ? MappingResolver.Layer2Buttons : _allButtons))
                     {
                         string b = btn;
                         Func<ButtonAction?> get = () =>
@@ -1249,7 +1251,10 @@ namespace JoyGlide
                                       : EnsureApp(c.AppSpecificMappings, app));
                             if (a == null) d.Remove(b); else d[b] = a;
                         };
-                        AddActionEditorRow(t, r++, b, _actionOptionsFull, get, set);
+                        var global = (l2 ? c.Layer2Mappings : c.ButtonMappings).GetValueOrDefault(b);
+                        if ((!l2 && b is "RB" or "RT") || (app != "" && MappingPolicy.IsSystemShortcut(global)))
+                            AddProtectedMapping(t, r++, b, global);
+                        else AddActionEditorRow(t, r++, b, _actionOptionsFull, get, set);
                     }
                 }
                 else
@@ -1279,7 +1284,10 @@ namespace JoyGlide
                                         : EnsureAppG(c.AppSpecificRightStickGestures, app));
                             if (a == null) d.Remove(dd); else d[dd] = a;
                         };
-                        AddActionEditorRow(t, r++, nm, _actionOptionsFull, get, set);
+                        var global = (left ? c.LeftStickGestures : c.RightStickGestures).GetValueOrDefault(dir);
+                        if (app != "" && MappingPolicy.IsSystemShortcut(global))
+                            AddProtectedMapping(t, r++, nm, global);
+                        else AddActionEditorRow(t, r++, nm, _actionOptionsFull, get, set);
                     }
                     Func<List<StickGestureSequence>> ensureSeq = () => app == ""
                         ? (left ? c.LeftStickGestureSequences : c.RightStickGestureSequences)
@@ -1398,6 +1406,12 @@ namespace JoyGlide
 
             page.Controls.Add(t);
             return page;
+        }
+
+        private static void AddProtectedMapping(TableLayoutPanel table, int row, string button, ButtonAction? global)
+        {
+            table.Controls.Add(new Label { Text = button, AutoSize = true }, 0, row);
+            table.Controls.Add(new Label { Text = $"{KeyOverview.Describe(global)}（全域固定）", AutoSize = true }, 1, row);
         }
 
         // Builds [label] [action combo] [argument box] bound to get/set delegates.

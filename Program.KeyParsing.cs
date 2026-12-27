@@ -20,7 +20,7 @@ namespace JoyGlide
             if (string.IsNullOrWhiteSpace(keyName)) return 0;
 
             // Normalize key name strings
-            string normalized = keyName.Trim().ToLower();
+            string normalized = keyName.Trim().ToLowerInvariant();
 
             switch (normalized)
             {

@@ -24,59 +24,14 @@ namespace JoyGlide
         /// </summary>
         private sealed class PollLoopState
         {
-            public DateTime LastGHelperCheck = DateTime.MinValue;
             public DateTime LastBatteryCheck = DateTime.MinValue;
             public bool LastLowBatteryNotified;
-            public long LastConfigFlushTickMs;
-            public long LastLearnedFlushTickMs;
-            public long LastConfigCheckTickMs = Environment.TickCount64 - ConfigFlushIntervalMs;
             public System.Threading.Tasks.Task<List<(Guid Guid, string Name)>>? DInputScan;
         }
 
-        /// <summary>Reload config.json or the learned-config file when either was edited outside the program.</summary>
-        private static void CheckExternalConfigEdits(PollLoopState loop, long pollTickMs)
-        {
-            if (pollTickMs - loop.LastConfigCheckTickMs >= ConfigFlushIntervalMs)
-            {
-                loop.LastConfigCheckTickMs = pollTickMs;
-                // 1. Check if config file was modified externally
-                if (File.Exists(ConfigFilePath))
-                {
-                    var writeTime = File.GetLastWriteTime(ConfigFilePath);
-                    if (writeTime > _lastConfigWriteTime)
-                    {
-                        LoadConfiguration();
-                        _lastConfigWriteTime = writeTime;
-                        _uiSyncContext?.Post(o => _trayContext?.UpdateTrayUI(), null);
-                    }
-                }
-
-                // Pick up external calibration edits independently.
-                if (File.Exists(LearnedConfigFilePath))
-                {
-                    var writeTime = File.GetLastWriteTime(LearnedConfigFilePath);
-                    if (writeTime > _lastLearnedConfigWriteTime)
-                    {
-                        LoadLearnedConfiguration();
-                        _lastLearnedConfigWriteTime = writeTime;
-                        ConfigureCalibrators();
-                    }
-                }
-            }
-        }
-
-        /// <summary>Slow periodic work: G-Helper mode (every 200 ms) and controller battery (every 30 s).</summary>
         private static void PollPeriodicStatus(PollLoopState loop)
         {
-            // 2. Poll GHelper mode and state (every 200ms)
-            PollHeartbeat.Progress(Environment.TickCount64, "GHelper/battery");
-            if ((DateTime.UtcNow - loop.LastGHelperCheck).TotalMilliseconds >= 200)
-            {
-                UpdateGHelperStatus();
-                loop.LastGHelperCheck = DateTime.UtcNow;
-            }
-
-            // 2b. Poll battery status (every 30 seconds)
+            PollHeartbeat.Progress(Environment.TickCount64, "battery");
             if ((DateTime.UtcNow - loop.LastBatteryCheck).TotalSeconds >= 30)
             {
                 loop.LastBatteryCheck = DateTime.UtcNow;
@@ -431,12 +386,7 @@ namespace JoyGlide
                         TransitionTo(Direction.None);
                         ReleaseAllButtons();
 
-                        // Sound beep and haptic feedback
-                        try
-                        {
-                            Console.Beep(_manualSuspend ? 800 : 1200, 250);
-                        }
-                        catch { }
+                        Beeps.Enqueue(_manualSuspend ? 800 : 1200, 250);
                         if (_config.HapticStateToggle)
                         {
                             TriggerHapticRumble(35000, 35000, 200);
@@ -474,12 +424,13 @@ namespace JoyGlide
                     if (!_keyboardOverrideActive)
                     {
                         _keyboardOverrideActive = true;
-                        _modeBeforeKeyboardOverride = _ghelperPhysicalMode == 1 ? (byte)1 : (byte)3;
+                        int physicalMode = GHelper.Current.PhysicalMode;
+                        _modeBeforeKeyboardOverride = physicalMode == 1 ? (byte)1 : (byte)3;
 
                         // Only send HID write if controller is not already in Gamepad Mode (1)
-                        if (_ghelperPhysicalMode != 1)
+                        if (physicalMode != 1)
                         {
-                            Log($"[PollLoop] Keyboard or override app became active (Osk={isOskVisible}, App={activeProcess}). Overriding hardware mode from {_ghelperPhysicalMode} to Gamepad (1). Mode to restore later: {_modeBeforeKeyboardOverride}");
+                            Log($"[PollLoop] Keyboard or override app became active (Osk={isOskVisible}, App={activeProcess}). Overriding hardware mode from {physicalMode} to Gamepad (1). Mode to restore later: {_modeBeforeKeyboardOverride}");
                             AsusHardwareController.SetMode(1);
                         }
                         else
@@ -561,88 +512,26 @@ namespace JoyGlide
             }
             else
             {
-                ReleaseAllButtons();
+                ReleaseMappedButtons();
             }
         }
 
         /// <summary>Auto-repeat for the held button: an initial delay, then a steady interval, both scaled by LT.</summary>
         private static void ProcessButtonRepeat()
         {
-            // Handle repeating buttons
-            if (_repeatingButtonName != null)
+            if (!Buttons.HasRepeat) return;
+            double scale = GetLtFrequencyScale(_config.RepeatIntervalMs);
+            if (!Buttons.TryRepeat(Environment.TickCount64, _config.RepeatDelayMs * scale,
+                _config.RepeatIntervalMs * scale, out var press)) return;
+
+            var mapping = press.Mapping;
+            if (mapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
             {
-                if (_activeButtonMappings.TryGetValue(_repeatingButtonName, out var mapping))
-                {
-                    double elapsed = (DateTime.UtcNow - _buttonLastEventTime).TotalMilliseconds;
-                    double freqScale = GetLtFrequencyScale(_config.RepeatIntervalMs);
-                    double targetDelay = _config.RepeatDelayMs * freqScale;
-                    double targetInterval = _config.RepeatIntervalMs * freqScale;
-
-                    bool isComboRepeat = mapping.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase)
-                                         && mapping.ParsedVirtualKeys.Count > 0;
-
-                    if (isComboRepeat)
-                    {
-                        // Increase initial delay for combo presses to prevent accidental double-triggers
-                        // on quick taps (simulating standard OS keyboard auto-repeat delay ~400-500ms).
-                        targetDelay = Math.Max(targetDelay, 400);
-                        // Slightly slower interval for combos to prevent overshooting
-                        targetInterval = Math.Max(targetInterval, 100);
-                    }
-
-                    if (!_buttonIsRepeating)
-                    {
-                        if (elapsed >= targetDelay)
-                        {
-                            if (isComboRepeat)
-                            {
-                                var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
-                                if (_layer2Active)
-                                {
-                                    // In Layer 2, the action key is tapped while modifiers are held down.
-                                    InputSimulator.SendKeyTap(lastVk, IsKeyExtended(lastVk));
-                                }
-                                else
-                                {
-                                    // Re-press the key to trigger repeat
-                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
-                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
-                                }
-                            }
-                            else
-                            {
-                                ExecuteButtonAction(mapping, true, _repeatingButtonName ?? "");
-                            }
-                            _buttonLastEventTime = DateTime.UtcNow;
-                            _buttonIsRepeating = true;
-                        }
-                    }
-                    else
-                    {
-                        if (elapsed >= targetInterval)
-                        {
-                            if (isComboRepeat)
-                            {
-                                var lastVk = mapping.ParsedVirtualKeys[mapping.ParsedVirtualKeys.Count - 1];
-                                if (_layer2Active)
-                                {
-                                    InputSimulator.SendKeyTap(lastVk, IsKeyExtended(lastVk));
-                                }
-                                else
-                                {
-                                    InputSimulator.SendKeyUp(lastVk, IsKeyExtended(lastVk));
-                                    InputSimulator.SendKeyDown(lastVk, IsKeyExtended(lastVk));
-                                }
-                            }
-                            else
-                            {
-                                ExecuteButtonAction(mapping, true);
-                            }
-                            _buttonLastEventTime = DateTime.UtcNow;
-                        }
-                    }
-                }
+                if (mapping.ParsedVirtualKeys.Count > 0) Output.RepeatCombo(press);
             }
+            else if (mapping.Action.Equals("KeyPress", StringComparison.OrdinalIgnoreCase))
+                Output.RepeatKey(mapping.ParsedVirtualKey);
+            else ExecutePress(press, true);
         }
 
         /// <summary>While mapping is suspended, a button bound to ShowQuickActions can still open the menu on the desktop.</summary>
@@ -659,12 +548,9 @@ namespace JoyGlide
                     if (!XInputButtons.TryGetValue(kvp.Key, out ushort mask)) continue;
 
                     bool nowPressed = (state.Gamepad.wButtons & mask) != 0;
-                    string alwaysKey = kvp.Key + "_always";
-                    _prevButtonStates.TryGetValue(alwaysKey, out bool wasPressed);
-
-                    if (nowPressed != wasPressed)
-                        Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
-                    if (nowPressed && !wasPressed && !_mappingActive)
+                    if (!Buttons.AlwaysChanged(mask, nowPressed)) continue;
+                    Log($"[AlwaysOn] {kvp.Key} pressed={nowPressed} mappingActive={_mappingActive}");
+                    if (nowPressed && !_mappingActive)
                     {
                         // Leave LB to the game or the native Xbox navigator.
                         var hwnd = GetForegroundWindow();
@@ -673,34 +559,7 @@ namespace JoyGlide
                             _config, hwnd, IsBorderlessFullscreen) == MappingScope.Full)
                             ShowQuickActionOverlay();
                     }
-                    _prevButtonStates[alwaysKey] = nowPressed;
                 }
-            }
-        }
-
-        /// <summary>Write pending config and learned-config changes at a fixed cadence, off the input hot path.</summary>
-        private static void FlushPendingSaves(PollLoopState loop)
-        {
-            // Coalesced config flush: drain any pending SaveConfiguration() marks
-            // at a fixed cadence (ConfigFlushIntervalMs).  Doing it here on the
-            // polling thread keeps the writes off the input hot path and lets
-            // us collapse bursts of changes (calibrator learning, mapping edits)
-            // into a single atomic write per tick.
-            long nowMs = Environment.TickCount64;
-            if (_configDirty && nowMs - loop.LastConfigFlushTickMs >= ConfigFlushIntervalMs)
-            {
-                FlushPendingConfigSave();
-                loop.LastConfigFlushTickMs = nowMs;
-            }
-
-            // Parallel flush for the learned-config file.  Independent dirty
-            // flag, independent cadence (currently the same 250 ms).  The two
-            // files are never written by the same flush helper, so a calibrator
-            // event can never accidentally rewrite the user-edited config.json.
-            if (_learnedDirty && nowMs - loop.LastLearnedFlushTickMs >= LearnedFlushIntervalMs)
-            {
-                FlushPendingLearnedSave();
-                loop.LastLearnedFlushTickMs = nowMs;
             }
         }
     }

@@ -9,13 +9,12 @@ namespace JoyGlide
         // configurations.  Missing values deserialize as 0 (the pre-versioned format).
         public int ConfigurationVersion { get; set; } = 2;
         public int Deadzone { get; set; } = 8000;
-        // Trigger analog zones: LT/RT light press fires between Light and Hard thresholds,
-        // LT_Hard/RT_Hard fires above Hard threshold. Both are exclusive.
+        // LT and RT fire at the light threshold. Only LT has an additional hard binding.
         public byte TriggerLightThreshold { get; set; } = 30;
         public byte TriggerHardThreshold { get; set; } = 180;
         // On digital triggers (no analog travel, e.g. Switch ZL/ZR) the hard zone
         // can't be a pressure threshold, so holding past this many milliseconds
-        // counts as a "hard" press instead, keeping LT_Hard/RT_Hard usable.
+        // counts as a "hard" press instead, keeping LT_Hard usable.
         public double TriggerDigitalHardDwellMs { get; set; } = 350.0;
         public double StartAngleThresholdDegrees { get; set; } = 25.0; // Narrow start angle to prevent accidental trigger
         public double KeepAngleThresholdDegrees { get; set; } = 65.0;  // Wide keep angle to prevent accidental release

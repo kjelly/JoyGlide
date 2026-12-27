@@ -18,8 +18,7 @@ namespace JoyGlide
     /// <summary>
     /// Builds the "按鍵一覽" cheat sheet: every mapping that is actually in
     /// effect for one program, after the app-specific and group overrides have
-    /// been applied. The lookup order mirrors Program.GetActiveMapping and
-    /// Program.LookupGestureAction: process name, then its groups, then global.
+    /// been applied by the same resolver used during input processing.
     /// </summary>
     internal static class KeyOverview
     {
@@ -50,129 +49,52 @@ namespace JoyGlide
         private static readonly string[] Buttons =
             { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LStickClick", "RStickClick" };
 
-        private static readonly string[] DPad =
-        {
-            "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
-            "DPadLeftUp", "DPadRightUp", "DPadLeftDown", "DPadRightDown",
-        };
-
-        // Buttons that can carry a Layer 2 mapping (Program._layer2Eligible).
-        private static readonly string[] Layer2Buttons = { "A", "B", "X", "Y", "RB", "Start" };
-
         private static readonly Direction[] Directions =
             { Direction.Up, Direction.Down, Direction.Left, Direction.Right };
 
-        /// <summary>The process name first, then every process group it belongs to.</summary>
-        internal static List<string> ScopeKeys(AppConfig config, string? process)
-        {
-            var keys = new List<string>();
-            if (string.IsNullOrEmpty(process)) return keys;
-            keys.Add(process);
-            if (config.ProcessGroups == null) return keys;
-            foreach (var group in config.ProcessGroups)
-            {
-                if (group.Value == null) continue;
-                foreach (string member in group.Value)
-                    if (string.Equals(member, process, StringComparison.OrdinalIgnoreCase))
-                    {
-                        keys.Add(group.Key);
-                        break;
-                    }
-            }
-            return keys;
-        }
-
         internal static List<KeyOverviewSection> Build(AppConfig config, string? process)
         {
-            var scope = ScopeKeys(config, process);
+            var resolver = new MappingResolver(config, process);
             var sections = new List<KeyOverviewSection>();
 
             var buttons = new KeyOverviewSection("按鍵");
             buttons.Items.Add(new("左搖桿", LeftStickLabel(config), false));
             buttons.Items.Add(new("右搖桿", "滑鼠游標", false));
             foreach (string b in Buttons)
-                Add(buttons, KeyName(b), Lookup(b, scope, config.AppSpecificMappings, config.ButtonMappings));
+                Add(buttons, KeyName(b), resolver.Button(b));
             sections.Add(buttons);
 
             var dpad = new KeyOverviewSection("十字鍵");
-            foreach (string b in DPad)
-                Add(dpad, KeyName(b), Lookup(b, scope, config.AppSpecificMappings, config.ButtonMappings));
+            foreach (string b in MappingResolver.DPad)
+                Add(dpad, KeyName(b), resolver.Button(b));
             AddIfAny(sections, dpad);
 
             var layer2 = new KeyOverviewSection("按住 LB");
-            foreach (string b in Layer2Buttons)
-                Add(layer2, KeyName(b), Lookup(b, scope, config.AppSpecificLayer2Mappings, config.Layer2Mappings));
-            foreach (string b in DPad)
-                Add(layer2, KeyName(b), Lookup(b, scope, config.AppSpecificLayer2Mappings, config.Layer2Mappings));
+            foreach (string b in MappingResolver.Layer2Buttons)
+                Add(layer2, KeyName(b), resolver.Button(b, layer2: true, fallback: false));
             AddIfAny(sections, layer2);
 
             if (config.EnableStickGestures)
             {
-                AddIfAny(sections, Gestures("按住 LB＋左搖桿", scope, config.AppSpecificLeftStickGestures,
-                    config.LeftStickGestures, config.AppSpecificLeftStickGestureSequences, config.LeftStickGestureSequences));
-                AddIfAny(sections, Gestures("按住 LB＋右搖桿", scope, config.AppSpecificRightStickGestures,
-                    config.RightStickGestures, config.AppSpecificRightStickGestureSequences, config.RightStickGestureSequences));
+                AddIfAny(sections, Gestures("按住 LB＋左搖桿", resolver, left: true));
+                AddIfAny(sections, Gestures("按住 LB＋右搖桿", resolver, left: false));
             }
             return sections;
         }
 
-        private static KeyOverviewSection Gestures(string title, List<string> scope,
-            Dictionary<string, Dictionary<Direction, ButtonAction>>? appSingles,
-            Dictionary<Direction, ButtonAction>? singles,
-            Dictionary<string, List<StickGestureSequence>>? appSequences,
-            List<StickGestureSequence>? sequences)
+        private static KeyOverviewSection Gestures(string title, MappingResolver resolver, bool left)
         {
             var section = new KeyOverviewSection(title);
             foreach (Direction d in Directions)
-                Add(section, Arrow(d), Lookup(d, scope, appSingles, singles));
+                Add(section, Arrow(d), resolver.Gesture(d, left));
 
-            foreach (var (seq, fromApp) in EffectiveSequences(scope, appSequences, sequences))
+            foreach (var (seq, fromApp) in resolver.Sequences(left))
             {
                 var arrows = new StringBuilder();
                 foreach (Direction d in seq.Sequence) arrows.Append(Arrow(d));
                 Add(section, arrows.ToString(), (seq.Action, fromApp));
             }
             return section;
-        }
-
-        /// <summary>
-        /// The multi-stroke gestures in effect, as Program.LookupGestureSequence
-        /// resolves them: a program's (then its groups') binding for a sequence
-        /// wins, and every global sequence it does not rebind still applies.
-        /// </summary>
-        internal static List<(StickGestureSequence sequence, bool appSpecific)> EffectiveSequences(
-            List<string> scope, Dictionary<string, List<StickGestureSequence>>? appSequences,
-            List<StickGestureSequence>? sequences)
-        {
-            var result = new List<(StickGestureSequence, bool)>();
-            var seen = new HashSet<string>();
-
-            void AddAll(List<StickGestureSequence>? list, bool fromApp)
-            {
-                if (list == null) return;
-                foreach (var seq in list)
-                {
-                    if (seq?.Action == null || seq.Sequence == null || seq.Sequence.Count == 0) continue;
-                    if (seen.Add(string.Join(",", seq.Sequence))) result.Add((seq, fromApp));
-                }
-            }
-
-            if (appSequences != null)
-                foreach (string key in scope)
-                    if (appSequences.TryGetValue(key, out var app)) AddAll(app, true);
-            AddAll(sequences, false);
-            return result;
-        }
-
-        private static (ButtonAction? action, bool appSpecific) Lookup<TKey>(TKey name, List<string> scope,
-            Dictionary<string, Dictionary<TKey, ButtonAction>>? appMaps, Dictionary<TKey, ButtonAction>? global)
-            where TKey : notnull
-        {
-            if (appMaps != null)
-                foreach (string key in scope)
-                    if (appMaps.TryGetValue(key, out var map) && map != null && map.TryGetValue(name, out var a))
-                        return (a, true);
-            return global != null && global.TryGetValue(name, out var g) ? (g, false) : (null, false);
         }
 
         private static void Add(KeyOverviewSection section, string key, (ButtonAction? action, bool appSpecific) found)

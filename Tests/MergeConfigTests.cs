@@ -7,6 +7,46 @@ using Xunit;
 public class MergeConfigTests
 {
     [Fact]
+    public void ReloadKeepsOskPreferencesHapticsAndDeviceSettings()
+    {
+        var source = new AppConfig
+        {
+            EnableOskRtSwitchInputMethod = false,
+            EnableOskAcSwitchInputMethod = true,
+            EnableOskCcSwitchInputMethod = false,
+            OskSwitchInputMethodVK = 0x86,
+            EnableHaptics = false,
+            HapticIntensity = 0.25,
+            HapticKeyType = false,
+            HapticSectorChange = false,
+            HapticGestureStroke = false,
+            HapticGestureCommit = false,
+            HapticStickSnap = true,
+            HapticStateToggle = false,
+            EnableVerboseLogging = true,
+            DInput = new() { Deadzone = 3100, AxisLT = "Slider0", AxisRT = "Slider1" }
+        };
+        var loaded = new AppConfig();
+        ConfigurationBuilder.MergeConfiguration(TestHelpers.RoundTrip(source), loaded);
+        Assert.False(loaded.EnableOskRtSwitchInputMethod);
+        Assert.True(loaded.EnableOskAcSwitchInputMethod);
+        Assert.False(loaded.EnableOskCcSwitchInputMethod);
+        Assert.Equal(0x86u, loaded.OskSwitchInputMethodVK);
+        Assert.False(loaded.EnableHaptics);
+        Assert.Equal(0.25, loaded.HapticIntensity);
+        Assert.False(loaded.HapticKeyType);
+        Assert.False(loaded.HapticSectorChange);
+        Assert.False(loaded.HapticGestureStroke);
+        Assert.False(loaded.HapticGestureCommit);
+        Assert.True(loaded.HapticStickSnap);
+        Assert.False(loaded.HapticStateToggle);
+        Assert.True(loaded.EnableVerboseLogging);
+        Assert.Equal(3100, loaded.DInput.Deadzone);
+        Assert.Equal("Slider0", loaded.DInput.AxisLT);
+        Assert.Equal("Slider1", loaded.DInput.AxisRT);
+    }
+
+    [Fact]
     public void MergeConfiguration_copiesGesturesGroupsAndMappings()
     {
         var source = new AppConfig();
@@ -28,10 +68,8 @@ public class MergeConfigTests
 
         // Mimic the load path: deserialize a fresh copy, merge into a clean _config.
         var loaded = TestHelpers.RoundTrip(source);
-        Program._config = new AppConfig();
-        Program.MergeConfiguration(loaded);
-
-        var c = Program._config;
+        var c = new AppConfig();
+        ConfigurationBuilder.MergeConfiguration(loaded, c);
         Assert.True(c.EnableStickGestures);
         Assert.True(c.Layer2Mappings.ContainsKey("A"));
         Assert.True(c.LeftStickGestures.ContainsKey(Direction.Up));
