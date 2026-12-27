@@ -167,7 +167,7 @@ JoyGlide
 |---|---|
 | `Start + Back` 同時按住 0.8 秒 | 切換 Active ↔ 手動暫停(`EnableStartBackToggle` 啟用時),會發出 800/1200 Hz 嗶聲。 |
 | `LB` 短按 (< 300 ms) | 開啟「快速鍵選單」中央彈窗(十字鍵或左搖桿選擇、`A` 確認、`B` 取消)。 |
-| `LB` 長按 (≥ 300 ms) | 進入 Layer 2,`A/B/X/Y/RB/Start/D-Pad` 切換到 `Layer2Mappings`,搖桿改為輸入手勢;同時螢幕底部顯示目前 Layer 2 的按鍵與手勢對應。 |
+| `LB` 長按 (≥ 300 ms),或按住 `LB` 時按下其他按鍵 | 進入 Layer 2(按住 `LB` 後立刻按其他鍵不必等 300 ms),`A/B/X/Y/RB/Start/D-Pad` 切換到 `Layer2Mappings`,搖桿改為輸入手勢;同時螢幕底部顯示目前 Layer 2 的按鍵與手勢對應。 |
 | `L3` (左搖桿下按) | 預設觸發 `ShowOSK`(虛擬鍵盤)。 |
 | `R3` (右搖桿下按) | 預設觸發工作檢視(`Win+Tab`)。 |
 | 按住 `LB` + `RB` | 範例設定:拖曳鎖定,按住滑鼠左鍵不放;放開 `LB` 後用右搖桿拖曳,按一下 `RB` 放開。 |

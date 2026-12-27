@@ -500,6 +500,18 @@ public sealed class PollingReliabilityTests : IDisposable
         Assert.True(Get<bool>("_layer2Active"));
     }
 
+    [Fact]
+    public void ButtonPressedRightAfterLbUsesLayer2WithoutWaitingForTheHold()
+    {
+        LoadBindings();
+        PressLb();
+        Program.ProcessButtons(0x110, 0, 0);           // Start, well inside the 300 ms window
+        Assert.True(Get<bool>("_layer2Active"));
+        Program.ProcessButtons(0x10, 0, 0);
+        Program.ProcessButtons(0, 0, 0);
+        Assert.Equal(new[] { "10+", "09+", "09-", "10-" }, _events);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

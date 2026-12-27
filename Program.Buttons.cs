@@ -136,9 +136,14 @@ namespace JoyGlide
                                 (_config.EnableShortcutWheel && rightOut);
             if (!stickGesture && nowMs - _lbPressTickMs < 300) return;
 
+            ActivateLayer2(stickGesture ? "LB + Stick -> activating Layer 2 immediately"
+                : "LB Hold 300ms -> activating Layer 2");
+        }
+
+        private static void ActivateLayer2(string reason)
+        {
             _layer2Active = true;
-            Log(stickGesture ? "[Buttons] LB + Stick -> activating Layer 2 immediately"
-                : "[Buttons] LB Hold 300ms -> activating Layer 2");
+            Log($"[Buttons] {reason}");
             ShowL2HintOverlay();
         }
 
@@ -209,6 +214,11 @@ namespace JoyGlide
                 if (btnName != "LB" && _lbPressStart != DateTime.MinValue)
                 {
                     _lbComboTriggered = true;
+                    // A button pressed while LB is held is a Layer 2 chord even
+                    // inside the 300 ms hold window; waiting for the hold sent the
+                    // Layer 1 action when the second button followed LB quickly.
+                    if (!_layer2Active && _mappingActive && _config.EnableButtonMappings)
+                        ActivateLayer2($"LB + {btnName} -> activating Layer 2 immediately");
                 }
                 var mapping = GetActiveMapping(btnName);
                 if (mapping != null)
