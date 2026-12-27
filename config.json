@@ -1376,66 +1376,114 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+DownRight:Up": {
+    "Center:Up": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
-        "Ctrl",
-        "Alt",
-        "Shift",
-        "F1"
+        "Win",
+        "D1"
       ],
       "IsExtended": false,
       "Turbo": false,
-      "Label": "自訂 F1 (Ctrl+Alt+Shift+F1)",
+      "Label": "程式 1 (Win+1)",
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+DownRight:Left": {
+    "Center:Left": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
-        "Ctrl",
-        "Alt",
-        "Shift",
-        "F2"
+        "Win",
+        "D2"
       ],
       "IsExtended": false,
       "Turbo": false,
-      "Label": "自訂 F2 (Ctrl+Alt+Shift+F2)",
+      "Label": "程式 2 (Win+2)",
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+DownRight:Right": {
+    "Center:Right": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
-        "Ctrl",
-        "Alt",
-        "Shift",
-        "F3"
+        "Win",
+        "D3"
       ],
       "IsExtended": false,
       "Turbo": false,
-      "Label": "自訂 F3 (Ctrl+Alt+Shift+F3)",
+      "Label": "程式 3 (Win+3)",
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+DownRight:Down": {
+    "Center:Down": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
-        "Ctrl",
-        "Alt",
-        "Shift",
-        "F6"
+        "Win",
+        "D4"
       ],
       "IsExtended": false,
       "Turbo": false,
-      "Label": "自訂 F6 (Ctrl+Alt+Shift+F6)",
+      "Label": "程式 4 (Win+4)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Center:Up": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Win",
+        "D5"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "程式 5 (Win+5)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Center:Left": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Win",
+        "D6"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "程式 6 (Win+6)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Center:Right": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Win",
+        "D7"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "程式 7 (Win+7)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Center:Down": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Win",
+        "D8"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "程式 8 (Win+8)",
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
@@ -1794,7 +1842,8 @@
     "RB+Right": "移動",
     "RB+Down": "其他",
     "RB+DownLeft": "自訂方向鍵",
-    "RB+DownRight": "自訂 F 鍵"
+    "Center": "程式 1–4",
+    "RB+Center": "程式 5–8"
   },
   "AppSpecificShortcutWheelTitles": {
     "terminal": {
@@ -2257,94 +2306,6 @@
         "IsExtended": false,
         "Turbo": false,
         "Label": "自訂 下右 (Ctrl+Alt+Shift+↑)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      }
-    },
-    {
-      "Sequence": [
-        "Left",
-        "Up"
-      ],
-      "Action": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Alt",
-          "Shift",
-          "F1"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "自訂 左上 (Ctrl+Alt+Shift+F1)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      }
-    },
-    {
-      "Sequence": [
-        "Left",
-        "Down"
-      ],
-      "Action": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Alt",
-          "Shift",
-          "F2"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "自訂 左下 (Ctrl+Alt+Shift+F2)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      }
-    },
-    {
-      "Sequence": [
-        "Right",
-        "Up"
-      ],
-      "Action": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Alt",
-          "Shift",
-          "F3"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "自訂 右上 (Ctrl+Alt+Shift+F3)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      }
-    },
-    {
-      "Sequence": [
-        "Right",
-        "Down"
-      ],
-      "Action": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Alt",
-          "Shift",
-          "F6"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "自訂 右下 (Ctrl+Alt+Shift+F6)",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
