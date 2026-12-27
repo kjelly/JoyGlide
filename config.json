@@ -666,12 +666,15 @@
     },
     "terminal": {
       "A": {
-        "Action": "KeyPress",
-        "VirtualKey": "Enter",
-        "VirtualKeys": [],
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Ctrl",
+          "Q"
+        ],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "Enter",
+        "Label": "切回上一個 (Ctrl+Q)",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
@@ -1632,15 +1635,12 @@
         "DoubleTapAction": null
       },
       "Down:Left": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Q"
-        ],
+        "Action": "KeyPress",
+        "VirtualKey": "Enter",
+        "VirtualKeys": [],
         "IsExtended": false,
         "Turbo": false,
-        "Label": "切回上一個 (Ctrl+Q)",
+        "Label": "Enter",
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
