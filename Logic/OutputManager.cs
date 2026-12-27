@@ -34,6 +34,17 @@ internal sealed class OutputManager(KeyTapScheduler keys, InjectedMouseButtons m
 
     internal void RepeatKey(ushort key, bool? extended = null) => keys.Key(key, extended ?? Extended(key), false);
 
+    /// <summary>A key pressed and let go at once, optionally under Shift (the letter wheel).</summary>
+    internal void Tap(ushort key, bool shift = false)
+    {
+        const ushort Shift = 0x10;
+        // A Shift some mapping already holds stays down; it is not ours to release.
+        bool ownShift = shift && !_owners.ContainsKey(Shift);
+        if (ownShift) keys.Key(Shift, false, false);
+        keys.Tap(key, Extended(key));
+        if (ownShift) keys.Key(Shift, false, true);
+    }
+
     internal void RepeatCombo(ButtonPress press)
     {
         ushort key = press.Mapping.ParsedVirtualKeys[^1];

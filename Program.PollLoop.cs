@@ -469,10 +469,25 @@ namespace JoyGlide
                     ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
                 }
             }
-            else if (_layer2Active && _config.EnableStickGestures)
+            else if (_layer2Active && (_config.EnableStickGestures || _config.EnableLetterWheel))
             {
-                ProcessStickGestures(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
-                                     state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
+                // With the letter wheel on, the left stick picks letters
+                // instead of drawing gestures; the right stick is unchanged.
+                bool wheel = _config.EnableLetterWheel;
+                if (wheel)
+                {
+                    TransitionTo(Direction.None);
+                    UpdateLetterWheel(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                }
+                if (_config.EnableStickGestures)
+                {
+                    ProcessStickGestures(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
+                                         state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, leftStick: !wheel);
+                }
+                else if (_config.EnableRightStickMouse)
+                {
+                    ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
+                }
             }
             else
             {

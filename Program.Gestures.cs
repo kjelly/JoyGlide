@@ -441,16 +441,18 @@ namespace JoyGlide
         /// ProcessLeftStickInput / ProcessRightStickInput pipeline (no arrow
         /// keys, no mouse movement ??sticks are dedicated to gestures).
         /// </summary>
-        private static void ProcessStickGestures(short sThumbLX, short sThumbLY, short sThumbRX, short sThumbRY)
+        private static void ProcessStickGestures(short sThumbLX, short sThumbLY, short sThumbRX, short sThumbRY,
+            bool leftStick = true)
         {
             if (!_config.EnableStickGestures) return;
             if (!_layer2Active) return;
 
             EnsureStickGestureOverlay();
 
-            UpdateOneGesture(_lStickGesture, sThumbLX, sThumbLY,
-                _learned.LStickDriftOffsetX, _learned.LStickDriftOffsetY,
-                StickGestureOverlay.Stick.Left);
+            if (leftStick)
+                UpdateOneGesture(_lStickGesture, sThumbLX, sThumbLY,
+                    _learned.LStickDriftOffsetX, _learned.LStickDriftOffsetY,
+                    StickGestureOverlay.Stick.Left);
             UpdateOneGesture(_rStickGesture, sThumbRX, sThumbRY,
                 _learned.RStickDriftOffsetX, _learned.RStickDriftOffsetY,
                 StickGestureOverlay.Stick.Right);

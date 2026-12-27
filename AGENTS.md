@@ -23,7 +23,9 @@
 - `RT` 按鍵的 `Action` **永遠且唯一**是 `MouseRightClick`。
 - 任何情況下（包含 Layer2、應用程式專用映射、Game Mode）都不得將 RT 改為其他行為。
 - RT 不得觸發鍵盤按鍵、組合鍵、或任何非滑鼠右鍵的動作。
-- **唯一例外**：當螢幕鍵盤（OSK）可見且 `EnableOskRtSwitchInputMethod = true` 時，按下 RT 會在 RT「按下」那一刻週期切換輸入法（呼叫 `ActivateKeyboardLayout(HKL_NEXT)` 並合成 `Win+Space`），並**不會**執行滑鼠右鍵。此例外**僅**在 OSK 可見時生效；OSK 一旦關閉，RT 立刻恢復為滑鼠右鍵。實作於 `Program.ProcessButtonState` 的 OSK 攔截與 `Program.SwitchInputMethod`。
+- **例外一（OSK）**：當螢幕鍵盤（OSK）可見且 `EnableOskRtSwitchInputMethod = true` 時，按下 RT 會在 RT「按下」那一刻週期切換輸入法（呼叫 `ActivateKeyboardLayout(HKL_NEXT)` 並合成 `Win+Space`），並**不會**執行滑鼠右鍵。此例外**僅**在 OSK 可見時生效；OSK 一旦關閉，RT 立刻恢復為滑鼠右鍵。實作於 `Program.ProcessButtonState` 的 OSK 攔截與 `Program.SwitchInputMethod`。
+- **例外二（字母輪）**：當 `EnableLetterWheel = true`、按住 LB 且左搖桿已推出（字母輪已顯示）時，RT 作為字母輪的大寫切換，**不會**執行滑鼠右鍵；進入字母輪當下若 RT 正按著，會先放開滑鼠右鍵。此例外**僅**在字母輪顯示期間生效：左搖桿推出之前，按住 LB 時的 RT 仍是滑鼠右鍵；放開 LB 後 RT 恢復為滑鼠右鍵（若 RT 當時仍按著，需放開再按才會送出右鍵，避免誤觸）。實作於 `Program.LetterWheel.cs` 與 `Program.ProcessButtons`。
+- 除上述兩個例外，`Layer2Mappings` / `AppSpecificLayer2Mappings` 仍不得定義 RT（`MappingPolicy.Enforce` 會在載入時移除）。這條限制沿用自最初的規則，當時並未記錄具體理由；若日後要開放，需一併修改 `MappingPolicy`。
 
 ## 4. 對稱規則
 
@@ -62,3 +64,8 @@
   - JoyGlide 採用「OSK 開啟時保持控制器轉譯」的方式讓 Pro Controller 可以操作 OSK：右搖桿推動滑鼠游標在 OSK 按鍵上移動、RB 點擊按鍵、ABXY 送出 `Enter`/`Esc`/`Backspace`/`Space`（與一般全域映射相同），所有按鍵仍然各自執行其在 `ButtonMappings` 中的設定，**不**會被切到 Gamepad 模式。
   - 唯一的例外是 RT（見 §3）：在 OSK 可見時 RT 會切換輸入法而非送出滑鼠右鍵，因為對 OSK 而言滑鼠右鍵沒有意義。
   - 設定細節：`EnableOskRtSwitchInputMethod`（預設 `true`）位於「進階」分頁，使用者可以關閉以讓 RT 在 OSK 期間仍送出滑鼠右鍵。OSK 偵測見 `Program.IsTouchKeyboardVisible()`。
+- **字母輪（`EnableLetterWheel`）**：按住 LB 並推左搖桿後，`Y`/`X`/`B`/`A` 輸入該方向的字，`RB` 切到數字與符號頁，`RT` 切到大寫頁，直到放開 LB。
+  - RB 在此屬於規則 2 的第 2 層例外；左搖桿推出去之前，第 2 層的 RB 仍是 `Layer2Mappings` 的設定。
+  - RT 在此屬於規則 3 的例外二；**右搖桿不得被字母輪佔用**（規則 1），LT 也維持原本的功能。
+  - 字母輪啟用時左搖桿手勢停用；右搖桿手勢不變。
+  - 版面定義在 `Logic/LetterWheel.cs`，成對符號須維持左右對稱（規則 4）。實作於 `Program.LetterWheel.cs`。

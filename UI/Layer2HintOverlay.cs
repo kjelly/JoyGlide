@@ -65,7 +65,15 @@ namespace JoyGlide
 
             // ── Column 3: Left-stick gestures ──────────────────────────────
             var lCol = new HintColumn { Title = "左搖桿手勢", KeyColor = Color.FromArgb(0, 200, 140), KeyGap = 52 };
-            BuildStickColumn(lCol, resolver, left: true);
+            if (Program._config.EnableLetterWheel)
+            {
+                // The letter wheel owns the left stick while LB is held.
+                lCol.Title = "左搖桿字母輪";
+                lCol.Items.Add(new HintItem { Key = "推動", Label = "Y/X/B/A 輸入字母" });
+                lCol.Items.Add(new HintItem { Key = "RB", Label = "數字與符號" });
+                lCol.Items.Add(new HintItem { Key = "RT", Label = "大寫" });
+            }
+            else BuildStickColumn(lCol, resolver, left: true);
             if (lCol.Items.Count > 0) _columns.Add(lCol);
 
             // ── Column 4: Right-stick gestures ─────────────────────────────

@@ -646,6 +646,21 @@ namespace JoyGlide
             t.Controls.Add(chkShow, 0, r); r++;
             t.SetColumnSpan(chkShow, 2);
 
+            // ── letter wheel ──
+            var chkWheel = new CheckBox { Text = "字母輪：按住 LB 推左搖桿，以 Y/X/B/A 打字；啟用時左搖桿手勢停用 (EnableLetterWheel)", AutoSize = true };
+            chkWheel.Checked = _draft.EnableLetterWheel;
+            chkWheel.CheckedChanged += (_, _) =>
+            { _draft.EnableLetterWheel = chkWheel.Checked; };
+            t.Controls.Add(chkWheel, 0, r); r++;
+            t.SetColumnSpan(chkWheel, 2);
+
+            var chkWheelKeys = new CheckBox { Text = "字母輪的字母與數字以實體按鍵送出，可經過輸入法 (LetterWheelSendKeys)", AutoSize = true };
+            chkWheelKeys.Checked = _draft.LetterWheelSendKeys;
+            chkWheelKeys.CheckedChanged += (_, _) =>
+            { _draft.LetterWheelSendKeys = chkWheelKeys.Checked; };
+            t.Controls.Add(chkWheelKeys, 0, r); r++;
+            t.SetColumnSpan(chkWheelKeys, 2);
+
             // ── thresholds ──
             AddNumeric(t, r++, "起始門檻 (GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
                 _draft.GestureStartThreshold,

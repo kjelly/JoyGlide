@@ -58,13 +58,16 @@ namespace JoyGlide
             foreach (var b in MappingResolver.Layer2Buttons)
                 Put("btn:" + b, resolver.Button(b, layer2: true).action);
             if (!c.EnableStickGestures) return ctx;
+            // The letter wheel takes the left stick: its gestures cannot fire.
+            bool leftGestures = !c.EnableLetterWheel;
             foreach (var d in Dirs)
             {
-                Put("L:" + d, resolver.Gesture(d, true).action);
+                if (leftGestures) Put("L:" + d, resolver.Gesture(d, true).action);
                 Put("R:" + d, resolver.Gesture(d, false).action);
             }
             int index = 0;
-            foreach (var (entry, _) in resolver.Sequences(true)) Put("Lseq:" + index++, entry.Action);
+            if (leftGestures)
+                foreach (var (entry, _) in resolver.Sequences(true)) Put("Lseq:" + index++, entry.Action);
             index = 0;
             foreach (var (entry, _) in resolver.Sequences(false)) Put("Rseq:" + index++, entry.Action);
             return ctx;

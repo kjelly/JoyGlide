@@ -38,11 +38,22 @@ namespace JoyGlide
                 return;
             }
 
+            byte light = _config.TriggerLightThreshold;
+            bool rtDown = rt >= light;
+
+            // The letter wheel takes Y/X/B/A, RB and RT while it is engaged,
+            // and keeps any of them that is still held afterwards away from
+            // the ordinary mappings until it is released.
+            if (_letterWheelEngaged && LetterWheelAvailable) HandleLetterWheelButtons(wButtons, rtDown);
+            _lwLatched &= wButtons;
+            if (!rtDown) _lwRtLatched = false;
+
             // --- Non-DPad buttons ---
             foreach (var kvp in XInputButtons)
             {
                 string btnName = kvp.Key;
                 if (btnName.StartsWith("DPad")) continue; // handled separately below
+                if ((kvp.Value & _lwLatched) != 0) continue;
 
                 bool isPressed = (wButtons & kvp.Value) != 0;
 
@@ -59,11 +70,11 @@ namespace JoyGlide
             ProcessDpad(wButtons, Environment.TickCount64);
 
             // Only LT has a second zone. ZL uses hold time on digital controllers.
-            byte light = _config.TriggerLightThreshold;
             ProcessButtonState("LT_Hard", _ltTrigger.IsHard(lt, light, _config.TriggerHardThreshold,
                 _config.TriggerDigitalHardDwellMs, Environment.TickCount64));
             ProcessButtonState("LT", lt >= light);
-            ProcessButtonState("RT", rt >= light);
+            // AGENTS.md §3: RT is the right mouse button, except while the letter wheel has it.
+            if (!_lwRtLatched) ProcessButtonState("RT", rtDown);
 
             LogTriggerValue("LT", lt);
             LogTriggerValue("RT", rt);
@@ -117,9 +128,10 @@ namespace JoyGlide
 
             // Widen before Abs: short.MinValue is a valid full stick deflection.
             int dz = _config.Deadzone;
-            bool stickGesture = _config.EnableStickGestures &&
-                (Math.Abs((int)lx) > dz || Math.Abs((int)ly) > dz ||
-                 Math.Abs((int)rx) > dz || Math.Abs((int)ry) > dz);
+            bool leftOut = Math.Abs((int)lx) > dz || Math.Abs((int)ly) > dz;
+            bool rightOut = Math.Abs((int)rx) > dz || Math.Abs((int)ry) > dz;
+            bool stickGesture = (_config.EnableStickGestures && (leftOut || rightOut)) ||
+                                (_config.EnableLetterWheel && leftOut);
             if (!stickGesture && nowMs - _lbPressTickMs < 300) return;
 
             _layer2Active = true;
@@ -172,6 +184,7 @@ namespace JoyGlide
                     HideL2HintOverlay();
                     CancelStickGestures();
                     HideStickGestureOverlay();
+                    ResetLetterWheel();
 
                     if (!wasLayer2 && !_lbComboTriggered && _lbPressStart != DateTime.MinValue)
                     {
@@ -313,6 +326,7 @@ namespace JoyGlide
             _lbPressTickMs = 0;
             _layer2Active = false;
             Output.ReleaseLayer2();
+            ResetLetterWheel();
             if (hadLayer2)
             {
                 HideL2HintOverlay();

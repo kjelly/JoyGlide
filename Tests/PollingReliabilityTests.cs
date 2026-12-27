@@ -14,6 +14,7 @@ public sealed class PollingReliabilityTests : IDisposable
     private readonly OutputManager _output = Program.Output;
     private readonly List<string> _events = new();
     private readonly KeyTapScheduler _scheduler;
+    private readonly Action<char> _charSender = Program.WheelCharSender;
 
     public PollingReliabilityTests()
     {
@@ -45,6 +46,10 @@ public sealed class PollingReliabilityTests : IDisposable
 
     public void Dispose()
     {
+        Program.ReleaseMappedButtons();
+        Set("_lwLatched", (ushort)0);
+        Set("_lwRtLatched", false);
+        Program.WheelCharSender = _charSender;
         Program.Buttons = _buttons;
         Program.Output = _output;
         _scheduler.Dispose();
@@ -243,6 +248,107 @@ public sealed class PollingReliabilityTests : IDisposable
         Assert.Equal(HelperMode.Mouse, Program.ResolveForegroundMode("osk", true));
         Assert.Equal(HelperMode.Gamepad, Program.ResolveForegroundMode("osk", false));
         Assert.Equal(baseMode, Program.ResolveForegroundMode("editor", false));
+    }
+
+    private void StartLetterWheel()
+    {
+        var config = new AppConfig
+        {
+            EnableButtonMappings = true, EnableLetterWheel = true, EnableHaptics = false,
+        };
+        config.ButtonMappings["A"] = new ButtonAction { Action = "KeyPress", VirtualKey = "Enter" };
+        config.ButtonMappings["RT"] = new ButtonAction { Action = "MouseRightClick" };
+        config.Layer2Mappings["B"] = TestHelpers.Combo("close", "Alt", "F4");
+        Program.ParseConfigurationKeys(config);
+        Program._config = config;
+        Program.WheelCharSender = ch => _events.Add($"char:{ch}");
+        PressLb();
+        Set("_layer2Active", true);
+    }
+
+    [Fact]
+    public void LetterWheel_BeforeTheStickMoves_Layer2ButtonsWorkAsUsual()
+    {
+        StartLetterWheel();
+        Program.UpdateLetterWheel(0, 0);
+        Program.ProcessButtons(0x2100, 0, 0);
+        Assert.Contains("12+", _events);
+        Assert.Contains("73+", _events);
+    }
+
+    [Fact]
+    public void LetterWheel_OnceTheStickMoves_FaceButtonsTypeAndNeverReachLayer2()
+    {
+        StartLetterWheel();
+        Program.UpdateLetterWheel(0, 32767);           // up: a b c d
+        Program.ProcessButtons(0x2100, 0, 0);          // B
+        Assert.Equal(new[] { "43+" }, _events);
+
+        // The stick springs back while B is pressed again: Esc, not Alt+F4.
+        Program.UpdateLetterWheel(0, 0);
+        Program.ProcessButtons(0x0100, 0, 0);
+        Program.ProcessButtons(0x2100, 0, 0);
+        Assert.Equal(new[] { "43+", "43-", "1B+" }, _events);
+    }
+
+    [Fact]
+    public void LetterWheel_RtTypesCapitalsAndRbTypesSymbols()
+    {
+        StartLetterWheel();
+        Program.UpdateLetterWheel(0, 32767);
+        Program.ProcessButtons(0x8100, 0, 255);        // RT + Y: a capital, and no right click
+        Assert.Equal(new[] { "10+", "41+", "41-", "10-" }, _events);
+
+        _events.Clear();
+        Program.UpdateLetterWheel(0, -32767);          // down: $ & * =
+        Program.ProcessButtons(0x0300, 0, 0);          // RB alone types nothing
+        Program.ProcessButtons(0x8300, 0, 0);          // RB + Y
+        Assert.Equal(new[] { "char:$" }, _events);
+    }
+
+    [Fact]
+    public void LetterWheel_RtIsTheRightButtonAgainOnceLbIsReleased()
+    {
+        StartLetterWheel();
+        Program.ProcessButtons(0x0100, 0, 255);        // before the stick moves: a right click
+        Assert.Equal(new[] { $"mouse:{InputSimulator.MOUSEEVENTF_RIGHTDOWN}" }, _events);
+
+        Program.UpdateLetterWheel(0, 32767);
+        Program.ProcessButtons(0x0100, 0, 255);        // the wheel takes RT and lets the button go
+        Assert.Equal($"mouse:{InputSimulator.MOUSEEVENTF_RIGHTUP}", _events[^1]);
+
+        _events.Clear();
+        Program.ProcessButtons(0, 0, 255);             // LB released with RT still down
+        Assert.Empty(_events);
+        Program.ProcessButtons(0, 0, 0);
+        Program.ProcessButtons(0, 0, 255);
+        Assert.Equal(new[] { $"mouse:{InputSimulator.MOUSEEVENTF_RIGHTDOWN}" }, _events);
+    }
+
+    [Fact]
+    public void LetterWheel_AButtonStillHeldWhenLbIsReleasedDoesNotFireItsOwnMapping()
+    {
+        StartLetterWheel();
+        Program.UpdateLetterWheel(0, 32767);
+        Program.ProcessButtons(0x1100, 0, 0);          // A types d
+        Program.ProcessButtons(0x1000, 0, 0);          // LB released, A still down
+        Program.ProcessButtons(0x1000, 0, 0);
+        Assert.DoesNotContain("0D+", _events);
+
+        Program.ProcessButtons(0, 0, 0);
+        Program.ProcessButtons(0x1000, 0, 0);          // a fresh press is Enter again
+        Assert.Contains("0D+", _events);
+    }
+
+    [Fact]
+    public void LetterWheel_AButtonAlreadyHeldWhenTheStickMovesDoesNotType()
+    {
+        StartLetterWheel();
+        Program.UpdateLetterWheel(0, 0);
+        Program.ProcessButtons(0x8100, 0, 0);          // Y held, unbound in Layer 2
+        Program.UpdateLetterWheel(0, 32767);
+        Program.ProcessButtons(0x8100, 0, 0);
+        Assert.DoesNotContain("41+", _events);
     }
 
     private static void PressLb()

@@ -201,6 +201,17 @@ namespace JoyGlide
         // a single stroke in such a direction commits this much later.
         public int GestureReversalDwellMs { get; set; } = 300;
 
+        // ── Letter wheel ─────────────────────────────────────────────────────
+        // While LB is held, pushing the left stick picks one of eight
+        // directions and Y/X/B/A type one of the four characters shown there;
+        // RB switches to digits and symbols, RT to capitals. While this is on,
+        // the left stick draws no gestures (the right stick still does).
+        public bool EnableLetterWheel { get; set; } = false;
+        // Letters and digits are sent as real key presses, so the input method
+        // and Caps Lock treat them as typed keys. Off: every character is sent
+        // as text, bypassing the input method. Symbols are always sent as text.
+        public bool LetterWheelSendKeys { get; set; } = true;
+
         // Visual stick gesture overlay (set false to hide the on-screen pad).
         public bool ShowStickGestureOverlay { get; set; } = true;
         // Briefly show "映射已暫停 / 已啟用" at the top of the screen when mapping

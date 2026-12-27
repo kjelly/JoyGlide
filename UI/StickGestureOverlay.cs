@@ -65,7 +65,7 @@ namespace JoyGlide
 
             _sticks = new Dictionary<Stick, StickState>
             {
-                { Stick.Left,  new StickState { Title = "L Stick  手勢" } },
+                { Stick.Left,  new StickState { Title = Program._config.EnableLetterWheel ? "L Stick  字母輪" : "L Stick  手勢" } },
                 { Stick.Right, new StickState { Title = "R Stick  手勢" } },
             };
 

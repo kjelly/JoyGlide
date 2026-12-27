@@ -759,6 +759,8 @@
     }
   },
   "EnableStickGestures": true,
+  "EnableLetterWheel": true,
+  "LetterWheelSendKeys": true,
   "GestureStartThreshold": 20000,
   "GestureReleaseThreshold": 12000,
   "GestureReversalDwellMs": 300,
@@ -1593,6 +1595,76 @@
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
+    },
+    {
+      "Action": "Submenu",
+      "VirtualKey": "",
+      "VirtualKeys": [],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "分頁",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null,
+      "Items": [
+        {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Ctrl",
+            "Shift",
+            "Tab"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "上一分頁 (Ctrl+Shift+Tab)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        },
+        {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Ctrl",
+            "Tab"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "下一分頁 (Ctrl+Tab)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        },
+        {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Ctrl",
+            "T"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "開新分頁 (Ctrl+T)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        },
+        {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Ctrl",
+            "W"
+          ],
+          "IsExtended": false,
+          "Turbo": false,
+          "Label": "關閉分頁 (Ctrl+W)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        }
+      ]
     },
     {
       "Action": "Submenu",

@@ -337,7 +337,7 @@ JoyGlide
 | `RStickClick` | `ComboPress(Win+Tab)` | 工作檢視 (Win+Tab) |
 | `LT_Hard` | `None`(保留為佔位按鍵,可改派其他動作) | — |
 
-> 本專案的設計原則(見 `AGENTS.md`):右搖桿永遠是滑鼠游標、`RB` 是滑鼠左鍵、`RT` 是滑鼠右鍵;按鍵配置盡量左右、上下對稱;會影響其他視窗的快捷鍵(`Alt+Tab`、音量等)只在全域定義,不在程式專用映射中覆寫。螢幕鍵盤可見時 `RT` 改為切換輸入法(`EnableOskRtSwitchInputMethod`)。
+> 本專案的設計原則(見 `AGENTS.md`):右搖桿永遠是滑鼠游標、`RB` 是滑鼠左鍵、`RT` 是滑鼠右鍵;按鍵配置盡量左右、上下對稱;會影響其他視窗的快捷鍵(`Alt+Tab`、音量等)只在全域定義,不在程式專用映射中覆寫。螢幕鍵盤可見時 `RT` 改為切換輸入法(`EnableOskRtSwitchInputMethod`)。字母輪顯示期間 `RT` 改為大寫切換。
 
 ### 應用程式專用映射
 
@@ -399,6 +399,29 @@ JoyGlide
 `AppSpecificLayer2Mappings` 與 `AppSpecificMappings` 用法相同(同樣接受群組名稱)。範例設定檔為 `terminal`、`browser`、`texteditor` 群組與 `tabby` 提供專用的 Layer 2 快捷鍵。
 
 > 終端機專用 Layer 2 會與終端機 Strict Mode 一起使用,確保切換方向時不會誤觸。
+
+### 字母輪 (`LB` + 左搖桿)
+
+按住 `LB` 並把左搖桿推向 8 個方向之一,螢幕下方會出現字母輪;每個方向有 4 個字,排列方式就是 `Y`(上)、`X`(左)、`B`(右)、`A`(下)在手把上的位置,按哪一顆就輸入哪一個字。放開 `LB` 字母輪就消失。主要用途是操作 Linux 終端機,所以符號以終端機常用的優先。
+
+| 按住 | 內容 |
+|---|---|
+| `LB` | 小寫 `a`–`z`,加上 `. - / \| ~ _` |
+| `LB` + `RB` | 數字 `0`–`9` 與其餘符號;括號左右對稱(推左 + `A` 是 `(`,推右 + `A` 是 `)`) |
+| `LB` + `RT` | 大寫 `A`–`Z`,加上 `,` `?` `^` `` ` `` `%` `+` |
+
+搖桿回到中心時,`Y`/`X`/`B`/`A` 分別送出空白、Backspace、Esc、Enter;按住 `X` 或 `Y` 會連續送出。
+
+- 左搖桿推出去之前,按住 `LB` 仍是一般的 Layer 2(`LB`+`A` 貼上、`LB`+`RB` 拖曳鎖定等照舊)。一旦推出去,`Y`/`X`/`B`/`A`、`RB`、`RT` 就歸字母輪使用,直到放開 `LB`,所以搖桿彈回中心時按到的鍵不會誤觸 Layer 2 快捷鍵。
+- 十字鍵、`Start`、`LT` 與右搖桿不受影響。字母輪顯示期間 `RT` 不是滑鼠右鍵;放開 `LB` 後恢復。
+- 字母輪啟用時,**左搖桿手勢停用**(右搖桿手勢照常);`LeftStickGestures` 等設定會保留,關閉字母輪後恢復。
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `EnableLetterWheel` | `false`(範例設定檔為 `true`) | 字母輪開關。 |
+| `LetterWheelSendKeys` | `true` | 字母與數字以實體按鍵送出,會經過輸入法與 Caps Lock;關閉則全部以文字送出,不經過輸入法。符號一律以文字送出,不受鍵盤配置影響。 |
+
+選區切換與輸入時的震動沿用 `HapticSectorChange` 與 `HapticKeyType`。
 
 ### 搖桿手勢
 
@@ -628,6 +651,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Program.LeftStick.cs` | 左搖桿方向鍵與磁吸。 |
 | `Program.RightStick.cs` | 右搖桿滑鼠、陀螺儀滑鼠、LT/RT 速度係數。 |
 | `Program.Gestures.cs` | Layer 2 搖桿手勢辨識。 |
+| `Program.LetterWheel.cs` | 字母輪的輸入處理與顯示。 |
 | `Program.Overlays.cs` | 狀態提示、按鍵一覽、Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
 | `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定、游標跳躍。 |
 | `Program.Osk.cs` | 螢幕鍵盤偵測、游標減速、輸入法切換。 |
@@ -652,6 +676,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Logic/CursorJumpRing.cs` | 游標跳躍提示圈的時間與大小。 |
 | `Logic/DragLock.cs` | 拖曳鎖定的狀態:何時按住、何時放開滑鼠左鍵。 |
 | `Logic/QuickActionMenu.cs` | 快速鍵選單的導覽狀態與子選單路徑。 |
+| `Logic/LetterWheel.cs` | 字母輪:版面、方向判定與按鍵對應的字。 |
 | `Logic/TextTyping.cs` | `TypeText` 動作:文字轉成要送出的字元與按鍵。 |
 | `Logic/KeyCapture.cs` | 把錄製到的按鍵轉成設定用的按鍵名稱。 |
 | `Logic/StartupShortcut.cs` | 「登入時自動啟動」:啟動資料夾捷徑的建立、辨認與刪除。 |
@@ -675,6 +700,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `UI/KeyOverviewOverlay.cs` | 「按鍵一覽」畫面。 |
 | `UI/CursorJumpRingOverlay.cs` | 游標跳躍後收向游標的提示圈。 |
 | `UI/KeyCaptureDialog.cs` | 設定視窗的「錄製按鍵」對話框。 |
+| `UI/LetterWheelOverlay.cs` | 字母輪的畫面。 |
 | `UI/CustomKeyboardOverlay.cs` | 自製的螢幕小鍵盤。 |
 | `%APPDATA%\JoyGlide\config.json` | 使用者設定檔。 |
 | `%APPDATA%\JoyGlide\config.learned.json` | 程式自動學到的數值(漂移補償、搖桿行程)。 |

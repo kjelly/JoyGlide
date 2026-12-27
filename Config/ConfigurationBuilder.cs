@@ -162,6 +162,17 @@ internal static class ConfigurationBuilder
             new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Z" }, Label = "復原 (Ctrl+Z)" },
             new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "R" }, Label = "重做 (Ctrl+R)" },
             new() { Action = "CalibrateStick", Label = "校正搖桿" },
+            // Tab switching lives here because the letter wheel uses the left stick while LB is held.
+            new()
+            {
+                Action = QuickActionMenu.SubmenuAction, Label = "分頁", Items = new()
+                {
+                    new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
+                    new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
+                    new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
+                    new() { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
+                }
+            },
         };
         config.AppSpecificQuickActions = new();
         config.ButtonMappings["LB"] = new ButtonAction { Action = "ShowQuickActions", Label = "快速鍵選單" };
@@ -196,6 +207,9 @@ internal static class ConfigurationBuilder
 
         // Default stick gestures (Layer 2 + stick direction)
         config.EnableStickGestures = true;
+        // Hold LB and push the left stick to type. The left-stick gestures
+        // below only take effect when the letter wheel is turned off.
+        config.EnableLetterWheel = true;
         config.LeftStickGestures = new()
         {
             [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
@@ -460,6 +474,8 @@ internal static class ConfigurationBuilder
         // Merge Stick Gesture settings (these were previously NOT merged, so
         // gesture maps in config.json never reached the runtime and never fired).
         config.EnableStickGestures = source.EnableStickGestures;
+        config.EnableLetterWheel = source.EnableLetterWheel;
+        config.LetterWheelSendKeys = source.LetterWheelSendKeys;
         config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
         config.ShowStatusToast = source.ShowStatusToast;
         config.ShowCursorJumpRing = source.ShowCursorJumpRing;

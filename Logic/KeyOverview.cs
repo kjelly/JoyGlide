@@ -74,9 +74,19 @@ namespace JoyGlide
                 Add(layer2, KeyName(b), resolver.Button(b, layer2: true, fallback: false));
             AddIfAny(sections, layer2);
 
+            if (config.EnableLetterWheel)
+            {
+                var wheel = new KeyOverviewSection("按住 LB＋左搖桿");
+                wheel.Items.Add(new("推向 8 方向", "字母輪：Y/X/B/A 輸入該方向的字", false));
+                wheel.Items.Add(new("RB", "數字與符號", false));
+                wheel.Items.Add(new("RT", "大寫", false));
+                wheel.Items.Add(new("置中", "Y 空白 · X 退格 · B Esc · A Enter", false));
+                sections.Add(wheel);
+            }
             if (config.EnableStickGestures)
             {
-                AddIfAny(sections, Gestures("按住 LB＋左搖桿", resolver, left: true));
+                if (!config.EnableLetterWheel)
+                    AddIfAny(sections, Gestures("按住 LB＋左搖桿", resolver, left: true));
                 AddIfAny(sections, Gestures("按住 LB＋右搖桿", resolver, left: false));
             }
             return sections;
