@@ -65,6 +65,16 @@ internal sealed class OutputManager(KeyTapScheduler keys, InjectedMouseButtons m
             if (down) Hold(key, Extended(key));
             else Release(key, Extended(key));
         }
+        else if (action.Action.Equals("TmuxCommand", StringComparison.OrdinalIgnoreCase))
+        {
+            // The prefix must end before the command, even while LB stays down.
+            if (down && (Keys)action.ParsedVirtualKey is Keys.C or Keys.P or Keys.N or Keys.X)
+            {
+                TapLayer2([(ushort)Keys.ControlKey, (ushort)Keys.B]);
+                ReleaseLayer2();
+                Tap(action.ParsedVirtualKey);
+            }
+        }
         else if (action.Action.Equals("ComboPress", StringComparison.OrdinalIgnoreCase))
         {
             var combo = action.ParsedVirtualKeys;

@@ -28,6 +28,8 @@ namespace JoyGlide
             string act = (a.Action ?? "").Trim();
             if (act.Length == 0 || act.Equals("None", StringComparison.OrdinalIgnoreCase)) return null;
             string actl = act.ToLowerInvariant();
+            if (actl == "tmuxcommand")
+                return $"ctrl+b → {Program.ParseKeyName(a.VirtualKey)}";
 
             var keys = new List<string>();
             if (a.VirtualKeys != null && a.VirtualKeys.Count > 0) keys.AddRange(a.VirtualKeys);

@@ -464,13 +464,16 @@ JoyGlide
 | 終端機 | 1 | ↑ | tmux 視窗 | 視窗清單 `Alt+/` | 上一個視窗 `Alt+,` | 下一個視窗 `Alt+.` | 回上一個視窗 `Alt+M` |
 | 終端機 | 1 | → | 窗格與選單 | `Alt+K` | `Alt+H` | `Alt+L` | `Alt+J` |
 | 終端機 | 1 | ↓ | 指令 | 搜尋歷史 `Ctrl+R` | 執行指令 `Enter` | 跳目錄 `Alt+C` | 檔案資訊 `Ctrl+G` |
+| 終端機 | 1 | ↙ | tmux 指令 | 新增視窗 `Ctrl+B → c` | 上一個視窗 `Ctrl+B → p` | 下一個視窗 `Ctrl+B → n` | 關閉窗格 `Ctrl+B → x` |
 | 終端機 | 2 | → | 行與剪貼 | 複製 `Ctrl+Shift+C` | 行首 | 行尾 | 貼上 `Ctrl+Shift+V` |
 | 終端機 | 2 | ↓ | 指令列 | 中斷 `Ctrl+C` | 上一個字 `Alt+B` | 下一個字 `Alt+F` | 結束輸入 `Ctrl+D` |
 | 文字編輯器 | 1 | → | 文字 | 刪除後一個字 | 上一個字 | 下一個字 | 刪除前一個字 |
 | 文字編輯器 | 1 | ↓ | 檔案 | | | | 另存新檔 |
 | 瀏覽器 | 2 | ↓ | 其他 | | 到首頁 | | |
 
-終端機的格子是照作者自己的 tmux、nushell 與 Neovim 設定排的:`Alt+,`／`Alt+.` 切換 tmux 視窗,`Alt+H/J/K/L` 在 Neovim 切換窗格、在 nushell 移動補全選單,`Ctrl+Q` 是 tmux-qs,`Alt+C` 是 zoxide。`Ctrl+B` 是 tmux 的前綴鍵,所以不放進快捷輪。請依自己的設定修改。
+在終端機按住 LB，右搖桿推向左下，再按十字鍵選擇 tmux 指令。`TmuxCommand` 會送出並放開 `Ctrl+B`，再送出 `VirtualKey` 指定的字母（C、P、N 或 X）。此格取代終端機的「游標移到左下角」，依前景程式啟用，不會偵測是否已進入 tmux。關閉窗格時若出現確認提示，請自行確認。
+
+其他終端機格子沿用作者的設定。`Alt+,`／`Alt+.` 切換 tmux 視窗，`Alt+H/J/K/L` 在 Neovim 切換窗格、在 nushell 移動補全選單，`Ctrl+Q` 是 tmux-qs，`Alt+C` 是 zoxide。
 
 同一個程式裡，快捷輪不重複放已經在 Layer 2 按鍵上的快捷鍵。例如終端機的 `LB`+`A` 對應 `Ctrl+Q`，`LB`+`X` 對應 `Alt+Q`。
 

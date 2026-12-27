@@ -134,6 +134,34 @@ public class ShortcutWheelTests
         Assert.Equal("其他", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
     }
 
+    [Theory]
+    [InlineData(0, 'C')]
+    [InlineData(1, 'P')]
+    [InlineData(2, 'N')]
+    [InlineData(3, 'X')]
+    public void TerminalDownLeft_ReleasesPrefixBeforeCommand(int pad, char command)
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        MappingPolicy.Enforce(config);
+        Program.ParseConfigurationKeys(config);
+        var terminal = new MappingResolver(config, "windowsterminal");
+        Assert.Equal("tmux 指令", terminal.WheelTitle(5));
+        var action = terminal.Wheel(5, pad).action!;
+        Assert.Equal("TmuxCommand", action.Action);
+        Assert.Equal((ushort)command, action.ParsedVirtualKey);
+        Assert.False(terminal.Wheel(5, pad, rb: true).appSpecific);
+        Assert.False(new MappingResolver(config, "chrome").Wheel(5, pad).appSpecific);
+
+        var events = new List<string>();
+        using var keys = new KeyTapScheduler((key, _, up) => events.Add($"{key:X2}{(up ? "-" : "+")}"), () => 0, false);
+        var output = new OutputManager(keys, new(_ => true), _ => { }, (_, _) => Assert.Fail());
+        var press = new ButtonPress(action, true);
+        output.TrySend(press, true);
+        output.TrySend(press, false);
+        keys.Flush(); // LB is still held.
+        Assert.Equal(new[] { "11+", "42+", "42-", "11-", $"{(int)command:X2}+", $"{(int)command:X2}-" }, events);
+    }
+
     // In the user's tmux, Ctrl+B is the prefix key, Alt+, and Alt+. switch
     // windows, and Alt+H/J/K/L move between panes.
     [Fact]
