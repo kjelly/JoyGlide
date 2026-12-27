@@ -84,6 +84,9 @@ namespace JoyGlide
         [DllImport("user32.dll")]
         public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
         private static readonly KeyTapScheduler KeyTaps = new(SendKeyEvent);
         private static readonly InjectedMouseButtons MouseButtons = new(SendMouseButtonRaw);
 
@@ -102,26 +105,47 @@ namespace JoyGlide
             MouseButtons.ReleaseAll();
         }
 
+        /// <summary>
+        /// The right-hand key to let go of together with <paramref name="vk"/>, or 0.
+        /// Other tools (G-Helper's Alt+Tab button) inject the left Alt or Ctrl with the
+        /// extended-key flag. The focused window books that as the RIGHT key going down,
+        /// and when the focus has moved on before the release it never sees it go up.
+        /// From then on every Alt we release leaves that window believing Alt is still
+        /// held: arrows arrive as Alt+arrows and the terminal shows its column-select
+        /// crosshair until the window is switched away and back.
+        /// </summary>
+        internal static ushort RightTwin(ushort vk) => vk switch
+        {
+            0x12 or 0xA4 => 0xA5,
+            0x11 or 0xA2 => 0xA3,
+            _ => 0,
+        };
+
+        private static INPUT KeyInput(ushort vk, bool isExtended, bool isUp) => new()
+        {
+            type = INPUT_KEYBOARD,
+            u = new UINPUT
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = (ushort)MapVirtualKey(vk, 0),
+                    dwFlags = (isExtended ? KEYEVENTF_EXTENDEDKEY : 0) | (isUp ? KEYEVENTF_KEYUP : 0),
+                    time = 0,
+                    dwExtraInfo = UIntPtr.Zero
+                }
+            }
+        };
+
         private static void SendKeyEvent(ushort vk, bool isExtended, bool isUp)
         {
-            ushort scan = (ushort)MapVirtualKey(vk, 0);
-            INPUT[] inputs = new INPUT[1];
-            inputs[0] = new INPUT
-            {
-                type = INPUT_KEYBOARD,
-                u = new UINPUT
-                {
-                    ki = new KEYBDINPUT
-                    {
-                        wVk = vk,
-                        wScan = scan,
-                        dwFlags = (isExtended ? KEYEVENTF_EXTENDEDKEY : 0) | (isUp ? KEYEVENTF_KEYUP : 0),
-                        time = 0,
-                        dwExtraInfo = UIntPtr.Zero
-                    }
-                }
-            };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+            ushort twin = isUp ? RightTwin(vk) : (ushort)0;
+            // A right key that really is down belongs to someone else; leave it alone.
+            if (twin != 0 && (GetAsyncKeyState(twin) & 0x8000) != 0) twin = 0;
+            INPUT[] inputs = twin == 0
+                ? [KeyInput(vk, isExtended, isUp)]
+                : [KeyInput(vk, isExtended, isUp), KeyInput(twin, true, true)];
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
         /// <summary>

@@ -112,4 +112,20 @@ public class KeyTapSchedulerTests
         scheduler.ProcessDue();
         Assert.Equal(new[] { false, true, false, true }, events);
     }
+
+    // G-Helper injects the left Alt with the extended-key flag, which a window books as
+    // the right Alt and may never see released. Letting go of Alt or Ctrl therefore
+    // lets go of the right-hand key as well; nothing else is touched.
+    [Theory]
+    [InlineData(0x12, 0xA5)] // Alt
+    [InlineData(0xA4, 0xA5)] // left Alt
+    [InlineData(0x11, 0xA3)] // Ctrl
+    [InlineData(0xA2, 0xA3)] // left Ctrl
+    [InlineData(0xA5, 0)]    // the right keys are released as themselves
+    [InlineData(0xA3, 0)]
+    [InlineData(0x10, 0)]    // Shift tells left from right by scan code, not by the flag
+    [InlineData(0x5B, 0)]
+    [InlineData(0x51, 0)]
+    public void ReleasingAltOrCtrlAlsoReleasesTheRightHandKey(int key, int twin) =>
+        Assert.Equal((ushort)twin, InputSimulator.RightTwin((ushort)key));
 }
