@@ -3011,6 +3011,21 @@
           "VirtualKey": "",
           "VirtualKeys": [
             "Win",
+            "Ctrl",
+            "Right"
+          ],
+          "IsExtended": true,
+          "Turbo": false,
+          "Label": "下一個桌面 (Win+Ctrl+→)",
+          "Path": "",
+          "Arguments": "",
+          "DoubleTapAction": null
+        },
+        {
+          "Action": "ComboPress",
+          "VirtualKey": "",
+          "VirtualKeys": [
+            "Win",
             "N"
           ],
           "IsExtended": false,
