@@ -958,12 +958,15 @@
       "DoubleTapAction": null
     },
     "Left:Right": {
-      "Action": "ShowKeyOverview",
+      "Action": "ComboPress",
       "VirtualKey": "",
-      "VirtualKeys": [],
+      "VirtualKeys": [
+        "Ctrl",
+        "D0"
+      ],
       "IsExtended": false,
       "Turbo": false,
-      "Label": "按鍵一覽",
+      "Label": "原始大小 (Ctrl+0)",
       "Path": "",
       "Arguments": "",
       "DoubleTapAction": null
