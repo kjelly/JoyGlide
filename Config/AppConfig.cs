@@ -212,6 +212,17 @@ namespace JoyGlide
         // as text, bypassing the input method. Symbols are always sent as text.
         public bool LetterWheelSendKeys { get; set; } = true;
 
+        // Shortcut wheel: hold LB, push the right stick to one of eight
+        // directions and press the D-pad to run one of the four shortcuts
+        // shown there. While this is on, the right stick draws no gestures.
+        public bool EnableShortcutWheel { get; set; } = false;
+        // Cells keyed "Sector:Pad". Sector is Up, UpRight, Right, DownRight,
+        // Down, DownLeft, Left, UpLeft or Center (stick at rest); Pad is the
+        // D-pad direction Up, Left, Right or Down.
+        public Dictionary<string, ButtonAction> ShortcutWheel { get; set; } = new();
+        // Cells that differ per process or process group. "None" empties a cell.
+        public Dictionary<string, Dictionary<string, ButtonAction>> AppSpecificShortcutWheel { get; set; } = new();
+
         // Visual stick gesture overlay (set false to hide the on-screen pad).
         public bool ShowStickGestureOverlay { get; set; } = true;
         // Briefly show "映射已暫停 / 已啟用" at the top of the screen when mapping

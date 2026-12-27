@@ -661,6 +661,13 @@ namespace JoyGlide
             t.Controls.Add(chkWheelKeys, 0, r); r++;
             t.SetColumnSpan(chkWheelKeys, 2);
 
+            var chkShortcuts = new CheckBox { Text = "快捷輪：按住 LB 推右搖桿，以十字鍵執行該方向的快捷鍵；啟用時右搖桿手勢停用 (EnableShortcutWheel)", AutoSize = true };
+            chkShortcuts.Checked = _draft.EnableShortcutWheel;
+            chkShortcuts.CheckedChanged += (_, _) =>
+            { _draft.EnableShortcutWheel = chkShortcuts.Checked; };
+            t.Controls.Add(chkShortcuts, 0, r); r++;
+            t.SetColumnSpan(chkShortcuts, 2);
+
             // ── thresholds ──
             AddNumeric(t, r++, "起始門檻 (GestureStartThreshold, 0-32767)", 0, 32767, 500, 0,
                 _draft.GestureStartThreshold,

@@ -469,25 +469,39 @@ namespace JoyGlide
                     ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
                 }
             }
-            else if (_layer2Active && (_config.EnableStickGestures || _config.EnableLetterWheel))
+            else if (_layer2Active && (_config.EnableStickGestures || _config.EnableLetterWheel ||
+                                       _config.EnableShortcutWheel))
             {
                 // With the letter wheel on, the left stick picks letters
-                // instead of drawing gestures; the right stick is unchanged.
+                // instead of drawing gestures; with the shortcut wheel on,
+                // the right stick picks shortcuts.
                 bool wheel = _config.EnableLetterWheel;
+                bool shortcuts = _config.EnableShortcutWheel;
                 if (wheel)
                 {
                     TransitionTo(Direction.None);
                     UpdateLetterWheel(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
                 }
-                if (_config.EnableStickGestures)
+                else if (!_config.EnableStickGestures)
+                {
+                    // Only the shortcut wheel is on: the left stick keeps its arrow keys.
+                    if (_config.EnableLeftStickMapping)
+                        ProcessLeftStickInput(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY);
+                    else TransitionTo(Direction.None);
+                }
+                if (shortcuts) UpdateShortcutWheel(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY);
+
+                if (_config.EnableStickGestures && !(wheel && shortcuts))
                 {
                     ProcessStickGestures(state.Gamepad.sThumbLX, state.Gamepad.sThumbLY,
-                                         state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, leftStick: !wheel);
+                                         state.Gamepad.sThumbRX, state.Gamepad.sThumbRY,
+                                         leftStick: !wheel, rightStick: !shortcuts);
                 }
-                else if (_config.EnableRightStickMouse)
+                else if (!shortcuts && !_config.EnableStickGestures && _config.EnableRightStickMouse)
                 {
                     ProcessRightStickInput(state.Gamepad.sThumbRX, state.Gamepad.sThumbRY, 0, 0);
                 }
+                else if (_stickGestureOverlay != null) HideStickGestureOverlay();
             }
             else
             {

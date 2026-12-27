@@ -224,6 +224,20 @@ internal static class ConfigurationBuilder
             [Direction.Left] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+)" },
             [Direction.Right] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+)" },
         };
+        // Hold LB and push the right stick, then press the D-pad. The
+        // right-stick gestures above only take effect when this is turned off.
+        config.EnableShortcutWheel = true;
+        config.ShortcutWheel = new()
+        {
+            ["Up:Up"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "T" }, Label = "開新分頁 (Ctrl+T)" },
+            ["Up:Left"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Shift", "Tab" }, Label = "上一分頁 (Ctrl+Shift+Tab)" },
+            ["Up:Right"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "Tab" }, Label = "下一分頁 (Ctrl+Tab)" },
+            ["Up:Down"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "W" }, Label = "關閉分頁 (Ctrl+W)" },
+            ["Right:Up"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Ctrl", "F" }, Label = "尋找 (Ctrl+F)" },
+            ["Right:Left"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Left" }, Label = "上一頁 (Alt+←)" },
+            ["Right:Right"] = new ButtonAction { Action = "ComboPress", VirtualKeys = new() { "Alt", "Right" }, Label = "下一頁 (Alt+→)" },
+            ["Right:Down"] = new ButtonAction { Action = "KeyPress", VirtualKey = "F5", Label = "重新整理 (F5)" },
+        };
         return config;
     }
 
@@ -476,6 +490,21 @@ internal static class ConfigurationBuilder
         config.EnableStickGestures = source.EnableStickGestures;
         config.EnableLetterWheel = source.EnableLetterWheel;
         config.LetterWheelSendKeys = source.LetterWheelSendKeys;
+        config.EnableShortcutWheel = source.EnableShortcutWheel;
+        // A config written before the wheel existed has no cells: keep the defaults.
+        if (source.ShortcutWheel is { Count: > 0 })
+            config.ShortcutWheel = source.ShortcutWheel
+                .Where(cell => ShortcutWheel.IsKey(cell.Key) && cell.Value != null)
+                .ToDictionary(cell => cell.Key, cell => cell.Value);
+        if (source.AppSpecificShortcutWheel != null)
+        {
+            config.AppSpecificShortcutWheel.Clear();
+            foreach (var (app, cells) in source.AppSpecificShortcutWheel)
+                if (cells != null)
+                    config.AppSpecificShortcutWheel[app] = cells
+                        .Where(cell => ShortcutWheel.IsKey(cell.Key) && cell.Value != null)
+                        .ToDictionary(cell => cell.Key, cell => cell.Value);
+        }
         config.ShowStickGestureOverlay = source.ShowStickGestureOverlay;
         config.ShowStatusToast = source.ShowStatusToast;
         config.ShowCursorJumpRing = source.ShowCursorJumpRing;

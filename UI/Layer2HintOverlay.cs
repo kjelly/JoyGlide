@@ -78,7 +78,16 @@ namespace JoyGlide
 
             // ── Column 4: Right-stick gestures ─────────────────────────────
             var rCol = new HintColumn { Title = "右搖桿手勢", KeyColor = Color.FromArgb(255, 150, 60), KeyGap = 52 };
-            BuildStickColumn(rCol, resolver, left: false);
+            if (Program._config.EnableShortcutWheel)
+            {
+                // The shortcut wheel owns the right stick while LB is held.
+                rCol.Title = "右搖桿快捷輪";
+                rCol.KeyGap = 66;
+                rCol.Items.Add(new HintItem { Key = "推動", Label = "顯示該方向的 4 個快捷鍵" });
+                rCol.Items.Add(new HintItem { Key = "十字鍵", Label = "執行對應位置的快捷鍵" });
+                rCol.Items.Add(new HintItem { Key = "RB", Label = "第 2 頁（功能鍵）" });
+            }
+            else BuildStickColumn(rCol, resolver, left: false);
             if (rCol.Items.Count > 0) _columns.Add(rCol);
 
             // ── Layout math ────────────────────────────────────────────────

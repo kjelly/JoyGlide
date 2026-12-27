@@ -57,6 +57,7 @@ internal static class MappingPolicy
         Protect(config.Layer2Mappings, config.AppSpecificLayer2Mappings);
         Protect(config.LeftStickGestures, config.AppSpecificLeftStickGestures);
         Protect(config.RightStickGestures, config.AppSpecificRightStickGestures);
+        Protect(config.ShortcutWheel, config.AppSpecificShortcutWheel);
         ProtectSequences(config.LeftStickGestureSequences, config.AppSpecificLeftStickGestureSequences);
         ProtectSequences(config.RightStickGestureSequences, config.AppSpecificRightStickGestureSequences);
     }

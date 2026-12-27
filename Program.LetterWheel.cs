@@ -50,7 +50,8 @@ namespace JoyGlide
                 _learned.LStickDriftOffsetX, _learned.LStickDriftOffsetY, _config.Deadzone);
             int sector = LetterWheel.Sector(_lwSector, stick.AngleDegrees, stick.Magnitude, _config.Deadzone);
 
-            if (sector >= 0 && !_letterWheelEngaged)
+            // One wheel at a time: whichever stick moves first keeps the screen.
+            if (sector >= 0 && !_letterWheelEngaged && !_shortcutWheelEngaged)
             {
                 _letterWheelEngaged = true;
                 _lwButtonsTaken = false;

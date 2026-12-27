@@ -55,6 +55,10 @@ internal sealed class MappingResolver(AppConfig config, string? process)
         left ? Lookup(direction, config.AppSpecificLeftStickGestures, config.LeftStickGestures)
              : Lookup(direction, config.AppSpecificRightStickGestures, config.RightStickGestures);
 
+    /// <summary>A shortcut wheel cell; <paramref name="sector"/> is -1 with the stick centred.</summary>
+    internal (ButtonAction? action, bool appSpecific) Wheel(int sector, int pad, bool rb = false) =>
+        Lookup(ShortcutWheel.Key(sector, pad, rb), config.AppSpecificShortcutWheel, config.ShortcutWheel);
+
     // Scope precedence is per stroke, never per list.
     private IEnumerable<(StickGestureSequence sequence, bool appSpecific)> Candidates(bool left)
     {

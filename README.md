@@ -414,7 +414,7 @@ JoyGlide
 
 - 左搖桿推出去之前,按住 `LB` 仍是一般的 Layer 2(`LB`+`A` 貼上、`LB`+`RB` 拖曳鎖定等照舊)。一旦推出去,`Y`/`X`/`B`/`A`、`RB`、`RT` 就歸字母輪使用,直到放開 `LB`,所以搖桿彈回中心時按到的鍵不會誤觸 Layer 2 快捷鍵。
 - 十字鍵、`Start`、`LT` 與右搖桿不受影響。字母輪顯示期間 `RT` 不是滑鼠右鍵;放開 `LB` 後恢復。
-- 字母輪啟用時,**左搖桿手勢停用**(右搖桿手勢照常);`LeftStickGestures` 等設定會保留,關閉字母輪後恢復。範例設定檔把其中常用的幾個另外綁到右搖桿的兩段式手勢:左→上／右→上 是上一個／下一個分頁;終端機的 右→左／左→右 是 `Alt+,`／`Alt+.`;文字編輯器的 右→左／左→右 是行首／行尾。開新分頁與關閉分頁在快速鍵選單的「分頁」裡。
+- 字母輪啟用時,**左搖桿手勢停用**;`LeftStickGestures` 等設定會保留,關閉字母輪後恢復。範例設定檔把這些動作都放進了下面的快捷輪。
 
 | 欄位 | 預設 | 說明 |
 |---|---|---|
@@ -422,6 +422,64 @@ JoyGlide
 | `LetterWheelSendKeys` | `true` | 字母與數字以實體按鍵送出,會經過輸入法與 Caps Lock;關閉則全部以文字送出,不經過輸入法。符號一律以文字送出,不受鍵盤配置影響。 |
 
 選區切換與輸入時的震動沿用 `HapticSectorChange` 與 `HapticKeyType`。
+
+### 快捷輪 (`LB` + 右搖桿 + 十字鍵)
+
+按住 `LB` 並把右搖桿推向 8 個方向之一,螢幕下方會出現一張 3×3 的表:外圈 8 格對應搖桿的 8 個方向,每格列出 4 個快捷鍵,位置就是十字鍵的上、左、右、下。右搖桿停在哪一格,按十字鍵的哪個方向就執行那一個。放開 `LB` 表就消失。用十字鍵而不是 `Y`/`X`/`B`/`A`,是因為右手拇指正壓著右搖桿。
+
+範例設定檔的全域版面:
+
+| 右搖桿 | 十字鍵 ↑ | 十字鍵 ← | 十字鍵 → | 十字鍵 ↓ |
+|---|---|---|---|---|
+| ↑ | 開新分頁 | 上一分頁 | 下一分頁 | 關閉分頁 |
+| → | 尋找 | 返回上一頁 | 下一頁 | 重新整理 |
+| ↓ | | | | 儲存 |
+| ← | 按鍵一覽 | | | 游標到視窗中央 |
+| ↖ ↗ | 游標到該角落 | 自訂鍵 | 自訂鍵 | |
+| ↙ ↘ | | 自訂鍵 | 自訂鍵 | 游標到該角落 |
+
+按住 `RB` 會換到第 2 頁,放開就回第 1 頁:
+
+| 右搖桿 | 十字鍵 ↑ | 十字鍵 ← | 十字鍵 → | 十字鍵 ↓ |
+|---|---|---|---|---|
+| ↖ | F1 | F2 | F3 | F4 |
+| ↑ | F5 | F6 | F7 | F8 |
+| ↗ | F9 | F10 | F11 | F12 |
+| ← | Insert | Caps Lock | 選單鍵 | Delete |
+| → | 放大 | 原始大小 | PrintScreen | 縮小 |
+| ↓ | 全選 | 開啟 | 列印 | 新增 |
+| ↙ | 重開分頁 | 取代 | 網址列 | |
+
+終端機、文字編輯器與瀏覽器各自覆寫其中幾格,畫面上顯示的永遠是目前前景程式實際會執行的內容。終端機的第 1 頁是翻頁、行首行尾、`Alt+,`／`Alt+.`、檔案資訊;第 2 頁下排換成:
+
+| 右搖桿 | 十字鍵 ↑ | 十字鍵 ← | 十字鍵 → | 十字鍵 ↓ |
+|---|---|---|---|---|
+| ↙ | 中斷 `Ctrl+C` | 刪除前一個字 `Alt+Backspace` | 刪到行尾 `Ctrl+K` | 暫停 `Ctrl+Z` |
+| ↓ | 搜尋歷史 `Ctrl+R` | 上一個字 `Alt+B` | 下一個字 `Alt+F` | 結束輸入 `Ctrl+D` |
+| ↘ | 複製 `Ctrl+Shift+C` | | | 貼上 `Ctrl+Shift+V` |
+
+同一個程式裡,快捷輪不重複放已經在 Layer 2 按鍵上的快捷鍵,例如終端機的 `Alt+Q` 是 `LB`+`X`。
+
+- 右搖桿推出去之前,按住 `LB` 時的十字鍵仍是一般的 Layer 2(`Alt+Tab`、最大化、復原等)。一旦推出去,十字鍵就歸快捷輪使用,直到放開 `LB`;搖桿回到中心時按十字鍵不會執行任何東西,除非設定了 `Center:*`。
+- 一次只認一個方向:十字鍵斜按,或推出搖桿前就已按住的方向,都不會執行。
+- 快捷輪啟用時,**右搖桿手勢停用**;`RightStickGestures` 等設定會保留,關閉快捷輪後恢復。
+- 字母輪與快捷輪一次只出現一個:先推的那支搖桿為準,直到放開 `LB`。
+- 快捷輪顯示期間 `RB` 用來換頁,不是拖曳鎖定;放開 `LB` 後恢復。`Y`/`X`/`B`/`A` 與 `RT` 不受影響。
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `EnableShortcutWheel` | `false`(範例設定檔為 `true`) | 快捷輪開關。 |
+| `ShortcutWheel` | `{}` | 全域版面。鍵名是「方向:十字鍵」:方向為 `Up`、`UpRight`、`Right`、`DownRight`、`Down`、`DownLeft`、`Left`、`UpLeft` 或 `Center`(搖桿置中),十字鍵為 `Up`、`Left`、`Right`、`Down`;第 2 頁的鍵名前面加 `RB+`,例如 `RB+Up:Left`。值與按鍵映射的動作格式相同。 |
+| `AppSpecificShortcutWheel` | `{}` | 依處理序或群組覆寫個別的格子;`"Action": "None"` 可清空一格。會影響其他視窗的快捷鍵不能放在這裡。 |
+
+```json
+"ShortcutWheel": {
+  "Up:Left":  { "Action": "ComboPress", "VirtualKeys": ["Ctrl", "Shift", "Tab"], "Label": "上一分頁 (Ctrl+Shift+Tab)" },
+  "Up:Right": { "Action": "ComboPress", "VirtualKeys": ["Ctrl", "Tab"], "Label": "下一分頁 (Ctrl+Tab)" }
+}
+```
+
+畫面上只顯示 `Label` 括號前的文字。版面目前只能在 `config.json` 裡編輯,設定視窗只有開關。
 
 ### 搖桿手勢
 
@@ -652,6 +710,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Program.RightStick.cs` | 右搖桿滑鼠、陀螺儀滑鼠、LT/RT 速度係數。 |
 | `Program.Gestures.cs` | Layer 2 搖桿手勢辨識。 |
 | `Program.LetterWheel.cs` | 字母輪的輸入處理與顯示。 |
+| `Program.ShortcutWheel.cs` | 快捷輪的輸入處理與顯示。 |
 | `Program.Overlays.cs` | 狀態提示、按鍵一覽、Layer 2 提示、快速鍵選單、自製鍵盤的顯示與輸入。 |
 | `Program.Foreground.cs` | 前景視窗與程序判斷、全螢幕偵測、模式決定、游標跳躍。 |
 | `Program.Osk.cs` | 螢幕鍵盤偵測、游標減速、輸入法切換。 |
@@ -677,6 +736,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `Logic/DragLock.cs` | 拖曳鎖定的狀態:何時按住、何時放開滑鼠左鍵。 |
 | `Logic/QuickActionMenu.cs` | 快速鍵選單的導覽狀態與子選單路徑。 |
 | `Logic/LetterWheel.cs` | 字母輪:版面、方向判定與按鍵對應的字。 |
+| `Logic/ShortcutWheel.cs` | 快捷輪:格子的命名與標籤。 |
 | `Logic/TextTyping.cs` | `TypeText` 動作:文字轉成要送出的字元與按鍵。 |
 | `Logic/KeyCapture.cs` | 把錄製到的按鍵轉成設定用的按鍵名稱。 |
 | `Logic/StartupShortcut.cs` | 「登入時自動啟動」:啟動資料夾捷徑的建立、辨認與刪除。 |
@@ -701,6 +761,7 @@ ROG Ally / Ally X 在機身上有獨立的 **Library** 與 **Command Center** �
 | `UI/CursorJumpRingOverlay.cs` | 游標跳躍後收向游標的提示圈。 |
 | `UI/KeyCaptureDialog.cs` | 設定視窗的「錄製按鍵」對話框。 |
 | `UI/LetterWheelOverlay.cs` | 字母輪的畫面。 |
+| `UI/ShortcutWheelOverlay.cs` | 快捷輪的畫面。 |
 | `UI/CustomKeyboardOverlay.cs` | 自製的螢幕小鍵盤。 |
 | `%APPDATA%\JoyGlide\config.json` | 使用者設定檔。 |
 | `%APPDATA%\JoyGlide\config.learned.json` | 程式自動學到的數值(漂移補償、搖桿行程)。 |

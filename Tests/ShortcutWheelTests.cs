@@ -1,0 +1,147 @@
+using System.Linq;
+using JoyGlide;
+using Xunit;
+
+public class ShortcutWheelTests
+{
+    [Fact]
+    public void Key_NamesTheSectorAndTheDpadDirection()
+    {
+        Assert.Equal("Up:Up", ShortcutWheel.Key(0, 0));
+        Assert.Equal("Right:Left", ShortcutWheel.Key(2, 1));
+        Assert.Equal("UpLeft:Down", ShortcutWheel.Key(7, 3));
+        Assert.Equal("Center:Right", ShortcutWheel.Key(-1, 2));
+        Assert.Equal("RB+Up:Left", ShortcutWheel.Key(0, 1, rb: true));
+    }
+
+    [Theory]
+    [InlineData(0x0001, 0)]   // up
+    [InlineData(0x0004, 1)]   // left
+    [InlineData(0x0008, 2)]   // right
+    [InlineData(0x0002, 3)]   // down
+    [InlineData(0x0005, -1)]  // a diagonal is not a choice
+    [InlineData(0x0000, -1)]
+    public void Pad_AcceptsExactlyOneDirection(int dpad, int expected) =>
+        Assert.Equal(expected, ShortcutWheel.Pad((ushort)dpad));
+
+    [Theory]
+    [InlineData("Up:Left", true)]
+    [InlineData("Center:Down", true)]
+    [InlineData("RB+UpLeft:Up", true)]
+    [InlineData("RT+Up:Up", false)]
+    [InlineData("Up", false)]
+    [InlineData("North:Left", false)]
+    [InlineData("Up:LeftUp", false)]
+    public void IsKey_RejectsNamesThatAreNotCells(string key, bool expected) =>
+        Assert.Equal(expected, ShortcutWheel.IsKey(key));
+
+    [Fact]
+    public void ShortLabel_DropsTheKeyNamesInBrackets()
+    {
+        Assert.Equal("上一分頁", ShortcutWheel.ShortLabel(TestHelpers.Combo("上一分頁 (Ctrl+Shift+Tab)", "Ctrl", "Shift", "Tab")));
+        Assert.Equal("Alt+.", ShortcutWheel.ShortLabel(TestHelpers.Combo("Alt+.", "Alt", "OemPeriod")));
+        Assert.Equal("", ShortcutWheel.ShortLabel(new ButtonAction { Action = "None", Label = "x" }));
+        Assert.Equal("", ShortcutWheel.ShortLabel(null));
+    }
+
+    [Fact]
+    public void Resolver_AnAppCellReplacesTheGlobalOneAndNoneEmptiesIt()
+    {
+        var config = new AppConfig();
+        config.ShortcutWheel["Right:Up"] = TestHelpers.Key("F1");
+        config.ShortcutWheel["Right:Down"] = TestHelpers.Key("F2");
+        config.ProcessGroups["terminal"] = new() { "wezterm" };
+        config.AppSpecificShortcutWheel["terminal"] = new()
+        {
+            ["Right:Up"] = TestHelpers.Key("F3"),
+            ["Right:Down"] = new ButtonAction { Action = "None" },
+        };
+
+        var plain = new MappingResolver(config, "notepad");
+        Assert.Equal("F1", plain.Wheel(2, 0).action!.VirtualKey);
+        Assert.Null(plain.Wheel(2, 1).action);
+
+        var terminal = new MappingResolver(config, "wezterm");
+        Assert.Equal(("F3", true), (terminal.Wheel(2, 0).action!.VirtualKey, terminal.Wheel(2, 0).appSpecific));
+        Assert.Equal("None", terminal.Wheel(2, 3).action!.Action);
+    }
+
+    // AGENTS.md §4: what a block does to the left, its mirror does to the right.
+    [Theory]
+    [InlineData("Up:Left", "Ctrl+Shift+Tab", "Up:Right", "Ctrl+Tab")]
+    [InlineData("Right:Left", "Alt+Left", "Right:Right", "Alt+Right")]
+    public void ShippedWheel_PairsOppositesLeftAndRight(string left, string leftKeys, string right, string rightKeys)
+    {
+        var wheel = TestHelpers.LoadRepoConfig().ShortcutWheel;
+        Assert.Equal(leftKeys, string.Join("+", wheel[left].VirtualKeys));
+        Assert.Equal(rightKeys, string.Join("+", wheel[right].VirtualKeys));
+    }
+
+    [Fact]
+    public void ShippedWheel_PutsEachScreenCornerInTheBlockOfThatCorner()
+    {
+        var wheel = TestHelpers.LoadRepoConfig().ShortcutWheel;
+        Assert.Equal("CursorToTopLeft", wheel["UpLeft:Up"].Action);
+        Assert.Equal("CursorToTopRight", wheel["UpRight:Up"].Action);
+        Assert.Equal("CursorToBottomLeft", wheel["DownLeft:Down"].Action);
+        Assert.Equal("CursorToBottomRight", wheel["DownRight:Down"].Action);
+    }
+
+    // AGENTS.md §5: a shortcut that reaches beyond the program is never placed per app.
+    [Fact]
+    public void ShippedWheel_HasNoSystemShortcutInAnAppCell()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        Program.ParseConfigurationKeys(config);
+        Assert.All(config.AppSpecificShortcutWheel.Values, cells =>
+            Assert.All(cells.Values, cell => Assert.False(MappingPolicy.IsSystemShortcut(cell))));
+        Assert.All(config.ShortcutWheel.Keys, key => Assert.True(ShortcutWheel.IsKey(key)));
+    }
+
+    [Fact]
+    public void ShippedWheel_EveryCellNamesKeysTheParserKnows()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        Program.ParseConfigurationKeys(config);
+        var cells = config.ShortcutWheel.Concat(config.AppSpecificShortcutWheel.Values.SelectMany(app => app));
+        Assert.All(cells, cell =>
+        {
+            var action = cell.Value;
+            if (action.Action == "KeyPress") Assert.True(action.ParsedVirtualKey != 0, cell.Key);
+            if (action.Action == "ComboPress")
+                Assert.True(action.ParsedVirtualKeys.Count == action.VirtualKeys.Count && action.VirtualKeys.Count > 1, cell.Key);
+        });
+    }
+
+    [Fact]
+    public void ShippedWheel_TheRbPageHasTheTwelveFunctionKeysInOrderAcrossTheTop()
+    {
+        var wheel = TestHelpers.LoadRepoConfig().ShortcutWheel;
+        var keys = new[] { "UpLeft", "Up", "UpRight" }
+            .SelectMany(block => ShortcutWheel.Pads.Select(pad => wheel[$"RB+{block}:{pad}"].VirtualKey));
+        Assert.Equal(Enumerable.Range(1, 12).Select(n => $"F{n}"), keys);
+    }
+
+    // The user's terminals already send Alt+Q from LB+X; the wheel must not repeat it.
+    [Fact]
+    public void ShippedWheel_TerminalCellsAreOnlySeenInTerminals()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        Assert.Equal("Ctrl+C", string.Join("+", new MappingResolver(config, "wezterm").Wheel(5, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("Ctrl+Shift+T", string.Join("+", new MappingResolver(config, "chrome").Wheel(5, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(5, 0, rb: true).action!.Action);
+    }
+
+    [Fact]
+    public void Policy_RemovesAnAppCellThatCarriesASystemShortcut()
+    {
+        var config = new AppConfig();
+        config.AppSpecificShortcutWheel["chrome"] = new()
+        {
+            ["Up:Up"] = TestHelpers.Combo("switch", "Alt", "Tab"),
+            ["Up:Down"] = TestHelpers.Combo("close tab", "Ctrl", "W"),
+        };
+        MappingPolicy.Enforce(config);
+        Assert.Equal(new[] { "Up:Down" }, config.AppSpecificShortcutWheel["chrome"].Keys);
+    }
+}

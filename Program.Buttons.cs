@@ -45,6 +45,7 @@ namespace JoyGlide
             // and keeps any of them that is still held afterwards away from
             // the ordinary mappings until it is released.
             if (_letterWheelEngaged && LetterWheelAvailable) HandleLetterWheelButtons(wButtons, rtDown);
+            if (_shortcutWheelEngaged && ShortcutWheelAvailable) HandleShortcutWheelRb(wButtons);
             _lwLatched &= wButtons;
             if (!rtDown) _lwRtLatched = false;
 
@@ -67,7 +68,7 @@ namespace JoyGlide
                 ProcessButtonState(btnName, isPressed);
             }
 
-            ProcessDpad(wButtons, Environment.TickCount64);
+            ProcessDpadOrWheel(wButtons, Environment.TickCount64);
 
             // Only LT has a second zone. ZL uses hold time on digital controllers.
             ProcessButtonState("LT_Hard", _ltTrigger.IsHard(lt, light, _config.TriggerHardThreshold,
@@ -131,7 +132,8 @@ namespace JoyGlide
             bool leftOut = Math.Abs((int)lx) > dz || Math.Abs((int)ly) > dz;
             bool rightOut = Math.Abs((int)rx) > dz || Math.Abs((int)ry) > dz;
             bool stickGesture = (_config.EnableStickGestures && (leftOut || rightOut)) ||
-                                (_config.EnableLetterWheel && leftOut);
+                                (_config.EnableLetterWheel && leftOut) ||
+                                (_config.EnableShortcutWheel && rightOut);
             if (!stickGesture && nowMs - _lbPressTickMs < 300) return;
 
             _layer2Active = true;
@@ -185,6 +187,7 @@ namespace JoyGlide
                     CancelStickGestures();
                     HideStickGestureOverlay();
                     ResetLetterWheel();
+                    ResetShortcutWheel();
 
                     if (!wasLayer2 && !_lbComboTriggered && _lbPressStart != DateTime.MinValue)
                     {
@@ -327,6 +330,7 @@ namespace JoyGlide
             _layer2Active = false;
             Output.ReleaseLayer2();
             ResetLetterWheel();
+                    ResetShortcutWheel();
             if (hadLayer2)
             {
                 HideL2HintOverlay();

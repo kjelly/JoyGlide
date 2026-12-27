@@ -83,14 +83,42 @@ namespace JoyGlide
                 wheel.Items.Add(new("置中", "Y 空白 · X 退格 · B Esc · A Enter", false));
                 sections.Add(wheel);
             }
+            if (config.EnableShortcutWheel)
+            {
+                var wheel = new KeyOverviewSection("按住 LB＋右搖桿，再按十字鍵");
+                // One row per direction keeps the sheet within the overlay.
+                for (int page = 0; page < ShortcutWheel.PageCount; page++)
+                for (int s = -1; s < ShortcutWheel.Sectors.Length; s++)
+                {
+                    bool rb = page == 1;
+                    var cells = new List<string>();
+                    bool fromApp = false;
+                    for (int p = 0; p < ShortcutWheel.PadCount; p++)
+                    {
+                        var found = resolver.Wheel(s, p, rb);
+                        string label = ShortcutWheel.ShortLabel(found.action);
+                        if (label.Length == 0) continue;
+                        cells.Add(PadArrows[p] + label);
+                        fromApp |= found.appSpecific;
+                    }
+                    if (cells.Count > 0)
+                        wheel.Items.Add(new((rb ? "RB " : "") + (s < 0 ? "置中" : "推 " + SectorArrows[s]),
+                            string.Join("　", cells), fromApp));
+                }
+                AddIfAny(sections, wheel);
+            }
             if (config.EnableStickGestures)
             {
                 if (!config.EnableLetterWheel)
                     AddIfAny(sections, Gestures("按住 LB＋左搖桿", resolver, left: true));
-                AddIfAny(sections, Gestures("按住 LB＋右搖桿", resolver, left: false));
+                if (!config.EnableShortcutWheel)
+                    AddIfAny(sections, Gestures("按住 LB＋右搖桿", resolver, left: false));
             }
             return sections;
         }
+
+        private static readonly string[] SectorArrows = { "↑", "↗", "→", "↘", "↓", "↙", "←", "↖" };
+        private static readonly string[] PadArrows = { "↑", "←", "→", "↓" };
 
         private static KeyOverviewSection Gestures(string title, MappingResolver resolver, bool left)
         {

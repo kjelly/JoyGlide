@@ -180,6 +180,10 @@ namespace JoyGlide
                 foreach (var dirKvp in appKvp.Value)
                     ParseButtonAction(dirKvp.Value);
 
+            foreach (var cell in config.ShortcutWheel.Values) ParseButtonAction(cell);
+            foreach (var app in config.AppSpecificShortcutWheel.Values)
+                foreach (var cell in app.Values) ParseButtonAction(cell);
+
             // 7. Parse stick gesture sequence actions (multi-segment)
             foreach (var seq in config.LeftStickGestureSequences)
                 if (seq.Action != null) ParseButtonAction(seq.Action);

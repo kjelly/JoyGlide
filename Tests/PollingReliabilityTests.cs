@@ -49,6 +49,7 @@ public sealed class PollingReliabilityTests : IDisposable
         Program.ReleaseMappedButtons();
         Set("_lwLatched", (ushort)0);
         Set("_lwRtLatched", false);
+        Set("_swDpadLatched", false);
         Program.WheelCharSender = _charSender;
         Program.Buttons = _buttons;
         Program.Output = _output;
@@ -248,6 +249,135 @@ public sealed class PollingReliabilityTests : IDisposable
         Assert.Equal(HelperMode.Mouse, Program.ResolveForegroundMode("osk", true));
         Assert.Equal(HelperMode.Gamepad, Program.ResolveForegroundMode("osk", false));
         Assert.Equal(baseMode, Program.ResolveForegroundMode("editor", false));
+    }
+
+    private void StartShortcutWheel()
+    {
+        var config = new AppConfig
+        {
+            EnableButtonMappings = true, EnableShortcutWheel = true, EnableHaptics = false, DpadDebounceMs = 0,
+        };
+        config.Layer2Mappings["DPadLeft"] = TestHelpers.Combo("undo", "Ctrl", "Z");
+        config.ButtonMappings["DPadLeft"] = TestHelpers.Key("F9");
+        config.ShortcutWheel["Up:Left"] = TestHelpers.Combo("close tab", "Ctrl", "W");
+        config.ShortcutWheel["Up:Up"] = TestHelpers.Key("F2");
+        config.ShortcutWheel["RB+Up:Up"] = TestHelpers.Key("F6");
+        config.ButtonMappings["RB"] = new ButtonAction { Action = "MouseLeftClick" };
+        config.Layer2Mappings["RB"] = TestHelpers.Key("F8");
+        Program.ParseConfigurationKeys(config);
+        Program._config = config;
+        PressLb();
+        Set("_layer2Active", true);
+    }
+
+    [Fact]
+    public void ShortcutWheel_BeforeTheStickMoves_TheDpadIsPlainLayer2()
+    {
+        StartShortcutWheel();
+        Program.UpdateShortcutWheel(0, 0);
+        Program.ProcessButtons(0x0104, 0, 0);          // LB + D-pad left
+        Assert.Equal(new[] { "11+", "5A+" }, _events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_OnceTheStickMoves_TheDpadRunsTheCellOfThatDirection()
+    {
+        StartShortcutWheel();
+        Program.UpdateShortcutWheel(0, 32767);         // up
+        Program.ProcessButtons(0x0104, 0, 0);          // D-pad left: close tab, tapped
+        _scheduler.Flush();
+        // Like every Layer 2 combo, Ctrl stays down until LB is released.
+        Assert.Equal(new[] { "11+", "57+", "57-" }, _events);
+
+        // Held: nothing more. Pressed again: once more.
+        _events.Clear();
+        Program.ProcessButtons(0x0104, 0, 0);
+        Assert.Empty(_events);
+        Program.ProcessButtons(0x0100, 0, 0);
+        Program.ProcessButtons(0x0101, 0, 0);          // D-pad up: a plain key lets Ctrl go first
+        Assert.Equal(new[] { "11-", "71+", "71-" }, _events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_WithTheStickBackInTheCentre_TheDpadNeverReachesLayer2()
+    {
+        StartShortcutWheel();
+        Program.UpdateShortcutWheel(0, 32767);
+        Program.UpdateShortcutWheel(0, 0);
+        Program.ProcessButtons(0x0104, 0, 0);          // no centre cell: nothing, and no undo
+        Assert.Empty(_events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_ADiagonalOrADirectionAlreadyHeldRunsNothing()
+    {
+        StartShortcutWheel();
+        Program.ProcessButtons(0x0104, 0, 0);          // Layer 2 D-pad left held before the stick moves
+        _scheduler.Flush();
+        _events.Clear();
+        Program.UpdateShortcutWheel(0, 32767);
+        Program.ProcessButtons(0x0104, 0, 0);          // already held: the wheel runs nothing
+        Assert.Empty(_events);
+
+        _events.Clear();
+        Program.ProcessButtons(0x0100, 0, 0);
+        Program.ProcessButtons(0x0105, 0, 0);          // up + left together
+        Assert.Empty(_events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_ADirectionStillHeldWhenLbIsReleasedDoesNotFireItsOwnMapping()
+    {
+        StartShortcutWheel();
+        Program.UpdateShortcutWheel(0, 32767);
+        Program.ProcessButtons(0x0104, 0, 0);
+        _scheduler.Flush();
+        Program.ProcessButtonState("LB", false);
+        _events.Clear();
+
+        Program.ProcessButtons(0x0004, 0, 0);          // still held: not F9
+        Assert.Empty(_events);
+        Program.ProcessButtons(0, 0, 0);
+        Program.ProcessButtons(0x0004, 0, 0);
+        Assert.Equal(new[] { "78+" }, _events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_HoldingRbRunsTheSecondPageAndNeverClicks()
+    {
+        StartShortcutWheel();
+        Program.ProcessButtons(0x0300, 0, 0);          // before the stick moves: RB is its Layer 2 mapping
+        Assert.Equal(new[] { "77+" }, _events);
+        Program.ProcessButtons(0x0100, 0, 0);
+        _scheduler.Flush();
+        _events.Clear();
+
+        Program.UpdateShortcutWheel(0, 32767);
+        Program.ProcessButtons(0x0300, 0, 0);          // RB: the second page, nothing sent
+        Assert.Empty(_events);
+        Program.ProcessButtons(0x0301, 0, 0);          // RB + D-pad up
+        Assert.Equal(new[] { "75+", "75-" }, _events);
+
+        // RB still held when LB is released: no left click until it is pressed again.
+        _events.Clear();
+        Program.ProcessButtons(0x0200, 0, 0);
+        Assert.Empty(_events);
+        Program.ProcessButtons(0, 0, 0);
+        Program.ProcessButtons(0x0200, 0, 0);
+        Assert.Equal(new[] { $"mouse:{InputSimulator.MOUSEEVENTF_LEFTDOWN}" }, _events);
+    }
+
+    [Fact]
+    public void Wheels_OnlyTheFirstStickToMoveOpensItsWheel()
+    {
+        StartShortcutWheel();
+        Program._config.EnableLetterWheel = true;
+        Program.UpdateLetterWheel(0, 32767);
+        Program.UpdateShortcutWheel(0, 32767);
+        Assert.True(Program._letterWheelEngaged);
+        Assert.False(Program._shortcutWheelEngaged);
+        Program.ProcessButtons(0x0104, 0, 0);          // the D-pad is still Layer 2
+        Assert.Contains("5A+", _events);
     }
 
     private void StartLetterWheel()
