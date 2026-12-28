@@ -8,8 +8,9 @@ namespace JoyGlide
     /// <summary>
     /// The shortcut wheel shown while LB is held and the right stick is in
     /// use: a 3×3 grid whose outer eight blocks are the stick directions. Each
-    /// block lists its four shortcuts where the D-pad direction that runs them
-    /// sits. Clicks pass through it and it never takes focus.
+    /// block lists its shortcuts where the D-pad direction that runs them
+    /// sits: four in a cross, or eight around the title when the block uses
+    /// the diagonals. Clicks pass through it and it never takes focus.
     /// </summary>
     public class ShortcutWheelOverlay : OverlayForm
     {
@@ -27,7 +28,10 @@ namespace JoyGlide
         {
             new(1, 0), new(2, 0), new(2, 1), new(2, 2), new(1, 2), new(0, 2), new(0, 1), new(0, 0),
         };
-        private static readonly string[] PadArrows = { "▲", "◀", "▶", "▼" };
+        private static readonly string[] PadArrows = { "▲", "◀", "▶", "▼", "↖", "↗", "↙", "↘" };
+        // Where each pad sits in a block: column and row, 0 to 2.
+        private static readonly int[] PadColumns = { 1, 0, 2, 1, 0, 2, 0, 2 };
+        private static readonly int[] PadRows = { 0, 1, 1, 2, 0, 0, 2, 2 };
 
         private readonly string[] _labels;
         private readonly System.Windows.Forms.Timer _flashTimer = new() { Interval = FlashMs };
@@ -36,7 +40,7 @@ namespace JoyGlide
         private int _firedPad = -1;
         private bool _rbPage;
 
-        /// <param name="labels">Per page, per sector then the centre: four labels in
+        /// <param name="labels">Per page, per sector then the centre: one label per pad in
         /// <see cref="ShortcutWheel.Pads"/> order and the block's title.</param>
         public ShortcutWheelOverlay(string[] labels)
         {
@@ -128,7 +132,7 @@ namespace JoyGlide
             using var lit = new SolidBrush(Color.FromArgb(0, 190, 255));
             using var footFmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             float footTop = Height - FooterHeight - 2;
-            g.DrawString("右搖桿選一格　▲◀▶▼ 十字鍵執行", font, foot,
+            g.DrawString("右搖桿選一格　十字鍵執行（可斜按）", font, foot,
                 new RectangleF(0, footTop, Width * 0.5f, FooterHeight), footFmt);
             g.DrawString("第 1 頁", _rbPage ? font : bold, _rbPage ? foot : lit,
                 new RectangleF(Width * 0.5f, footTop, Width * 0.2f, FooterHeight), footFmt);
@@ -147,31 +151,51 @@ namespace JoyGlide
             g.FillRectangle(fill, bounds);
             g.DrawRectangle(edge, bounds);
 
-            // The block's name, top left, so a glance tells what the block is for.
+            bool grid = false;
+            for (int p = ShortcutWheel.StraightPadCount; p < ShortcutWheel.PadCount; p++)
+                grid |= Label(sector, p).Length > 0;
+
+            // The block's name: top left, or in the middle of a block that
+            // uses the diagonals, where no D-pad direction points.
             string title = Label(sector, ShortcutWheel.PadCount);
             if (title.Length > 0)
             {
                 using var titleFont = new Font("Microsoft JhengHei UI", 9F, FontStyle.Bold);
                 using var titleBrush = new SolidBrush(active ? Color.FromArgb(120, 210, 255) : Color.FromArgb(0, 150, 215));
-                g.DrawString(title, titleFont, titleBrush, bounds.Left + 7, bounds.Top + 3);
+                if (grid)
+                {
+                    using var centred = new StringFormat(StringFormatFlags.NoWrap)
+                    {
+                        Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
+                        Trimming = StringTrimming.EllipsisCharacter,
+                    };
+                    g.DrawString(title, titleFont, titleBrush, GridCell(bounds, 1, 1), centred);
+                }
+                else g.DrawString(title, titleFont, titleBrush, bounds.Left + 7, bounds.Top + 3);
             }
 
-            int top = bounds.Top + TitleHeight - 6;
-            int mid = top + (bounds.Bottom - 2 - top - RowHeight) / 2;
-            int half = bounds.Width / 2;
-            var cells = new[]
+            Rectangle[] cells;
+            if (grid)
             {
-                new Rectangle(bounds.Left + 6, top, bounds.Width - 12, RowHeight),                   // up
-                new Rectangle(bounds.Left + 6, mid, half - 9, RowHeight),                            // left
-                new Rectangle(bounds.Left + half + 3, mid, half - 9, RowHeight),                     // right
-                new Rectangle(bounds.Left + 6, bounds.Bottom - RowHeight - 2, bounds.Width - 12, RowHeight), // down
-            };
-            var align = new[]
+                cells = new Rectangle[ShortcutWheel.PadCount];
+                for (int p = 0; p < cells.Length; p++) cells[p] = GridCell(bounds, PadColumns[p], PadRows[p]);
+            }
+            else
             {
-                StringAlignment.Center, StringAlignment.Near, StringAlignment.Far, StringAlignment.Center,
-            };
+                int top = bounds.Top + TitleHeight - 6;
+                int mid = top + (bounds.Bottom - 2 - top - RowHeight) / 2;
+                int half = bounds.Width / 2;
+                cells = new[]
+                {
+                    new Rectangle(bounds.Left + 6, top, bounds.Width - 12, RowHeight),                   // up
+                    new Rectangle(bounds.Left + 6, mid, half - 9, RowHeight),                            // left
+                    new Rectangle(bounds.Left + half + 3, mid, half - 9, RowHeight),                     // right
+                    new Rectangle(bounds.Left + 6, bounds.Bottom - RowHeight - 2, bounds.Width - 12, RowHeight), // down
+                };
+            }
 
-            for (int p = 0; p < ShortcutWheel.PadCount; p++)
+            using var small = new Font("Microsoft JhengHei UI", 9F, active ? FontStyle.Bold : FontStyle.Regular);
+            for (int p = 0; p < cells.Length; p++)
             {
                 string label = Label(sector, p);
                 if (label.Length == 0) continue;
@@ -183,16 +207,26 @@ namespace JoyGlide
                 }
 
                 // The arrow sits on the outer side, where the D-pad direction points.
-                string text = p == 2 ? $"{label} {PadArrows[p]}" : $"{PadArrows[p]} {label}";
+                bool rightSide = PadColumns[p] == 2;
+                string text = rightSide ? $"{label} {PadArrows[p]}" : $"{PadArrows[p]} {label}";
                 using var brush = new SolidBrush(fired ? Color.White
                     : active ? Color.White : Color.FromArgb(190, 195, 215));
                 using var fmt = new StringFormat(StringFormatFlags.NoWrap)
                 {
-                    Alignment = align[p], LineAlignment = StringAlignment.Center,
+                    Alignment = PadColumns[p] == 0 ? StringAlignment.Near
+                        : rightSide ? StringAlignment.Far : StringAlignment.Center,
+                    LineAlignment = StringAlignment.Center,
                     Trimming = StringTrimming.EllipsisCharacter,
                 };
-                g.DrawString(text, active ? bold : font, brush, cells[p], fmt);
+                g.DrawString(text, grid ? small : active ? bold : font, brush, cells[p], fmt);
             }
+        }
+
+        /// <summary>One of the nine cells of a block that uses the diagonals.</summary>
+        private static Rectangle GridCell(Rectangle bounds, int column, int row)
+        {
+            int width = (bounds.Width - 8) / 3, height = (bounds.Height - 6) / 3;
+            return new Rectangle(bounds.Left + 4 + column * width, bounds.Top + 3 + row * height, width, height);
         }
     }
 }

@@ -119,7 +119,7 @@ namespace JoyGlide
         }
 
         private static readonly string[] SectorArrows = { "↑", "↗", "→", "↘", "↓", "↙", "←", "↖" };
-        private static readonly string[] PadArrows = { "↑", "←", "→", "↓" };
+        private static readonly string[] PadArrows = { "↑", "←", "→", "↓", "↖", "↗", "↙", "↘" };
 
         private static KeyOverviewSection Gestures(string title, MappingResolver resolver, bool left)
         {

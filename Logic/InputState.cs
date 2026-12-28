@@ -27,9 +27,16 @@ internal sealed class InputState
         return true;
     }
 
-    internal ushort UpdateDpad(ushort buttons, long now, int debounceMs)
+    /// <param name="lockCardinal">False for the shortcut wheel, which decides
+    /// itself whether a second direction turns a press into a diagonal.</param>
+    internal ushort UpdateDpad(ushort buttons, long now, int debounceMs, bool lockCardinal = true)
     {
         ushort direction = _dpad.Update(buttons, now, debounceMs);
+        if (!lockCardinal)
+        {
+            _lockedDirection = 0;
+            return direction;
+        }
         // Keep the first cardinal while it is still held, ignoring thumb
         // wobble. A diagonal pressed directly from neutral remains eligible.
         if ((_lockedDirection & direction) != 0) return _lockedDirection;

@@ -15,7 +15,12 @@ namespace JoyGlide
 
         private static int _swSector = -1;
         private static bool _swDpadTaken;
-        private static ushort _swPrevDpad;
+        // One press of the D-pad: whether it began before the wheel took the
+        // D-pad, the direction it stands for so far, and whether it has run.
+        private static bool _swDpadStale;
+        private static ushort _swDpadPeak;
+        private static bool _swDpadFired;
+        private static long _swDpadPressTick;
         // D-pad still held from a wheel session: kept away from the ordinary
         // mappings until it is physically released.
         private static bool _swDpadLatched;
@@ -60,7 +65,7 @@ namespace JoyGlide
 
         /// <summary>
         /// What the overlay shows for the foreground program: per page, eight
-        /// sectors then the centre, each as four cell labels and the block's title.
+        /// sectors then the centre, each as eight cell labels and the block's title.
         /// </summary>
         private static string[] ShortcutWheelLabels()
         {
@@ -100,29 +105,59 @@ namespace JoyGlide
             PushShortcutWheelState(-1);
         }
 
-        /// <summary>The D-pad while the wheel is engaged: one press runs one shortcut.</summary>
+        /// <summary>
+        /// The D-pad while the wheel is engaged: one press runs one shortcut.
+        /// A block with only straight cells runs on the press. A block with a
+        /// diagonal cell waits for the release, because the two contacts of a
+        /// diagonal never close at the same instant and the first one alone
+        /// would run its neighbour.
+        /// </summary>
         private static void HandleShortcutWheelDpad(ushort wButtons, long now)
         {
-            ushort dpad = Buttons.UpdateDpad(wButtons, now, _config.DpadDebounceMs);
+            ushort dpad = Buttons.UpdateDpad(wButtons, now, _config.DpadDebounceMs, lockCardinal: false);
             if (!_swDpadTaken)
             {
                 // Let go of whatever the D-pad was doing in Layer 2, and do
                 // not run a shortcut with a direction that was already held.
                 _swDpadTaken = true;
-                _swPrevDpad = 0;
-                foreach (var (name, mask) in DpadMappings)
-                    if (ReleaseForWheel(name)) _swPrevDpad |= mask;
+                _swDpadStale = false;
+                _swDpadPeak = 0;
+                _swDpadFired = false;
+                foreach (var (name, _) in DpadMappings)
+                    if (ReleaseForWheel(name)) _swDpadStale = true;
             }
 
             _swDpadLatched = dpad != 0;
-            bool pressed = (dpad & ~_swPrevDpad) != 0;
-            _swPrevDpad = dpad;
-            if (!pressed) return;
+            if (dpad == 0)
+            {
+                ushort peak = _swDpadPeak;
+                bool run = peak != 0 && !_swDpadFired && !_swDpadStale;
+                _swDpadStale = false;
+                _swDpadPeak = 0;
+                _swDpadFired = false;
+                if (run) RunShortcutWheelCell(ShortcutWheel.Pad(peak));
+                return;
+            }
+            if (_swDpadStale || _swDpadFired) return;
 
-            // A diagonal is two directions at once: too ambiguous to act on.
-            int pad = ShortcutWheel.Pad(dpad);
+            // A second direction soon after the first is a diagonal pressed
+            // unevenly. Later it is the thumb wobbling on a held direction.
+            if (_swDpadPeak == 0) _swDpadPressTick = now;
+            if (_swDpadPeak == 0 || now - _swDpadPressTick <= ShortcutWheel.DiagonalWindowMs)
+                _swDpadPeak = ShortcutWheel.Peak(_swDpadPeak, dpad);
+            int pad = ShortcutWheel.Pad(_swDpadPeak);
+            if (pad < 0 || pad >= ShortcutWheel.StraightPadCount) return;
+
+            var resolver = new MappingResolver(_config, GetActiveProcessName());
+            for (int p = ShortcutWheel.StraightPadCount; p < ShortcutWheel.PadCount; p++)
+                if (ShortcutWheel.ShortLabel(resolver.Wheel(_swSector, p, _swPage).action).Length > 0) return;
+            _swDpadFired = true;
+            RunShortcutWheelCell(pad);
+        }
+
+        private static void RunShortcutWheelCell(int pad)
+        {
             if (pad < 0) return;
-
             var action = new MappingResolver(_config, GetActiveProcessName()).Wheel(_swSector, pad, _swPage).action;
             string key = ShortcutWheel.Key(_swSector, pad, _swPage);
             if (action == null || action.Action.Equals("None", StringComparison.OrdinalIgnoreCase))
@@ -174,7 +209,9 @@ namespace JoyGlide
             _swRbTaken = false;
             _swPage = false;
             _swSector = -1;
-            _swPrevDpad = 0;
+            _swDpadStale = false;
+            _swDpadPeak = 0;
+            _swDpadFired = false;
             if (!wasEngaged) return;
             Log("[ShortcutWheel] Released");
             HideShortcutWheelOverlay();

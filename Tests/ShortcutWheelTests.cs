@@ -19,15 +19,32 @@ public class ShortcutWheelTests
     [InlineData(0x0004, 1)]   // left
     [InlineData(0x0008, 2)]   // right
     [InlineData(0x0002, 3)]   // down
-    [InlineData(0x0005, -1)]  // a diagonal is not a choice
+    [InlineData(0x0005, 4)]   // up + left
+    [InlineData(0x0009, 5)]   // up + right
+    [InlineData(0x0006, 6)]   // down + left
+    [InlineData(0x000A, 7)]   // down + right
+    [InlineData(0x0003, -1)]  // opposites are not a direction
+    [InlineData(0x000D, -1)]
     [InlineData(0x0000, -1)]
-    public void Pad_AcceptsExactlyOneDirection(int dpad, int expected) =>
+    public void Pad_AcceptsOneDirectionOrADiagonal(int dpad, int expected) =>
         Assert.Equal(expected, ShortcutWheel.Pad((ushort)dpad));
+
+    // However the two contacts of a diagonal close and open, the press means the diagonal.
+    [Theory]
+    [InlineData(0x0, 0x1, 0x1)]   // first contact
+    [InlineData(0x1, 0x5, 0x5)]   // the second one makes it a diagonal
+    [InlineData(0x5, 0x4, 0x5)]   // one lifts first: still the diagonal
+    [InlineData(0x5, 0x9, 0x5)]   // rolled on to the next diagonal: the first one stands
+    [InlineData(0x1, 0x3, 0x1)]   // an impossible state changes nothing
+    public void Peak_KeepsTheDiagonalOnceSeen(int peak, int dpad, int expected) =>
+        Assert.Equal(expected, ShortcutWheel.Peak((ushort)peak, (ushort)dpad));
 
     [Theory]
     [InlineData("Up:Left", true)]
     [InlineData("Center:Down", true)]
     [InlineData("RB+UpLeft:Up", true)]
+    [InlineData("Up:UpLeft", true)]
+    [InlineData("UpLeft:DownRight", true)]
     [InlineData("RT+Up:Up", false)]
     [InlineData("Up", false)]
     [InlineData("North:Left", false)]
@@ -78,13 +95,15 @@ public class ShortcutWheelTests
     }
 
     [Fact]
-    public void ShippedWheel_PutsEachScreenCornerInTheBlockOfThatCorner()
+    public void ShippedWheel_PutsEveryCursorJumpInOneBlockWithEachCornerOnItsDiagonal()
     {
         var wheel = TestHelpers.LoadRepoConfig().ShortcutWheel;
-        Assert.Equal("CursorToTopLeft", wheel["UpLeft:Up"].Action);
-        Assert.Equal("CursorToTopRight", wheel["UpRight:Up"].Action);
-        Assert.Equal("CursorToBottomLeft", wheel["DownLeft:Down"].Action);
-        Assert.Equal("CursorToBottomRight", wheel["DownRight:Down"].Action);
+        Assert.Equal("CursorToTopLeft", wheel["UpLeft:UpLeft"].Action);
+        Assert.Equal("CursorToTopRight", wheel["UpLeft:UpRight"].Action);
+        Assert.Equal("CursorToBottomLeft", wheel["UpLeft:DownLeft"].Action);
+        Assert.Equal("CursorToBottomRight", wheel["UpLeft:DownRight"].Action);
+        Assert.Equal("CursorToWindowCenter", wheel["UpLeft:Up"].Action);
+        Assert.DoesNotContain(wheel, cell => cell.Value.Action.StartsWith("CursorTo") && !cell.Key.StartsWith("UpLeft:"));
     }
 
     // AGENTS.md §5: a shortcut that reaches beyond the program is never placed per app.
@@ -118,7 +137,7 @@ public class ShortcutWheelTests
     {
         var wheel = TestHelpers.LoadRepoConfig().ShortcutWheel;
         var keys = new[] { "UpLeft", "Up", "UpRight" }
-            .SelectMany(block => ShortcutWheel.Pads.Select(pad => wheel[$"RB+{block}:{pad}"].VirtualKey));
+            .SelectMany(block => ShortcutWheel.Pads.Take(ShortcutWheel.StraightPadCount).Select(pad => wheel[$"RB+{block}:{pad}"].VirtualKey));
         Assert.Equal(Enumerable.Range(1, 12).Select(n => $"F{n}"), keys);
     }
 
@@ -135,22 +154,16 @@ public class ShortcutWheelTests
     }
 
     // Blocks whose keys are the same in every program are never placed per
-    // app, so they stay where they are whatever has the focus. The one
-    // exception: terminals have no start or end of file, and put copy and
-    // paste there; Home and End stay.
+    // app, so they stay where they are whatever has the focus.
     [Fact]
     public void ShippedWheel_AppCellsStayInTheBlocksThatVaryByApp()
     {
         var config = TestHelpers.LoadRepoConfig();
-        var varying = new[] { "Up", "Right", "Down", "RB+Down", "RB+DownRight" };
-        var exceptions = new[] { "terminal/RB+Right:Up", "terminal/RB+Right:Down", "tabby/RB+Right:Down" };
+        var varying = new[] { "Up", "Right", "Down", "UpRight", "DownLeft", "DownRight", "RB+Down", "RB+DownRight" };
         var cells = config.AppSpecificShortcutWheel.SelectMany(app => app.Value.Keys.Select(key => (app: app.Key, key)));
-        Assert.All(cells, cell => Assert.True(
-            varying.Contains(cell.key[..cell.key.IndexOf(':')]) || exceptions.Contains($"{cell.app}/{cell.key}"),
-            $"{cell.app}/{cell.key}"));
-        var titles = config.AppSpecificShortcutWheelTitles.SelectMany(app => app.Value.Keys.Select(key => $"{app.Key}/{key}"));
-        Assert.All(titles, title => Assert.True(
-            varying.Contains(title[(title.IndexOf('/') + 1)..]) || title == "terminal/RB+Right", title));
+        Assert.All(cells, cell => Assert.True(varying.Contains(cell.key[..cell.key.IndexOf(':')]), $"{cell.app}/{cell.key}"));
+        var titles = config.AppSpecificShortcutWheelTitles.SelectMany(app => app.Value.Keys.Select(key => (app: app.Key, key)));
+        Assert.All(titles, title => Assert.True(varying.Contains(title.key), $"{title.app}/{title.key}"));
     }
 
     // Moving by a word and deleting a word sit in one block in every program.
@@ -176,12 +189,12 @@ public class ShortcutWheelTests
         MappingPolicy.Enforce(config);
         Program.ParseConfigurationKeys(config);
         var terminal = new MappingResolver(config, "windowsterminal");
-        Assert.Equal("tmux 指令", terminal.WheelTitle(3, rb: true));
-        var action = terminal.Wheel(3, pad, rb: true).action!;
+        Assert.Equal("tmux 指令", terminal.WheelTitle(5));
+        var action = terminal.Wheel(5, pad).action!;
         Assert.Equal("TmuxCommand", action.Action);
         Assert.Equal((ushort)command, action.ParsedVirtualKey);
-        Assert.False(terminal.Wheel(5, pad).appSpecific);   // the lower-left corner stays the cursor's
-        Assert.False(new MappingResolver(config, "notepad").Wheel(3, pad, rb: true).appSpecific);
+        Assert.False(terminal.Wheel(5, pad, rb: true).appSpecific);
+        Assert.Null(new MappingResolver(config, "chrome").Wheel(5, pad).action);
 
         var events = new List<string>();
         using var keys = new KeyTapScheduler((key, _, up) => events.Add($"{key:X2}{(up ? "-" : "+")}"), () => 0, false);

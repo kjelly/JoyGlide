@@ -963,7 +963,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "Left:Left": {
+    "UpLeft:Up": {
       "Action": "CursorToWindowCenter",
       "VirtualKey": "",
       "VirtualKeys": [],
@@ -1002,7 +1002,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "UpLeft:Up": {
+    "UpLeft:UpLeft": {
       "Action": "CursorToTopLeft",
       "VirtualKey": "",
       "VirtualKeys": [],
@@ -1013,18 +1013,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "UpRight:Up": {
-      "Action": "CursorToTopRight",
-      "VirtualKey": "",
-      "VirtualKeys": [],
-      "IsExtended": false,
-      "Turbo": false,
-      "Label": "右上角",
-      "Path": "",
-      "Arguments": "",
-      "DoubleTapAction": null
-    },
-    "DownLeft:Down": {
+    "UpLeft:DownLeft": {
       "Action": "CursorToBottomLeft",
       "VirtualKey": "",
       "VirtualKeys": [],
@@ -1035,7 +1024,18 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "DownRight:Down": {
+    "UpLeft:UpRight": {
+      "Action": "CursorToTopRight",
+      "VirtualKey": "",
+      "VirtualKeys": [],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "右上角",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "UpLeft:DownRight": {
       "Action": "CursorToBottomRight",
       "VirtualKey": "",
       "VirtualKeys": [],
@@ -1564,22 +1564,26 @@
   },
   "AppSpecificShortcutWheel": {
     "terminal": {
-      "RB+DownRight:Up": {
+      "RB+DownRight:Right": {
+        "Action": "None",
+        "Label": "None"
+      },
+      "DownLeft:Up": {
         "Action": "TmuxCommand",
         "VirtualKey": "C",
         "Label": "新增視窗 (Ctrl+B → c)"
       },
-      "RB+DownRight:Left": {
+      "DownLeft:Left": {
         "Action": "TmuxCommand",
         "VirtualKey": "P",
         "Label": "上一個視窗 (Ctrl+B → p)"
       },
-      "RB+DownRight:Right": {
+      "DownLeft:Right": {
         "Action": "TmuxCommand",
         "VirtualKey": "N",
         "Label": "下一個視窗 (Ctrl+B → n)"
       },
-      "RB+DownRight:Down": {
+      "DownLeft:Down": {
         "Action": "TmuxCommand",
         "VirtualKey": "X",
         "Label": "關閉窗格 (Ctrl+B → x)"
@@ -1749,7 +1753,7 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "RB+Right:Up": {
+      "DownRight:Up": {
         "Action": "ComboPress",
         "VirtualKey": "",
         "VirtualKeys": [
@@ -1764,7 +1768,7 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "RB+Right:Down": {
+      "DownRight:Down": {
         "Action": "ComboPress",
         "VirtualKey": "",
         "VirtualKeys": [
@@ -1881,7 +1885,7 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "RB+Right:Down": {
+      "DownRight:Down": {
         "Action": "None",
         "VirtualKey": "",
         "VirtualKeys": [],
@@ -1900,9 +1904,6 @@
     "Down": "檔案",
     "Left": "檢視",
     "UpLeft": "游標",
-    "UpRight": "游標",
-    "DownLeft": "游標",
-    "DownRight": "游標",
     "RB+UpLeft": "F1–F4",
     "RB+Up": "F5–F8",
     "RB+UpRight": "F9–F12",
@@ -1919,9 +1920,9 @@
       "Up": "tmux 視窗",
       "Right": "窗格與選單",
       "Down": "指令",
-      "RB+Right": "行與剪貼",
-      "RB+Down": "指令列",
-      "RB+DownRight": "tmux 指令"
+      "DownLeft": "tmux 指令",
+      "DownRight": "剪貼",
+      "RB+Down": "指令列"
     }
   },
   "GestureStartThreshold": 20000,

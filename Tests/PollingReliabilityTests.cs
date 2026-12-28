@@ -325,6 +325,62 @@ public sealed class PollingReliabilityTests : IDisposable
         Assert.Empty(_events);
     }
 
+    // A block with a diagonal cell: right stick pushed right.
+    private void StartDiagonalBlock()
+    {
+        StartShortcutWheel();
+        Program._config.ShortcutWheel["Right:Up"] = TestHelpers.Key("F3");
+        Program._config.ShortcutWheel["Right:UpLeft"] = TestHelpers.Key("F4");
+        Program.ParseConfigurationKeys(Program._config);
+        Program.UpdateShortcutWheel(32767, 0);
+    }
+
+    [Fact]
+    public void ShortcutWheel_ADiagonalRunsItsCellOnReleaseAndNeverItsNeighbours()
+    {
+        StartDiagonalBlock();
+        Program.ProcessButtons(0x0101, 0, 0);          // up closes first
+        Program.ProcessButtons(0x0105, 0, 0);          // then left: up + left
+        Program.ProcessButtons(0x0104, 0, 0);          // up lifts first
+        Assert.Empty(_events);
+        Program.ProcessButtons(0x0100, 0, 0);          // released: the diagonal, once
+        Assert.Equal(new[] { "73+", "73-" }, _events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_InABlockWithADiagonal_AStraightPressAlsoWaitsForTheRelease()
+    {
+        StartDiagonalBlock();
+        Program.ProcessButtons(0x0101, 0, 0);
+        Assert.Empty(_events);
+        Program.ProcessButtons(0x0100, 0, 0);
+        Assert.Equal(new[] { "72+", "72-" }, _events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_ADiagonalStillHeldWhenLbIsReleasedRunsNothing()
+    {
+        StartDiagonalBlock();
+        Program.ProcessButtons(0x0105, 0, 0);
+        Program.ProcessButtonState("LB", false);
+        Program.ProcessButtons(0x0005, 0, 0);
+        Program.ProcessButtons(0, 0, 0);
+        Assert.Empty(_events);
+    }
+
+    [Fact]
+    public void ShortcutWheel_InABlockWithoutDiagonals_RollingOnToADiagonalRunsNothingMore()
+    {
+        StartShortcutWheel();
+        Program.UpdateShortcutWheel(0, 32767);
+        Program.ProcessButtons(0x0101, 0, 0);          // up: F2, on the press
+        Assert.Equal(new[] { "71+", "71-" }, _events);
+        Program.ProcessButtons(0x0105, 0, 0);
+        Program.ProcessButtons(0x0104, 0, 0);
+        Program.ProcessButtons(0x0100, 0, 0);
+        Assert.Equal(new[] { "71+", "71-" }, _events);
+    }
+
     [Fact]
     public void ShortcutWheel_ADirectionStillHeldWhenLbIsReleasedDoesNotFireItsOwnMapping()
     {
