@@ -128,10 +128,41 @@ public class ShortcutWheelTests
     {
         var config = TestHelpers.LoadRepoConfig();
         Assert.Equal("Ctrl+C", string.Join("+", new MappingResolver(config, "wezterm").Wheel(4, 0, rb: true).action!.VirtualKeys));
-        Assert.Equal("Ctrl+A", string.Join("+", new MappingResolver(config, "chrome").Wheel(4, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("Ctrl+Delete", string.Join("+", new MappingResolver(config, "chrome").Wheel(4, 0, rb: true).action!.VirtualKeys));
         Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(4, 0, rb: true).action!.Action);
         Assert.Equal("指令列", new MappingResolver(config, "wezterm").WheelTitle(4, rb: true));
-        Assert.Equal("其他", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
+        Assert.Equal("文字", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
+    }
+
+    // Blocks whose keys are the same in every program are never placed per
+    // app, so they stay where they are whatever has the focus. The one
+    // exception: terminals have no start or end of file, and put copy and
+    // paste there; Home and End stay.
+    [Fact]
+    public void ShippedWheel_AppCellsStayInTheBlocksThatVaryByApp()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        var varying = new[] { "Up", "Right", "Down", "RB+Down", "RB+DownRight" };
+        var exceptions = new[] { "terminal/RB+Right:Up", "terminal/RB+Right:Down", "tabby/RB+Right:Down" };
+        var cells = config.AppSpecificShortcutWheel.SelectMany(app => app.Value.Keys.Select(key => (app: app.Key, key)));
+        Assert.All(cells, cell => Assert.True(
+            varying.Contains(cell.key[..cell.key.IndexOf(':')]) || exceptions.Contains($"{cell.app}/{cell.key}"),
+            $"{cell.app}/{cell.key}"));
+        var titles = config.AppSpecificShortcutWheelTitles.SelectMany(app => app.Value.Keys.Select(key => $"{app.Key}/{key}"));
+        Assert.All(titles, title => Assert.True(
+            varying.Contains(title[(title.IndexOf('/') + 1)..]) || title == "terminal/RB+Right", title));
+    }
+
+    // Moving by a word and deleting a word sit in one block in every program.
+    [Fact]
+    public void ShippedWheel_WordKeysShareOneBlockInEveryProgram()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        string Keys(string process, int pad) =>
+            string.Join("+", new MappingResolver(config, process).Wheel(4, pad, rb: true).action!.VirtualKeys);
+        Assert.Equal(("Ctrl+Left", "Ctrl+Right"), (Keys("notepad", 1), Keys("notepad", 2)));
+        Assert.Equal(("Ctrl+Left", "Ctrl+Right"), (Keys("chrome", 1), Keys("chrome", 2)));
+        Assert.Equal(("Alt+B", "Alt+F"), (Keys("wezterm", 1), Keys("wezterm", 2)));
     }
 
     [Theory]
@@ -139,18 +170,18 @@ public class ShortcutWheelTests
     [InlineData(1, 'P')]
     [InlineData(2, 'N')]
     [InlineData(3, 'X')]
-    public void TerminalDownLeft_ReleasesPrefixBeforeCommand(int pad, char command)
+    public void TerminalTmuxBlock_ReleasesPrefixBeforeCommand(int pad, char command)
     {
         var config = TestHelpers.LoadRepoConfig();
         MappingPolicy.Enforce(config);
         Program.ParseConfigurationKeys(config);
         var terminal = new MappingResolver(config, "windowsterminal");
-        Assert.Equal("tmux 指令", terminal.WheelTitle(5));
-        var action = terminal.Wheel(5, pad).action!;
+        Assert.Equal("tmux 指令", terminal.WheelTitle(3, rb: true));
+        var action = terminal.Wheel(3, pad, rb: true).action!;
         Assert.Equal("TmuxCommand", action.Action);
         Assert.Equal((ushort)command, action.ParsedVirtualKey);
-        Assert.False(terminal.Wheel(5, pad, rb: true).appSpecific);
-        Assert.False(new MappingResolver(config, "chrome").Wheel(5, pad).appSpecific);
+        Assert.False(terminal.Wheel(5, pad).appSpecific);   // the lower-left corner stays the cursor's
+        Assert.False(new MappingResolver(config, "notepad").Wheel(3, pad, rb: true).appSpecific);
 
         var events = new List<string>();
         using var keys = new KeyTapScheduler((key, _, up) => events.Add($"{key:X2}{(up ? "-" : "+")}"), () => 0, false);

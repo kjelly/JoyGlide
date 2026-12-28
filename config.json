@@ -1277,6 +1277,62 @@
       "VirtualKey": "",
       "VirtualKeys": [
         "Ctrl",
+        "Delete"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "刪除後一個字 (Ctrl+Delete)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Down:Left": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Ctrl",
+        "Left"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "上一個字 (Ctrl+←)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Down:Right": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Ctrl",
+        "Right"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "下一個字 (Ctrl+→)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+Down:Down": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Ctrl",
+        "Backspace"
+      ],
+      "IsExtended": false,
+      "Turbo": false,
+      "Label": "刪除前一個字 (Ctrl+Backspace)",
+      "Path": "",
+      "Arguments": "",
+      "DoubleTapAction": null
+    },
+    "RB+DownRight:Up": {
+      "Action": "ComboPress",
+      "VirtualKey": "",
+      "VirtualKeys": [
+        "Ctrl",
         "A"
       ],
       "IsExtended": false,
@@ -1286,7 +1342,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+Down:Left": {
+    "RB+DownRight:Left": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
@@ -1300,7 +1356,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+Down:Right": {
+    "RB+DownRight:Right": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
@@ -1314,7 +1370,7 @@
       "Arguments": "",
       "DoubleTapAction": null
     },
-    "RB+Down:Down": {
+    "RB+DownRight:Down": {
       "Action": "ComboPress",
       "VirtualKey": "",
       "VirtualKeys": [
@@ -1508,22 +1564,22 @@
   },
   "AppSpecificShortcutWheel": {
     "terminal": {
-      "DownLeft:Up": {
+      "RB+DownRight:Up": {
         "Action": "TmuxCommand",
         "VirtualKey": "C",
         "Label": "新增視窗 (Ctrl+B → c)"
       },
-      "DownLeft:Left": {
+      "RB+DownRight:Left": {
         "Action": "TmuxCommand",
         "VirtualKey": "P",
         "Label": "上一個視窗 (Ctrl+B → p)"
       },
-      "DownLeft:Right": {
+      "RB+DownRight:Right": {
         "Action": "TmuxCommand",
         "VirtualKey": "N",
         "Label": "下一個視窗 (Ctrl+B → n)"
       },
-      "DownLeft:Down": {
+      "RB+DownRight:Down": {
         "Action": "TmuxCommand",
         "VirtualKey": "X",
         "Label": "關閉窗格 (Ctrl+B → x)"
@@ -1708,28 +1764,6 @@
         "Arguments": "",
         "DoubleTapAction": null
       },
-      "RB+Right:Left": {
-        "Action": "KeyPress",
-        "VirtualKey": "Home",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "行首 (Home)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "RB+Right:Right": {
-        "Action": "KeyPress",
-        "VirtualKey": "End",
-        "VirtualKeys": [],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "行尾 (End)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "RB+Right:Down": {
         "Action": "ComboPress",
         "VirtualKey": "",
@@ -1803,62 +1837,6 @@
       }
     },
     "texteditor": {
-      "Right:Up": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Delete"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "刪除後一個字 (Ctrl+Delete)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "Right:Left": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Left"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "上一個字 (Ctrl+←)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "Right:Right": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Right"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "下一個字 (Ctrl+→)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
-      "Right:Down": {
-        "Action": "ComboPress",
-        "VirtualKey": "",
-        "VirtualKeys": [
-          "Ctrl",
-          "Backspace"
-        ],
-        "IsExtended": false,
-        "Turbo": false,
-        "Label": "刪除前一個字 (Ctrl+Backspace)",
-        "Path": "",
-        "Arguments": "",
-        "DoubleTapAction": null
-      },
       "Down:Down": {
         "Action": "ComboPress",
         "VirtualKey": "",
@@ -1876,7 +1854,7 @@
       }
     },
     "browser": {
-      "RB+Down:Left": {
+      "RB+DownRight:Left": {
         "Action": "ComboPress",
         "VirtualKey": "",
         "VirtualKeys": [
@@ -1930,22 +1908,20 @@
     "RB+UpRight": "F9–F12",
     "RB+Left": "按鍵",
     "RB+Right": "移動",
-    "RB+Down": "其他",
+    "RB+Down": "文字",
     "RB+DownLeft": "自訂方向鍵",
+    "RB+DownRight": "其他",
     "Center": "程式 1–4",
     "RB+Center": "程式 5–8"
   },
   "AppSpecificShortcutWheelTitles": {
     "terminal": {
-      "DownLeft": "tmux 指令",
       "Up": "tmux 視窗",
       "Right": "窗格與選單",
       "Down": "指令",
       "RB+Right": "行與剪貼",
-      "RB+Down": "指令列"
-    },
-    "texteditor": {
-      "Right": "文字"
+      "RB+Down": "指令列",
+      "RB+DownRight": "tmux 指令"
     }
   },
   "GestureStartThreshold": 20000,
