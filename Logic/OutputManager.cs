@@ -68,7 +68,7 @@ internal sealed class OutputManager(KeyTapScheduler keys, InjectedMouseButtons m
         else if (action.Action.Equals("TmuxCommand", StringComparison.OrdinalIgnoreCase))
         {
             // The prefix must end before the command, even while LB stays down.
-            if (down && (Keys)action.ParsedVirtualKey is Keys.C or Keys.P or Keys.N or Keys.X)
+            if (down && (Keys)action.ParsedVirtualKey is Keys.C or Keys.P or Keys.N or Keys.X or Keys.S or Keys.V)
             {
                 TapLayer2([(ushort)Keys.ControlKey, (ushort)Keys.B]);
                 ReleaseLayer2();

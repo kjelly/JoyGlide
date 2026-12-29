@@ -146,7 +146,7 @@ public class ShortcutWheelTests
     public void ShippedWheel_TerminalCellsAreOnlySeenInTerminals()
     {
         var config = TestHelpers.LoadRepoConfig();
-        Assert.Equal("Ctrl+C", string.Join("+", new MappingResolver(config, "wezterm").Wheel(4, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("Alt+D", string.Join("+", new MappingResolver(config, "wezterm").Wheel(4, 0, rb: true).action!.VirtualKeys));
         Assert.Equal("Ctrl+Delete", string.Join("+", new MappingResolver(config, "chrome").Wheel(4, 0, rb: true).action!.VirtualKeys));
         Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(4, 0, rb: true).action!.Action);
         Assert.Equal("指令列", new MappingResolver(config, "wezterm").WheelTitle(4, rb: true));
@@ -180,8 +180,8 @@ public class ShortcutWheelTests
 
     [Theory]
     [InlineData(0, 'C')]
-    [InlineData(1, 'P')]
-    [InlineData(2, 'N')]
+    [InlineData(1, 'V')]
+    [InlineData(2, 'S')]
     [InlineData(3, 'X')]
     public void TerminalTmuxBlock_ReleasesPrefixBeforeCommand(int pad, char command)
     {
