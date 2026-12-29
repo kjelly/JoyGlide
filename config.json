@@ -353,6 +353,19 @@
         "Arguments": "",
         "DoubleTapAction": null
       }
+    },
+    "terminal": {
+      "B": {
+        "Action": "KeyPress",
+        "VirtualKey": "Esc",
+        "VirtualKeys": [],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "Escape",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
+      }
     }
   },
   "ProcessGroups": {

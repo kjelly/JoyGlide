@@ -143,4 +143,17 @@ public class KeyOverviewTests
     {
         Assert.Equal(shell, KeyOverview.IsShellProcess(process));
     }
+
+    // In a terminal a second Esc closes the menu the first one opened, so B
+    // must not repeat while it is held there. Elsewhere it still does.
+    [Fact]
+    public void ShippedConfig_TerminalEscapeDoesNotRepeat()
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        MappingPolicy.Enforce(config);
+        var (terminal, appSpecific) = new MappingResolver(config, "tabby").Button("B");
+        Assert.True(appSpecific);
+        Assert.Equal(("KeyPress", "Esc", false), (terminal!.Action, terminal.VirtualKey, terminal.Turbo));
+        Assert.True(new MappingResolver(config, "chrome").Button("B").action!.Turbo);
+    }
 }
