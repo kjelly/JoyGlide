@@ -473,16 +473,17 @@ JoyGlide
 | 終端機 | 1 | ↓ | 指令 | 搜尋歷史 `Ctrl+R` | 結束輸入 `Ctrl+D` | 跳目錄 `Alt+C` | 檔案資訊 `Ctrl+G` |
 | 終端機 | 2 | ↓ | 指令列 | 刪除後一個字 `Alt+D` | 上一個字 `Alt+B` | 下一個字 `Alt+F` | 刪除前一個字 `Ctrl+W` |
 | 終端機 | 1 | ↙ | tmux 指令 | 新增視窗 `Ctrl+B → c` | 上下分割 `Ctrl+B → v` | 左右分割 `Ctrl+B → s` | 關閉窗格 `Ctrl+B → x` |
-| 終端機 | 1 | ↘ | 剪貼 | 複製 `Ctrl+Shift+C` | | | 貼上 `Ctrl+Shift+V` |
+| 終端機 | 1 | ↘ | 剪貼 | 複製 `Ctrl+Shift+C` | 複製模式 `Ctrl+B → o` | 貼上緩衝區 `Ctrl+B → ]` | 貼上 `Ctrl+Shift+V` |
+| 終端機 | 1 | ↗ | tmux 工具 | 放大／還原窗格 `Ctrl+B → z` | | | 指令片段 `Alt+X` |
 | 終端機 | 2 | ↘ | 其他 | | | (清空) | |
 | 文字編輯器 | 1 | ↓ | 檔案 | | | | 另存新檔 |
 | 瀏覽器 | 2 | ↘ | 其他 | | 到首頁 | | |
 
 終端機清空「其他」的 →,因為 `Ctrl+L` 已經在 `LB`+十字鍵右下。
 
-在終端機按住 LB，右搖桿推向左下，再按十字鍵選擇 tmux 指令。`TmuxCommand` 會送出並放開 `Ctrl+B`，再送出 `VirtualKey` 指定的字母（C、P、N、X、S 或 V）。此格依前景程式啟用，不會偵測是否已進入 tmux。關閉窗格時若出現確認提示，請自行確認。
+在終端機按住 LB，右搖桿推向左下，再按十字鍵選擇 tmux 指令。`TmuxCommand` 會送出並放開 `Ctrl+B`，再送出 `VirtualKey` 指定的按鍵，任何按鍵名稱都可以（例如 `Z`、`OemCloseBrackets`）。這些格子依前景程式啟用，不會偵測是否已進入 tmux。關閉窗格時若出現確認提示，請自行確認。
 
-其他終端機格子沿用作者的設定。`Alt+,`／`Alt+.` 切換 tmux 視窗，`Alt+H/J/K/L` 在 Neovim 切換窗格、在 nushell 移動補全選單，`Ctrl+Q` 是 tmux-qs，`Alt+C` 是 zoxide。
+其他終端機格子沿用作者的設定。`Alt+,`／`Alt+.` 切換 tmux 視窗，`Alt+H/J/K/L` 在 Neovim 切換窗格、在 nushell 移動補全選單，`Ctrl+Q` 是 tmux-qs，`Alt+X` 是 tmux-qs 的指令片段，`Alt+C` 是 zoxide。
 
 同一個程式裡，快捷輪不重複放已經在 Layer 2 按鍵上的快捷鍵。例如終端機的 `LB`+`A` 對應 `Ctrl+Q`，`LB`+`X` 對應 `Alt+Q`，`LB`+`Y` 對應 `Ctrl+C`（中斷）。
 

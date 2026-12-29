@@ -206,6 +206,45 @@ public class ShortcutWheelTests
         Assert.Equal(new[] { "11+", "42+", "42-", "11-", $"{(int)command:X2}+", $"{(int)command:X2}-" }, events);
     }
 
+    // Any key can follow the prefix, a punctuation key included.
+    [Theory]
+    [InlineData(1, 0, 0x5A)] // tmux tools, up: z zooms the pane.
+    [InlineData(3, 1, 0x4F)] // clipboard, left: o enters copy mode.
+    [InlineData(3, 2, 0xDD)] // clipboard, right: ] lists the paste buffers.
+    public void TerminalTmuxCells_SendAnyKeyAfterThePrefix(int sector, int pad, int key)
+    {
+        var config = TestHelpers.LoadRepoConfig();
+        MappingPolicy.Enforce(config);
+        Program.ParseConfigurationKeys(config);
+        var action = new MappingResolver(config, "windowsterminal").Wheel(sector, pad).action!;
+        Assert.Equal("TmuxCommand", action.Action);
+        Assert.Equal((ushort)key, action.ParsedVirtualKey);
+        Assert.Null(new MappingResolver(config, "chrome").Wheel(sector, pad).action);
+
+        var events = new List<string>();
+        using var keys = new KeyTapScheduler((vk, _, up) => events.Add($"{vk:X2}{(up ? "-" : "+")}"), () => 0, false);
+        var output = new OutputManager(keys, new(_ => true), _ => { }, (_, _) => Assert.Fail());
+        var press = new ButtonPress(action, true);
+        output.TrySend(press, true);
+        output.TrySend(press, false);
+        keys.Flush();
+        Assert.Equal(new[] { "11+", "42+", "42-", "11-", $"{key:X2}+", $"{key:X2}-" }, events);
+    }
+
+    // A cell without a key sends nothing, the prefix included.
+    [Fact]
+    public void TmuxCommand_WithoutAKeySendsNothing()
+    {
+        var events = new List<string>();
+        using var keys = new KeyTapScheduler((vk, _, up) => events.Add($"{vk:X2}{(up ? "-" : "+")}"), () => 0, false);
+        var output = new OutputManager(keys, new(_ => true), _ => { }, (_, _) => Assert.Fail());
+        var press = new ButtonPress(new ButtonAction { Action = "TmuxCommand", VirtualKey = "" }, true);
+        output.TrySend(press, true);
+        output.TrySend(press, false);
+        keys.Flush();
+        Assert.Empty(events);
+    }
+
     // In the user's tmux, Ctrl+B is the prefix key, Alt+, and Alt+. switch
     // windows, and Alt+H/J/K/L move between panes.
     [Fact]

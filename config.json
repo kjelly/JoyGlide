@@ -1844,6 +1844,35 @@
         "Path": "",
         "Arguments": "",
         "DoubleTapAction": null
+      },
+      "DownRight:Left": {
+        "Action": "TmuxCommand",
+        "VirtualKey": "O",
+        "Label": "複製模式 (Ctrl+B → o)"
+      },
+      "DownRight:Right": {
+        "Action": "TmuxCommand",
+        "VirtualKey": "OemCloseBrackets",
+        "Label": "貼上緩衝區 (Ctrl+B → ])"
+      },
+      "UpRight:Up": {
+        "Action": "TmuxCommand",
+        "VirtualKey": "Z",
+        "Label": "放大／還原窗格 (Ctrl+B → z)"
+      },
+      "UpRight:Down": {
+        "Action": "ComboPress",
+        "VirtualKey": "",
+        "VirtualKeys": [
+          "Alt",
+          "X"
+        ],
+        "IsExtended": false,
+        "Turbo": false,
+        "Label": "指令片段 (Alt+X)",
+        "Path": "",
+        "Arguments": "",
+        "DoubleTapAction": null
       }
     },
     "texteditor": {
@@ -1924,6 +1953,7 @@
   "AppSpecificShortcutWheelTitles": {
     "terminal": {
       "Up": "tmux 視窗",
+      "UpRight": "tmux 工具",
       "Right": "窗格與選單",
       "Down": "指令",
       "DownLeft": "tmux 指令",
