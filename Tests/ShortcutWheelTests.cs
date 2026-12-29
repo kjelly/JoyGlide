@@ -148,7 +148,9 @@ public class ShortcutWheelTests
         var config = TestHelpers.LoadRepoConfig();
         Assert.Equal("Alt+D", string.Join("+", new MappingResolver(config, "wezterm").Wheel(4, 0, rb: true).action!.VirtualKeys));
         Assert.Equal("Ctrl+Delete", string.Join("+", new MappingResolver(config, "chrome").Wheel(4, 0, rb: true).action!.VirtualKeys));
-        Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(4, 0, rb: true).action!.Action);
+        // Tabby has Ctrl+C on LB+B; the cell no longer repeats it, so Tabby keeps the cell.
+        Assert.Equal("Alt+D", string.Join("+", new MappingResolver(config, "tabby").Wheel(4, 0, rb: true).action!.VirtualKeys));
+        Assert.Equal("None", new MappingResolver(config, "tabby").Wheel(3, 3).action!.Action);
         Assert.Equal("指令列", new MappingResolver(config, "wezterm").WheelTitle(4, rb: true));
         Assert.Equal("文字", new MappingResolver(config, "chrome").WheelTitle(4, rb: true));
     }
